@@ -82,9 +82,9 @@ function qrUrl(type, fill) { return `${QR_SITE}/?req=${type}&k=${qrKey()}${fill 
 
 // ---------- Filing what staff sent ----------
 function qrSummary(type, v) {
-  if (type === 'supplies') return `${v.item || ''}${Number(v.qty) > 1 ? ' × ' + v.qty : ''}`;
+  if (type === 'supplies') return `${v.item || ''}${Number(v.qty) > 1 ? ' × ' + num(v.qty) : ''}`;
   if (type === 'equipment') return `${v.name || ''}${v.note ? ': ' + v.note : ''}`;
-  if (type === 'truck') return `Truck ${v.truck || ''}${v.mileage ? ' · ' + Number(v.mileage).toLocaleString('en-US') + ' mi' : ''}: ${v.request || ''}`;
+  if (type === 'truck') return `Truck ${v.truck || ''}${v.mileage ? ' · ' + num(v.mileage) + ' mi' : ''}: ${v.request || ''}`;
   if (type === 'timeoff') return `${v.from ? fmtDay(v.from) : ''} – ${v.to ? fmtDay(v.to, true) : ''}${v.note ? ' · ' + v.note : ''}`;
   return '';
 }
@@ -92,7 +92,8 @@ function qrFile(r) {
   const T = QR_TYPES[r.type]; if (!T) return;
   if (db.staffReqs.some(x => x.id === r.id)) return;                  // already filed (the other computer did it)
   const names = new Set(T.fields().map(f => f.name)), v = {};
-  Object.entries(r.values || {}).forEach(([k, x]) => { if (names.has(k)) v[k] = x; });
+  const numBox = new Set(T.fields().filter(f => f.type === 'number' || f.type === 'money').map(f => f.name));
+  Object.entries(r.values || {}).forEach(([k, x]) => { if (names.has(k)) v[k] = numBox.has(k) ? numParse(x) : x; });
   const recId = 'qr_' + r.id, at = r.at || Date.now();
   if (r.type === 'equipment') {
     let e = db.equipment.find(x => norm(x.name) === norm(v.name));
@@ -167,7 +168,7 @@ views.vehicles = {
       <div class="card">${cardHead('🛠️', 'Truck maintenance requests')}
       <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${trTab === k ? 'on' : ''}" data-action="trTab" data-k="${k}">${l}</button>`).join('')}</div>
       <div class="rows">${list.map(t => `<div class="row click" data-action="trOpen" data-id="${t.id}"><span class="thumb">🚚</span><div class="row-main">
-        <div class="row-t">Truck ${esc(t.truck)}${t.mileage ? ` <span class="muted">· ${Number(t.mileage).toLocaleString('en-US')} mi</span>` : ''}</div>
+        <div class="row-t">Truck ${esc(t.truck)}${t.mileage ? ` <span class="muted">· ${num(t.mileage)} mi</span>` : ''}</div>
         <div class="row-s">${esc(t.request)} · ${esc(t.who)} · ${fmtWhen(t.at)}${t.viaQr ? ' · 📱 QR' : ''}</div></div>
         ${t.status === 'done' ? `<span class="pill gry">Done ${t.doneAt ? fmtWhen(t.doneAt) : ''}</span>` : '<span class="pill amb">Open</span>'}</div>`).join('') || '<div class="empty">Nothing here.</div>'}</div></div>
       <div class="small muted" style="margin-top:8px">Coming next: DMV registration dates, insurance and maintenance reminders.</div>`;
@@ -183,7 +184,7 @@ async function trOpen(id) {
   const t = byId(db.truckReqs, id); if (!t) return;
   const btns = [{ label: 'Close', value: null }, { label: '✏️ Edit', value: 'edit' }];
   btns.push(t.status === 'done' ? { label: '↩ Open again', value: 'reopen' } : { label: '✓ Mark done', cls: 'ok', value: 'done' });
-  const html = `<div class="ask-list"><b>Truck ${esc(t.truck)}</b>${t.mileage ? ' · ' + Number(t.mileage).toLocaleString('en-US') + ' miles' : ''}
+  const html = `<div class="ask-list"><b>Truck ${esc(t.truck)}</b>${t.mileage ? ' · ' + num(t.mileage) + ' miles' : ''}
     <p style="margin:8px 0;white-space:pre-wrap">${esc(t.request)}</p><div class="muted small">From ${esc(t.who)} · ${new Date(t.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${t.viaQr ? ' · sent by QR code' : ''}${t.status === 'done' ? ' · done ' + fmtWhen(t.doneAt) : ''}</div></div>`;
   const a = await ask('🚚 Truck request', html, btns);
   if (a === 'edit') {
@@ -380,9 +381,8 @@ function rqFieldHtml(f, val) {
   else if (f.type === 'photo') input = `<label class="rq-photo"><input type="file" accept="image/*" name="${f.name}" hidden><span>📷 Take or pick a picture</span><img class="photo-prev" hidden></label>`;
   else if (f.type === 'check') input = `<label style="display:flex;gap:8px;align-items:center;text-transform:none"><input type="checkbox" name="${f.name}" style="width:auto" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
   else {
-    const type = f.type === 'money' ? 'text' : f.type || 'text';
-    const im = f.type === 'number' ? ' inputmode="numeric"' : f.type === 'money' ? ' inputmode="decimal"' : '';
-    input = `<input name="${f.name}" type="${type}"${im} value="${esc(v)}" ${f.list ? `list="rq_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="rq_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
+    const isNum = f.type === 'number' || f.type === 'money';
+    input = `<input name="${f.name}" ${isNum ? numBoxAttrs(f.type) : `type="${f.type || 'text'}"`} value="${esc(isNum ? num(v) : v)}"${f.list ? `list="rq_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="rq_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
   }
   return `<div class="fld"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>${input}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`;
 }
@@ -413,13 +413,15 @@ async function rqSend(fm) {
   if (!name) bad = fm.elements.__name;
   F.fields.forEach(f => {
     const el = fm.elements[f.name];
-    const v = f.type === 'photo' ? (RQ.photos[f.name] || '') : f.type === 'check' ? el.checked : el.value.trim();
-    if (f.required && !v) { el.classList?.add('need'); bad ||= el; }
+    let v = f.type === 'photo' ? (RQ.photos[f.name] || '') : f.type === 'check' ? el.checked : el.value.trim();
+    if (f.type === 'number' || f.type === 'money') v = numParse(v);
+    if (f.required && v === '') { el.classList?.add('need'); bad ||= el; }
     values[f.name] = v;
   });
   if (bad) { err.textContent = 'Fill in the boxes marked *'; if (bad.type !== 'file') bad.focus(); return; }
   if (values.from && values.to && values.to < values.from) { err.textContent = 'The last day is before the first day.'; return; }
-  const lines = [`<b>${esc(F.title)}</b> · from ${esc(name)}`, ...F.fields.filter(f => values[f.name] && f.type !== 'photo').map(f => `${esc(f.label)}: <b>${esc(f.type === 'date' ? fmtDay(values[f.name], true) : values[f.name])}</b>`)];
+  const lines = [`<b>${esc(F.title)}</b> · from ${esc(name)}`, ...F.fields.filter(f => values[f.name] !== '' && values[f.name] !== false && f.type !== 'photo').map(f => { const x = values[f.name];
+    return `${esc(f.label)}: <b>${esc(f.type === 'date' ? fmtDay(x, true) : f.type === 'money' ? money(x) : f.type === 'number' ? num(x) : x)}</b>`; })];
   if (Object.keys(RQ.photos).length) lines.push('📷 With a picture');
   if (!(await ask('Send this request?', `<ul class="ask-list">${lines.map(l => `<li>${l}</li>`).join('')}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
   const btn = fm.querySelector('.rq-send'); btn.disabled = true; btn.textContent = 'Sending…';

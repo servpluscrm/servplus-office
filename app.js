@@ -96,6 +96,30 @@ function money(n) {
   return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 });
 }
 function moneyParse(s) { const n = parseFloat(String(s || '').replace(/[$,\s]/g, '')); return isNaN(n) ? null : n; }
+// Numbers always show with commas: 200000 → "200,000" (owner 2026-11-30: "200,000 miles… this will get confusing").
+// num() for showing, numParse() to save the plain number, and any <input data-num> gets the commas while typing.
+function num(n, dec = 2) {
+  const s = String(n ?? '').trim(); if (s === '') return '';
+  const x = Number(s.replace(/[$,\s]/g, ''));
+  return isFinite(x) ? x.toLocaleString('en-US', { maximumFractionDigits: dec }) : s;
+}
+function numParse(s) { const x = parseFloat(String(s ?? '').replace(/[^0-9.\-]/g, '')); return isNaN(x) ? '' : x; }
+function numLive(el) {
+  const v = el.value, caret = el.selectionStart ?? v.length;
+  const digitsBefore = v.slice(0, caret).replace(/[^0-9.]/g, '').length;
+  let clean = v.replace(/[^0-9.]/g, '');
+  const dot = clean.indexOf('.');
+  if (dot >= 0) clean = clean.slice(0, dot + 1) + clean.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+  const [whole, frac] = clean.split('.');
+  const out = (whole ? Number(whole).toLocaleString('en-US') : (frac !== undefined ? '0' : '')) + (frac !== undefined ? '.' + frac : '');
+  if (out === v) return;
+  el.value = out;
+  let i = 0, seen = 0;                                   // put the cursor back after the same digit
+  while (i < out.length && seen < digitsBefore) { if (/[0-9.]/.test(out[i])) seen++; i++; }
+  try { el.setSelectionRange(i, i); } catch { /* not focused */ }
+}
+document.addEventListener('input', e => { if (e.target.matches?.('input[data-num]')) numLive(e.target); }, true);
+function numBoxAttrs(type) { return `type="text" data-num inputmode="${type === 'money' ? 'decimal' : 'numeric'}"`; }
 function ymd(d) { d = new Date(d); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function today() { return ymd(new Date()); }
 function dayOf(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
@@ -151,6 +175,7 @@ function form(title, fields, values = {}, opts = {}) {
       else if (f.type === 'textarea') input = `<textarea name="${f.name}">${esc(v)}</textarea>`;
       else if (f.type === 'photo') input = `<input type="file" accept="image/*" name="${f.name}"><img class="photo-prev" ${v ? `src="${v}"` : 'hidden'}>`;
       else if (f.type === 'check') input = `<label style="text-transform:none;font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="${f.name}" style="width:auto" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
+      else if (f.type === 'number' || f.type === 'money') input = `<input name="${f.name}" ${numBoxAttrs(f.type)} value="${esc(num(v))}" autocomplete="off">`;
       else input = `<input name="${f.name}" type="${f.type || 'text'}" value="${esc(v)}" ${f.list ? `list="dl_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="dl_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
       return `<div class="fld"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>${input}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`;
     };
@@ -193,6 +218,7 @@ function form(title, fields, values = {}, opts = {}) {
           const el = fm.elements[f.name];
           let v = f.type === 'photo' ? (photos[f.name] ?? values[f.name] ?? '') : f.type === 'check' ? el.checked : el.value.trim();
           if (f.type === 'money') v = v === '' ? '' : moneyParse(v);
+          if (f.type === 'number') v = numParse(v);
           if (f.required && (v === '' || v === null)) { bad ||= el; el.classList.add('need'); } else if (el?.classList) el.classList.remove('need');
           out[f.name] = v;
         });
