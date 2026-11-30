@@ -179,7 +179,7 @@ function form(title, fields, values = {}, opts = {}) {
       else if (f.type === 'check') input = `<label style="text-transform:none;font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="${f.name}" style="width:auto" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
       else if (f.type === 'number' || f.type === 'money') input = `<input name="${f.name}" ${numBoxAttrs(f.type)} value="${esc(num(v))}" autocomplete="off">`;
       else input = `<input name="${f.name}" type="${f.type || 'text'}" value="${esc(v)}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''} ${f.list ? `list="dl_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="dl_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
-      return `<div class="fld"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>${input}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`;
+      return `<div class="fld"${f.showIf ? ` data-show-if="${esc(f.showIf[0])}" data-show-val="${esc(f.showIf[1])}"` : ""}><label>${esc(f.label)}${f.required ? ' *' : ''}</label>${input}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`;
     };
     let body = '', i = 0;
     while (i < fields.length) {
@@ -198,6 +198,9 @@ function form(title, fields, values = {}, opts = {}) {
     fm.addEventListener('input', () => { dirty = true; });
     // Enter in a box = Save (it used to submit the page and reload it, losing what was typed)
     fm.addEventListener('submit', e => { e.preventDefault(); bg.querySelector('[data-save]').click(); });
+    // showIf: [field, value] = this box shows only while that radio / box has that value
+    const showIfs = () => bg.querySelectorAll('[data-show-if]').forEach(d => { const el = fm.querySelector(`[name="${d.dataset.showIf}"]:checked`) || fm.querySelector(`[name="${d.dataset.showIf}"]:not([type=radio])`); d.hidden = (el ? el.value : '') !== d.dataset.showVal; });
+    fm.addEventListener('change', showIfs); showIfs();
     fm.querySelectorAll('input[type=file]').forEach(inp => inp.addEventListener('change', async () => {
       const file = inp.files[0]; if (!file) return;
       photos[inp.name] = await shrinkPhoto(file, fields.find(f => f.name === inp.name)?.max);

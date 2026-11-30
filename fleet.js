@@ -209,12 +209,13 @@ function tfBox(ico, title, extra, body, cls = '') { return `<div class="tf-box $
 // 1. Open requests
 function tfOpenCol(open) {
   return tfBox('⚠️', `Open requests <span class="tf-cnt">${open.length}</span>`, '', open.map(r => `<div class="tf-req">
+      <button class="btn sm tf-req-edit" data-action="tfReqEdit" data-id="${r.id}" title="Edit this request">✏️ Edit</button>
       <div class="tf-ititle">${esc(tfFirst(r.request))} ${r.status === 'repair' ? '<span class="pill amb">🔧 At the mechanic</span>' : '<span class="pill red">Open</span>'}</div>
       ${String(r.request || '').trim().length > tfFirst(r.request).length + 1 ? `<p class="tf-itext">${esc(r.request)}</p>` : ''}
       <div class="tf-kv2">👤 ${esc(r.who || '—')} · ${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${r.viaQr ? ' · 📱 QR' : ''}${tfNum(r.mileage) !== '' ? ` · ${num(r.mileage)} mi` : ''}</div>
       ${tfQuoteHtml(r.quote)}
       ${r.status === 'repair' && r.mech ? tfMechHtml(r.mech) : ''}
-      <div class="tf-ibtns"><button class="btn sm" data-action="tfReqEdit" data-id="${r.id}">✏️ Edit</button>
+      <div class="tf-ibtns">
         <button class="btn sm${tfQuotes(r.quote).length ? ' on' : ''}" data-action="tfQuote" data-id="${r.id}">💲 Quotes${tfQuotes(r.quote).length ? ` (${tfQuotes(r.quote).length})` : ''}</button>
         <button class="btn sm${r.status === 'repair' ? ' on' : ''}" data-action="tfMech" data-id="${r.id}">🔧 At mechanic</button>
         <button class="btn sm ok" data-action="tfReqDone" data-id="${r.id}">✓ Done</button></div></div>`).join('')
@@ -390,26 +391,19 @@ function tfWorkLines(v) {
     ...(v.svc ? [`📅 Next ${esc(v.svc)}: ${[v.nextDate ? fmtDay(v.nextDate, true) : '', v.nextMiles !== '' ? num(v.nextMiles) + ' mi' : ''].filter(Boolean).join(' or ')}`] : ['One-time fix (no next service)'])];
 }
 function tfAddSvcName(v) { if (v.svc && !(db.settings.truckServices || []).some(s => norm(s) === norm(v.svc))) (db.settings.truckServices ||= []).push(v.svc); }
-// ✓ Done (owner 2026-11-30): 1) what was done, mileage, cost  2) "Does it need a next service?"
-//   Yes = which service + when → it shows in Next service due (and Work done); No = straight into Work done.
+// ✓ Done (owner 2026-11-30, one window): what was done, mileage, cost, then "Does it need a next service?" No / Yes.
+//   Yes shows Which service + next date / mileage → it shows in Next service due (and Work done); No = only Work done.
 async function tfReqDone(id) {
   const r = byId(db.truckReqs, id); if (!r) return;
-  const base = tfWorkFields(false).slice(0, 3);
-  let v = { what: tfFirst(r.request), miles: r.mileage, cost: tfQuotePrice(r), svc: '', nextDate: '', nextMiles: '' };
-  for (;;) {
-    const a = await form('Done · ' + tfFirst(r.request), base, v, { saveLabel: 'Next ›' });
-    if (!a) return;
-    Object.assign(v, a);
-    const need = await ask('Does it need a next service?', `<p>For example an oil change or tires that come around again.</p><ul class="ask-list"><li>Yes = it also shows in <b>Next service due</b></li><li>No = it goes into <b>Work done</b></li></ul>`,
-      [{ label: '‹ Back', value: 'back' }, { label: 'No, one-time fix', value: 'no' }, { label: 'Yes, set next service', cls: 'pri', value: 'yes' }]);
-    if (need === 'back') continue;
-    if (!need) return;
-    if (need === 'no') { v.svc = ''; v.nextDate = ''; v.nextMiles = ''; break; }
-    const n = await form('Next service · Truck ' + trKey(r.truck), tfWorkFields(false).slice(3).map(f => f.name === 'svc' ? { ...f, label: 'Which service?', required: true, hint: '' } : f), { svc: v.svc || '', nextDate: v.nextDate, nextMiles: v.nextMiles },
-      { saveLabel: 'Next ›', check: x => !x.svc ? 'Type which service it is (e.g. Oil change)' : tfWorkCheck(x) });
-    if (!n) continue;
-    Object.assign(v, n); break;
-  }
+  const yes = ['need', 'yes'];
+  const fields = [...tfWorkFields(false).slice(0, 3),
+    { type: 'head', ico: '📅', label: 'Next service', name: '_h1' },
+    { name: 'need', label: 'Does it need a next service?', type: 'radio', options: [['no', 'No, one-time fix'], ['yes', 'Yes (oil change, tires… that come around again)']] },
+    ...tfWorkFields(false).slice(3).map(f => ({ ...f, showIf: yes, ...(f.name === 'svc' ? { label: 'Which service? *', hint: '' } : {}) }))];
+  const v = await form('Done · ' + tfFirst(r.request), fields, { what: tfFirst(r.request), miles: r.mileage, cost: tfQuotePrice(r) }, {
+    saveLabel: 'Done', check: x => !x.need ? 'Pick No or Yes for the next service' : x.need === 'yes' ? (!x.svc ? 'Type which service it is (e.g. Oil change)' : tfWorkCheck(x)) : '' });
+  if (!v) return;
+  if (v.need !== 'yes') { v.svc = ''; v.nextDate = ''; v.nextMiles = ''; }
   if (!(await sure('Mark this request done?', tfWorkLines(v), 'Yes, done'))) return;
   Object.assign(r, { status: 'done', doneAt: Date.now(), doneNote: v.what, cost: v.cost, svc: v.svc, nextDate: v.nextDate, nextMiles: v.nextMiles });
   if (v.miles !== '') r.mileage = v.miles;
