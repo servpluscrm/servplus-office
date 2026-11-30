@@ -172,7 +172,7 @@ function form(title, fields, values = {}, opts = {}) {
       const v = values[f.name] ?? f.value ?? '';
       let input;
       if (f.type === 'select') input = `<select name="${f.name}">${f.options.map(o => { const [val, lbl] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lbl)}</option>`; }).join('')}</select>`;
-      else if (f.type === 'textarea') input = `<textarea name="${f.name}">${esc(v)}</textarea>`;
+      else if (f.type === 'textarea') input = `<textarea name="${f.name}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}>${esc(v)}</textarea>`;
       else if (f.type === 'photo') input = `<input type="file" accept="image/*" name="${f.name}"><img class="photo-prev" ${v ? `src="${v}"` : 'hidden'}>`;
       else if (f.type === 'check') input = `<label style="text-transform:none;font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="${f.name}" style="width:auto" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
       else if (f.type === 'number' || f.type === 'money') input = `<input name="${f.name}" ${numBoxAttrs(f.type)} value="${esc(num(v))}" autocomplete="off">`;
@@ -181,7 +181,8 @@ function form(title, fields, values = {}, opts = {}) {
     };
     let body = '', i = 0;
     while (i < fields.length) {
-      if (fields[i].half && fields[i + 1]?.half) { body += `<div class="fld-2">${fieldHtml(fields[i])}${fieldHtml(fields[i + 1])}</div>`; i += 2; }
+      if (fields[i].type === 'photo' && fields[i + 1]?.type === 'photo') { let row = ''; while (fields[i]?.type === 'photo') row += fieldHtml(fields[i++]); body += `<div class="fld-pics">${row}</div>`; }
+      else if (fields[i].half && fields[i + 1]?.half) { body += `<div class="fld-2">${fieldHtml(fields[i])}${fieldHtml(fields[i + 1])}</div>`; i += 2; }
       else { body += fieldHtml(fields[i]); i++; }
     }
     bg.innerHTML = `<div class="modal" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>${esc(title)}</h3>

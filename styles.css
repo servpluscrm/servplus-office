@@ -628,3 +628,31 @@ body.req-page { background: #f1f5f9; display: block; }
 .tr-n { background: var(--warn-soft); color: var(--warn); border-radius: 10px; font-size: 11px; font-weight: 800; padding: 0 7px; }
 .tab.on .tr-n { background: #fff; }
 .tr-sum { background: var(--brand-soft); border-radius: 8px; padding: 8px 12px; margin: 4px 0 10px; color: var(--brand-dark); }
+/* Pictures on truck requests (2026-11-30) */
+.fld-pics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fld-pics .photo-prev { max-width: 100%; }
+.tr-pics { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
+.tr-pics img { width: 110px; height: 110px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+/* Staff phone form: fits one phone screen (owner 2026-11-30) */
+#reqPage .rq { padding: 14px 16px 24px; }
+#reqPage h1 { font-size: 21px; margin: 2px 0 0; }
+#reqPage .rq-brand { font-size: 12px; }
+#reqPage .rq-sub { margin-bottom: 10px; font-size: 14px; }
+#reqPage .fld { margin-bottom: 9px; }
+#reqPage .fld label { margin-bottom: 3px; }
+#reqPage .fld input, #reqPage .fld select, #reqPage .fld textarea { padding: 9px 11px; }
+#reqPage .fld textarea { min-height: 76px; }
+#reqPage .fld-2 { gap: 10px; }
+#reqPage .rq-pics { display: flex; gap: 8px; flex-wrap: wrap; }
+#reqPage .rq-add { width: 74px; height: 74px; border: 2px dashed #94a3b8; border-radius: 10px; background: #fff; color: var(--brand-dark); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; padding: 0; font: inherit; }
+#reqPage .rq-add b { font-size: 28px; line-height: 1; font-weight: 400; }
+#reqPage .rq-add span { font-size: 11px; font-weight: 600; }
+#reqPage .rq-thumb { position: relative; width: 74px; height: 74px; }
+#reqPage .rq-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+#reqPage .rq-thumb button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: #0f172a; color: #fff; font-size: 12px; cursor: pointer; padding: 0; }
+#reqPage .rq-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+#reqPage .rq-pick .btn { text-align: center; padding: 11px 6px; font-size: 15px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 0; }
+#reqPage .rq-err { min-height: 0; margin-bottom: 4px; }
+#reqPage .rq-send { padding: 12px; margin-top: 2px; }
+.tr-pics img { cursor: zoom-in; }
+#reqPage .rq-pick[hidden] { display: none; }

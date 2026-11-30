@@ -25,7 +25,10 @@ function truckFields() {
     { name: 'who', label: 'Technician name', required: true },
     { name: 'truck', label: 'Truck number', required: true, half: true, list: [...new Set((db.truckReqs || []).map(t => t.truck).filter(Boolean))] },
     { name: 'mileage', label: 'Mileage', type: 'number', half: true },
-    { name: 'request', label: 'Request', type: 'textarea', required: true, hint: 'What does the truck need?' }
+    { name: 'request', label: 'Request', type: 'textarea', required: true, placeholder: 'What does the truck need?' },
+    { name: 'photo', label: 'Picture', type: 'photo' },
+    { name: 'photo2', label: 'Picture 2', type: 'photo' },
+    { name: 'photo3', label: 'Picture 3', type: 'photo' }
   ];
 }
 
@@ -37,7 +40,7 @@ const QR_TYPES = {
     staff: ['name', 'note', 'photo'], prefill: 'name', words: 'Scan to report broken equipment',
     adjust: { name: { label: 'Which machine', hint: 'e.g. Dehu #12', list: () => db.equipment.map(e => e.name) }, note: { label: 'What is wrong' }, photo: { label: 'Picture' } } },
   truck: { ico: '🚚', label: 'Truck maintenance', list: 'truckReqs', page: 'vehicles', fields: () => truckFields(), nameField: 'who',
-    staff: ['truck', 'mileage', 'request'], prefill: 'truck', words: 'Scan to report a truck problem' },
+    staff: ['truck', 'mileage', 'request', 'photo', 'photo2', 'photo3'], prefill: 'truck', words: 'Scan to report a truck problem' },
   timeoff: { ico: '🏖️', label: 'Time off', list: 'timeOff', page: 'calendar', fields: () => toFields(), nameField: 'who',
     staff: ['from', 'to', 'note'], prefill: null, words: 'Scan to ask for time off' }
 };
@@ -53,6 +56,8 @@ function qrFormFor(type) {
     const hint = 'hint' in a ? a.hint : f.hint; if (hint) o.hint = hint;
     const list = a.list ? a.list() : f.list; if (list?.length) o.list = [...new Set(list)].slice(0, 200);
     if (f.options) o.options = f.options;
+    if (f.half) o.half = true;
+    if (f.placeholder) o.placeholder = f.placeholder;
     if (f.value != null && f.name !== T.nameField) o.value = f.value;
     return o;
   });
@@ -115,7 +120,7 @@ function qrFile(r) {
     if (r.type === 'truck') rec.status = 'open';
     list.push(rec);
   }
-  const keep = { ...v }; delete keep.photo;
+  const keep = { ...v }; T.fields().filter(f => f.type === 'photo').forEach(f => delete keep[f.name]);
   db.staffReqs.push({ id: r.id, type: r.type, name: r.name, at, values: keep, recId });
 }
 async function qrIntake() {
@@ -181,13 +186,17 @@ views.vehicles = {
     return `<div class="page-head"><h1>🚚 Company Vehicles</h1><button class="btn pri" data-action="trNew">+ New truck request</button></div>
       <div class="card">${cardHead('🛠️', 'Truck maintenance requests', chips)}${sum}
       <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${trTab === k ? 'on' : ''}" data-action="trTab" data-k="${k}">${l}</button>`).join('')}</div>
-      <div class="rows">${list.map(t => `<div class="row click" data-action="trOpen" data-id="${t.id}"><span class="thumb">🚚</span><div class="row-main">
+      <div class="rows">${list.map(t => `<div class="row click" data-action="trOpen" data-id="${t.id}">${t.photo ? `<img class="thumb" src="${t.photo}">` : '<span class="thumb">🚚</span>'}<div class="row-main">
         <div class="row-t">Truck ${esc(t.truck)}${t.mileage ? ` <span class="muted">· ${num(t.mileage)} mi</span>` : ''}</div>
         <div class="row-s">${esc(t.request)} · ${esc(t.who)} · ${fmtWhen(t.at)}${t.viaQr ? ' · 📱 QR' : ''}</div></div>
         ${t.status === 'done' ? `<span class="pill gry">Done ${t.doneAt ? fmtWhen(t.doneAt) : ''}</span>` : '<span class="pill amb">Open</span>'}</div>`).join('') || '<div class="empty">Nothing here.</div>'}</div></div>
       <div class="small muted" style="margin-top:8px">Coming next: DMV registration dates, insurance and maintenance reminders.</div>`;
   }
 };
+function trPicsHtml(t) {
+  const pics = [t.photo, t.photo2, t.photo3].filter(Boolean);
+  return pics.length ? `<div class="tr-pics">${pics.map(p => `<img src="${p}" alt="Picture" data-action="trPicBig" title="See it bigger">`).join('')}</div>` : '';
+}
 async function trNew() {
   const v = await form('New truck request', truckFields());
   if (!v) return;
@@ -199,7 +208,7 @@ async function trOpen(id) {
   const btns = [{ label: 'Close', value: null }, { label: '✏️ Edit', value: 'edit' }];
   btns.push(t.status === 'done' ? { label: '↩ Open again', value: 'reopen' } : { label: '✓ Mark done', cls: 'ok', value: 'done' });
   const html = `<div class="ask-list"><b>Truck ${esc(t.truck)}</b>${t.mileage ? ' · ' + num(t.mileage) + ' miles' : ''}
-    <p style="margin:8px 0;white-space:pre-wrap">${esc(t.request)}</p><div class="muted small">From ${esc(t.who)} · ${new Date(t.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${t.viaQr ? ' · sent by QR code' : ''}${t.status === 'done' ? ' · done ' + fmtWhen(t.doneAt) : ''}</div></div>`;
+    <p style="margin:8px 0;white-space:pre-wrap">${esc(t.request)}</p>${trPicsHtml(t)}<div class="muted small">From ${esc(t.who)} · ${new Date(t.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${t.viaQr ? ' · sent by QR code' : ''}${t.status === 'done' ? ' · done ' + fmtWhen(t.doneAt) : ''}</div></div>`;
   const a = await ask('🚚 Truck request', html, btns);
   if (a === 'edit') {
     const v = await form('Truck request', truckFields(), t, { onDelete: async () => { if (await sure('Delete this truck request?', [esc(qrSummary('truck', t))], 'Delete')) { db.truckReqs = db.truckReqs.filter(x => x !== t); await saveDb(); render(); return true; } } });
@@ -322,6 +331,12 @@ Object.assign(actions, {
   srSeen: async el => { const r = byId(db.staffReqs, el.dataset.id); if (!r) return; r.seen = Date.now(); await saveDb(); render(); },
   trNew: () => trNew(), trOpen: el => trOpen(el.dataset.id), trTab: el => { trTab = el.dataset.k; render(); },
   trTruck: el => { trTruck = el.dataset.k; trTab = trTruck ? 'all' : 'open'; render(); },
+  trPicBig: el => {
+    const w = window.open('', '_blank');
+    if (!w) return toast('The browser blocked the window. Allow pop-ups for this site.');
+    w.document.write(`<title>Picture</title><body style="margin:0;background:#111;display:flex;align-items:center;justify-content:center;min-height:100vh"><img src="${el.src}" style="max-width:100%;max-height:100vh">`);
+    w.document.close();
+  },
   qrPrint: () => qrPrintCodes([{ type: qrMk.type, fill: qrMk.fill, words: qrWordsFor(qrMk.type) }]),
   qrPic: () => qrSavePicture(),
   qrPrintOne: el => { const c = byId(db.qrCodes, el.dataset.id); if (c) qrPrintCodes([c]); },
@@ -390,33 +405,76 @@ async function reqPageStart() {
 }
 function rqFieldHtml(f, val) {
   const v = val ?? f.value ?? '';
+  const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '';
   let input;
   if (f.type === 'select') input = `<select name="${f.name}">${f.options.map(o => { const [x, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(x)}" ${String(x) === String(v) ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`;
-  else if (f.type === 'textarea') input = `<textarea name="${f.name}">${esc(v)}</textarea>`;
-  else if (f.type === 'photo') input = `<label class="rq-photo"><input type="file" accept="image/*" name="${f.name}" hidden><span>📷 Take or pick a picture</span><img class="photo-prev" hidden></label>`;
+  else if (f.type === 'textarea') input = `<textarea name="${f.name}"${ph}>${esc(v)}</textarea>`;
   else if (f.type === 'check') input = `<label style="display:flex;gap:8px;align-items:center;text-transform:none"><input type="checkbox" name="${f.name}" style="width:auto" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
   else {
     const isNum = f.type === 'number' || f.type === 'money';
-    input = `<input name="${f.name}" ${isNum ? numBoxAttrs(f.type) : `type="${f.type || 'text'}"`} value="${esc(isNum ? num(v) : v)}"${f.list ? `list="rq_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="rq_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
+    input = `<input name="${f.name}" ${isNum ? numBoxAttrs(f.type) : `type="${f.type || 'text'}"`} value="${esc(isNum ? num(v) : v)}"${ph} ${f.list ? `list="rq_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="rq_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
   }
   return `<div class="fld"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>${input}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`;
 }
+// Pictures (owner 2026-11-30): one dashed "+" tile; tapping it offers 📷 Camera or 🖼 Photo library. Each picture
+// fills the form's next picture box (photo, photo2, photo3), so the office gets them as normal pictures.
+function rqPicsHtml(slots) {
+  if (!slots.length) return '';
+  return `<div class="fld"><label>${slots.length > 1 ? 'Pictures of the problem' : 'Picture'}</label>
+    <div class="rq-pics" id="rqPics"></div>
+    <div class="rq-pick" id="rqPick" hidden>
+      <label class="btn">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-rq-pic></label>
+      <label class="btn">🖼 Photo library<input type="file" accept="image/*" ${slots.length > 1 ? 'multiple' : ''} hidden data-rq-pic></label>
+    </div></div>`;
+}
+function rqDrawPics() {
+  const box = document.getElementById('rqPics'); if (!box) return;
+  const max = RQ.slots.length;
+  box.innerHTML = RQ.pics.map((p, i) => `<div class="rq-thumb"><img src="${p}"><button type="button" data-rq-del="${i}" aria-label="Remove picture">✕</button></div>`).join('')
+    + (RQ.pics.length < max ? `<button type="button" class="rq-add" id="rqAdd"><b>+</b><span>${RQ.pics.length ? 'Add another' : 'Add picture'}</span></button>` : '');
+  if (RQ.pics.length >= max) document.getElementById('rqPick').hidden = true;
+}
+function rqShrink(file, max = 900) {
+  return new Promise(res => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); res(''); };
+    img.src = url;
+  });
+}
 function rqDraw() {
-  const F = RQ.form; RQ.photos = {};
+  const F = RQ.form;
+  RQ.slots = F.fields.filter(f => f.type === 'photo').map(f => f.name); RQ.pics = [];
   const name = localStorage.getItem('office-req-name') || '';
+  const rest = F.fields.filter(f => f.type !== 'photo');
+  let body = '';
+  for (let i = 0; i < rest.length; i++) {
+    const h = f => rqFieldHtml(f, f.name === F.prefill && RQ.f ? RQ.f : null);
+    if (rest[i].half && rest[i + 1]?.half) { body += `<div class="fld-2">${h(rest[i])}${h(rest[i + 1])}</div>`; i++; }
+    else body += h(rest[i]);
+  }
   rqBox().innerHTML = `<form class="rq" autocomplete="off">
     <div class="rq-brand">SERVPLUS</div>
     <h1>${F.ico} ${esc(F.title)}</h1><div class="rq-sub">Send a request to the office</div>
     <div class="fld"><label>Your name *</label><input name="__name" value="${esc(name)}" autocomplete="name" placeholder="First and last name"></div>
-    ${F.fields.map(f => rqFieldHtml(f, f.name === F.prefill && RQ.f ? RQ.f : null)).join('')}
+    ${body}${rqPicsHtml(RQ.slots)}
     <div class="rq-err" id="rqErr"></div>
     <button class="btn pri wide rq-send" type="submit">Send request</button></form>`;
   const fm = rqBox().querySelector('form');
-  fm.querySelectorAll('input[type=file]').forEach(inp => inp.addEventListener('change', async () => {
-    const file = inp.files[0]; if (!file) return;
-    RQ.photos[inp.name] = await shrinkPhoto(file);
-    const img = inp.parentElement.querySelector('img'); img.src = RQ.photos[inp.name]; img.hidden = false;
-    inp.parentElement.querySelector('span').textContent = '📷 Change the picture';
+  rqDrawPics();
+  fm.addEventListener('click', e => {
+    if (e.target.closest('#rqAdd')) { const p = document.getElementById('rqPick'); p.hidden = !p.hidden; }
+    const d = e.target.closest('[data-rq-del]'); if (d) { RQ.pics.splice(+d.dataset.rqDel, 1); rqDrawPics(); }
+  });
+  fm.querySelectorAll('[data-rq-pic]').forEach(inp => inp.addEventListener('change', async () => {
+    const files = [...inp.files]; inp.value = '';
+    for (const f of files) { if (RQ.pics.length >= RQ.slots.length) break; const d = await rqShrink(f); if (d) RQ.pics.push(d); }
+    document.getElementById('rqPick').hidden = true; rqDrawPics();
   }));
   fm.addEventListener('input', e => e.target.classList?.remove('need'));
   fm.addEventListener('submit', e => { e.preventDefault(); rqSend(fm); });
@@ -428,7 +486,7 @@ async function rqSend(fm) {
   if (!name) bad = fm.elements.__name;
   F.fields.forEach(f => {
     const el = fm.elements[f.name];
-    let v = f.type === 'photo' ? (RQ.photos[f.name] || '') : f.type === 'check' ? el.checked : el.value.trim();
+    let v = f.type === 'photo' ? (RQ.pics[RQ.slots.indexOf(f.name)] || '') : f.type === 'check' ? el.checked : el.value.trim();
     if (f.type === 'number' || f.type === 'money') v = numParse(v);
     if (f.required && v === '') { el.classList?.add('need'); bad ||= el; }
     values[f.name] = v;
@@ -437,7 +495,7 @@ async function rqSend(fm) {
   if (values.from && values.to && values.to < values.from) { err.textContent = 'The last day is before the first day.'; return; }
   const lines = [`<b>${esc(F.title)}</b> · from ${esc(name)}`, ...F.fields.filter(f => values[f.name] !== '' && values[f.name] !== false && f.type !== 'photo').map(f => { const x = values[f.name];
     return `${esc(f.label)}: <b>${esc(f.type === 'date' ? fmtDay(x, true) : f.type === 'money' ? money(x) : f.type === 'number' ? num(x) : x)}</b>`; })];
-  if (Object.keys(RQ.photos).length) lines.push('📷 With a picture');
+  if (RQ.pics.length) lines.push(`📷 With ${RQ.pics.length} picture${RQ.pics.length > 1 ? 's' : ''}`);
   if (!(await ask('Send this request?', `<ul class="ask-list">${lines.map(l => `<li>${l}</li>`).join('')}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
   const btn = fm.querySelector('.rq-send'); btn.disabled = true; btn.textContent = 'Sending…';
   const r = await rqCall({ action: 'send', type: RQ.type, k: RQ.k, name, values });
