@@ -940,3 +940,9 @@ body.req-page { background: #f1f5f9; display: block; }
 .to-tile .to-when { color: var(--ink); font-size: 15px; margin-top: 4px; }
 .to-tile .to-when b { font-weight: 800; }
 .to-tile .to-kind { color: #475569; font-size: 13.5px; margin-top: 2px; }
+.to-hist-who { width: 100%; padding: 7px 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-weight: 600; margin-bottom: 8px; }
+.to-hist-sum { font-size: 13px; color: #475569; margin-bottom: 6px; }
+.to-hist-list { display: flex; flex-direction: column; gap: 6px; max-height: 520px; overflow: auto; }
+.to-hist-row { border: 1px solid var(--line); border-left: 4px solid #94a3b8; border-radius: 8px; padding: 7px 10px; font-size: 13.5px; cursor: pointer; background: #fff; }
+.to-hist-row:hover { background: #f8fafc; }
+.to-hist-who-n { font-weight: 700; }

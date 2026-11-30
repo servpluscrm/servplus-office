@@ -772,7 +772,7 @@ async function rnOpen(id) {
 
 // ---------- Time Off (owner 2026-11-30, from their picture: a tile per request, Upcoming + Coverage on the right) ----------
 const TO_KINDS = ['Vacation', 'Personal / Time Off', 'Sick', 'Medical Leave', 'Family / Personal', 'Training / Offsite'];
-const TO = { tab: 'all' };
+const TO = { tab: 'all', who: '' };   // who = the Time off history filter (one employee, '' = everyone)
 function toKindIco(k) {
   const s = norm(k);
   return /vac/.test(s) ? '🌴' : /sick/.test(s) ? '🤒' : /med|doctor/.test(s) ? '➕' : /fam/.test(s) ? '👪' : /train|offsite|class/.test(s) ? '🎓' : '✈️';
@@ -815,7 +815,7 @@ views.calendar = {
     const order = { now: 0, upcoming: 1, later: 2, past: 3 };
     const sorted = all.slice().sort((a, b) => (order[toState(a)] - order[toState(b)]) || (toState(a) === 'past' ? b.from.localeCompare(a.from) : a.from.localeCompare(b.from)));
     const cols = [
-      ['all', '📋 All', sorted.filter(t => ['later', 'past'].includes(toState(t))), 'Nothing more than a week away.'],
+      ['all', '📋 All', sorted.filter(t => toState(t) === 'later'), 'Nothing more than a week away.'],
       ['upcoming', '📅 Upcoming', sorted.filter(t => toState(t) === 'upcoming'), 'Nothing coming up.'],
       ['now', '🏖️ Off now', sorted.filter(t => toState(t) === 'now'), 'Nobody is off today.']
     ];
@@ -829,7 +829,7 @@ views.calendar = {
       <div class="to-sec"><div class="to-sec-head"><span class="to-sec-ico">${TO_ICO_TEAM}</span><h2>Coverage &amp; Notes</h2><button class="btn sm" data-action="backups">✏️ Edit</button></div>
         <div class="to-cov"><span class="to-cov-ico">✓</span><div class="to-cov-body"><b>Assigned Coverage</b>
           ${cur.map(t => `<div class="to-cov-row"><span>${esc(t.who)} off:</span><b>${esc(t.backup)} (${toRange(t)})</b></div>`).join('')}
-          ${BACKUP_ROLES.map(([k, l]) => `<div class="to-cov-row"><span>${l}:</span><b>${esc(b[k] || '—')}</b></div>`).join('')}</div></div></div></div>`;
+          ${BACKUP_ROLES.map(([k, l]) => `<div class="to-cov-row"><span>${l}:</span><b>${esc(b[k] || '—')}</b></div>`).join('')}</div></div></div>${toHistHtml(all)}</div>`;
     return `<div class="page-head"><h1>🏖️ Time Off</h1><button class="btn pri" data-action="toNew">+ Add time off</button></div>
       <div class="grid g-top to-page">${left}${right}</div>`;
   }
@@ -1125,3 +1125,21 @@ async function toLinkPush(force) {
 }
 setInterval(() => toLinkPush(), 60000);
 setTimeout(() => toLinkPush(), 8000);
+
+// 📜 Time off history (owner 2026-11-30): every time off that is over, newest first, under Coverage & Notes,
+// with a filter by employee (that person's count and total days on top).
+function toHistHtml(all) {
+  const past = all.filter(t => toState(t) === 'past');
+  const names = [...new Set(past.map(t => (t.who || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  if (TO.who && !names.includes(TO.who)) TO.who = '';
+  const list = past.filter(t => !TO.who || (t.who || '').trim() === TO.who).sort((a, b) => b.from.localeCompare(a.from));
+  const total = list.reduce((s, t) => s + toDays(t), 0);
+  return `<div class="to-sec to-hist"><div class="to-sec-head"><span class="to-sec-ico">${TO_ICO_CAL}</span><h2>Time off history</h2></div>
+    <select class="to-hist-who" data-to-who><option value="">All employees</option>${names.map(n => `<option ${n === TO.who ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    ${list.length ? `<div class="to-hist-sum">${list.length} time${list.length === 1 ? '' : 's'} off · <b>${total} day${total === 1 ? '' : 's'}</b>${TO.who ? '' : ' in all'}</div>` : ''}
+    <div class="to-hist-list">${list.map(t => `<div class="to-hist-row" data-action="toView" data-id="${t.id}">
+      <div class="to-hist-who-n">${esc(t.who || '—')}</div>
+      <div><b>${toRange(t)}</b> · ${toDays(t)} day${toDays(t) === 1 ? '' : 's'}</div>
+      ${t.kind ? `<div class="muted small">${esc(t.kind)}</div>` : ''}</div>`).join('') || '<div class="small muted">No finished time off yet.</div>'}</div></div>`;
+}
+document.addEventListener('change', e => { const s = e.target.closest?.('[data-to-who]'); if (!s) return; TO.who = s.value; render(); });
