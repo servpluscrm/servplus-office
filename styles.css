@@ -946,3 +946,7 @@ body.req-page { background: #f1f5f9; display: block; }
 .to-hist-row { border: 1px solid var(--line); border-left: 4px solid #94a3b8; border-radius: 8px; padding: 7px 10px; font-size: 13.5px; cursor: pointer; background: #fff; }
 .to-hist-row:hover { background: #f8fafc; }
 .to-hist-who-n { font-weight: 700; }
+/* Coverage & Notes and Time off history = two boxes, each moved / resized on its own (owner 2026-11-30); the Time off box spans both rows so they stack on the right */
+.lay > .to-card { grid-row: span 2; }
+.to-side > .to-sec { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.lay-fixed .to-hist-list { max-height: none; }
