@@ -4,7 +4,9 @@
    and a corner grip (bottom right) to make it narrower / wider (snaps to columns) and shorter / taller. Double-click the
    corner = that box back to normal. Saved per page in db.settings.layout[page] = { order: [keys], w: {key: columns},
    h: {key: px} } (no "are you sure?": it's only how the page looks). "↺ Reset boxes" at the bottom puts the page back.
-   Phone / narrow screens (under 1000px) ignore it and stack the boxes. */
+   Phone / narrow screens (under 1000px) ignore it and stack the boxes.
+   Since 2026-11-30 the boxes STACK in their column (no gaps): 4px grid rows, each box spans its own height (layStack,
+   re-measured by a ResizeObserver), and remembers the column it was dropped above / below another box in (st.col). */
 
 const LAY_COLS = 12, LAY_GAP = 16, LAY_MIN_H = 90;
 function layStore(page, make) {
@@ -53,6 +55,7 @@ function layApply() {
     if (st.h?.[k]) { c.style.height = st.h[k] + 'px'; c.classList.add('lay-fixed'); } else { c.style.height = ''; c.classList.remove('lay-fixed'); }
     if (!c.querySelector(':scope > .lay-grip')) c.insertAdjacentHTML('beforeend', `<button class="lay-grip" title="Drag to move this box" tabindex="-1">⠿</button><div class="lay-size" title="Drag to make this box smaller or bigger · double-click = normal size"></div>`);
   });
+  layCols(lay, st); layStack(lay); layWatch(lay);
   // Wrappers left empty after the boxes moved out
   [...main.children].forEach(el => { if (el !== lay && !el.children.length && !el.textContent.trim()) el.remove(); });
   [...main.querySelectorAll(':scope > .grid')].forEach(g => { if (!g.children.length) g.remove(); });
@@ -60,6 +63,40 @@ function layApply() {
   const custom = (st.order?.length || Object.keys(st.w || {}).length || Object.keys(st.h || {}).length);
   if (custom && !foot) { main.insertAdjacentHTML('beforeend', `<div class="lay-foot"><button class="btn sm" data-lay-reset>↺ Reset boxes on this page</button></div>`); }
   if (!custom && foot) foot.remove();
+}
+
+// 🧱 Boxes sit right on top of each other in their column (owner 2026-11-30: "these boxes are locked into place… make
+// them be able to be moved up and down… sit on top of each other"). The grid has 4px rows; each box takes as many rows
+// as it is tall (+ the gap), and "dense" fills any hole above it. Re-measured whenever a box changes height.
+const LAY_ROW = 4;
+let layRO = null;
+function layStack(lay) {
+  if (!lay || innerWidth < 1000) return;
+  [...lay.children].forEach(c => { if (c.classList.contains('lay-box')) c.style.gridRowEnd = `span ${Math.max(1, Math.ceil((c.offsetHeight + LAY_GAP) / LAY_ROW))}`; });
+}
+// Which column each box sits in: the one it was dropped in (st.col[key], 0-based), else a hint on the page (data-lay-col,
+// 1-based), else the spot where the columns underneath are shortest (left first), like a stack of cards.
+function layCols(lay, st) {
+  const bottom = new Array(LAY_COLS).fill(0);
+  [...lay.children].filter(c => c.classList.contains('lay-box')).forEach(c => {
+    const k = c.dataset.lay, s = Math.min(LAY_COLS, +(String(c.style.gridColumn).match(/span (\d+)/)?.[1] || 4));
+    let col = st.col?.[k] ?? (c.dataset.layCol ? +c.dataset.layCol - 1 : null);
+    if (col != null) col = Math.max(0, Math.min(LAY_COLS - s, col));
+    else {
+      let best = Infinity;
+      for (let i = 0; i + s <= LAY_COLS; i++) { const m = Math.max(...bottom.slice(i, i + s)); if (m < best - 1) { best = m; col = i; } }
+    }
+    c.dataset.layAt = col;
+    c.style.gridColumn = `${col + 1} / span ${s}`;
+    const top = Math.max(...bottom.slice(col, col + s)), h = c.offsetHeight + LAY_GAP;
+    for (let i = col; i < col + s; i++) bottom[i] = top + h;
+  });
+}
+function layWatch(lay) {
+  if (!window.ResizeObserver) return;
+  layRO ||= new ResizeObserver(ents => { const ls = new Set(ents.map(e => e.target.parentElement)); ls.forEach(layStack); });
+  layRO.disconnect();
+  [...lay.children].forEach(c => c.classList.contains('lay-box') && layRO.observe(c));
 }
 
 function laySave(page, lay) {
@@ -75,13 +112,22 @@ document.addEventListener('pointerdown', e => {
   e.preventDefault();
   card.classList.add('lay-moving'); document.body.classList.add('lay-dragging');
   let last = '', scrollT = 0;
+  // Every other box keeps the column it is in now, so only the one being moved changes place
+  { const st = layStore(route(), true); st.col ||= {}; [...lay.children].forEach(c => { if (c !== card && c.dataset.lay && !(c.dataset.lay in st.col)) st.col[c.dataset.lay] = +c.dataset.layAt || 0; }); }
   const move = ev => {
     const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.lay > .lay-box');
     if (el && el !== card) {
       const r = el.getBoundingClientRect();
-      const before = ev.clientX < r.left + r.width / 2;
-      const sig = el.dataset.lay + before;
-      if (sig !== last) { last = sig; lay.insertBefore(card, before ? el : el.nextSibling); }
+      const dx = (ev.clientX - (r.left + r.width / 2)) / r.width, dy = (ev.clientY - (r.top + r.height / 2)) / r.height;
+      const before = (Math.abs(dy) > Math.abs(dx) ? dy : dx) < 0;   // above / below when moving up or down, else left / right
+      const sig = el.dataset.lay + before + (Math.abs(dy) > Math.abs(dx));
+      if (sig !== last) {
+        last = sig; lay.insertBefore(card, before ? el : el.nextSibling);
+        // above / below a box = that box's column; beside it = the box finds its own spot
+        const st = layStore(route(), true); st.col ||= {};
+        if (Math.abs(dy) > Math.abs(dx)) st.col[card.dataset.lay] = +el.dataset.layAt || 0; else delete st.col[card.dataset.lay];
+        layCols(lay, st); layStack(lay);
+      }
     }
     clearInterval(scrollT);
     if (ev.clientY < 70) scrollT = setInterval(() => scrollBy(0, -14), 16);
@@ -107,7 +153,7 @@ document.addEventListener('pointerdown', e => {
   document.body.classList.add('lay-sizing'); card.classList.add('lay-resizing');
   const move = ev => {
     span = Math.max(2, Math.min(LAY_COLS, Math.round((r.width + ev.clientX - x0 + LAY_GAP) / (colW + LAY_GAP))));
-    card.style.gridColumn = `span ${span}`;
+    card.style.gridColumn = `${(+card.dataset.layAt || 0) + 1} / span ${Math.min(span, LAY_COLS - (+card.dataset.layAt || 0))}`;
     if (Math.abs(ev.clientY - y0) > 4) { hChanged = true; h = Math.max(LAY_MIN_H, Math.round(r.height + ev.clientY - y0)); card.style.height = h + 'px'; card.classList.add('lay-fixed'); }
   };
   const up = () => {

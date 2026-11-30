@@ -431,7 +431,7 @@ div.cal-it { cursor: default; }
 .doc-prev-cap b { color: var(--brand); }
 
 /* 🧩 Move + resize boxes (layout.js) */
-.lay { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: start; margin-bottom: 16px; }
+.lay { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 16px; row-gap: 0; grid-auto-rows: 4px; grid-auto-flow: row dense; align-items: start; margin-bottom: 16px; }
 .lay-box { position: relative; min-width: 0; }
 .lay-box.lay-fixed { overflow: auto; }
 .lay-grip { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); width: 34px; height: 18px; border: 1px solid var(--line); background: #fff; border-radius: 7px; color: var(--muted); cursor: grab; font-size: 15px; line-height: 1; opacity: 0; transition: opacity .15s; z-index: 3; touch-action: none; }
@@ -445,7 +445,7 @@ div.cal-it { cursor: default; }
 body.lay-dragging, body.lay-dragging * { cursor: grabbing !important; user-select: none; }
 body.lay-sizing, body.lay-sizing * { cursor: nwse-resize !important; user-select: none; }
 .lay-foot { text-align: right; margin: -4px 0 16px; }
-@media (max-width: 999px) { .lay-box { grid-column: 1 / -1 !important; height: auto !important; } .lay-grip, .lay-size { display: none; } }
+@media (max-width: 999px) { .lay { grid-auto-rows: auto; row-gap: 16px; } .lay-box { grid-column: 1 / -1 !important; grid-row-end: auto !important; height: auto !important; } .lay-grip, .lay-size { display: none; } }
 .lay-box .card-head { flex-wrap: wrap; row-gap: 4px; }
 
 /* Right column = two separate boxes: 📝 Scratch pad + ✨ AI (helper.js hpShell, layout.js sideApply) */
@@ -947,6 +947,5 @@ body.req-page { background: #f1f5f9; display: block; }
 .to-hist-row:hover { background: #f8fafc; }
 .to-hist-who-n { font-weight: 700; }
 /* Coverage & Notes and Time off history = two boxes, each moved / resized on its own (owner 2026-11-30); the Time off box spans both rows so they stack on the right */
-.lay > .to-card { grid-row: span 2; }
 .to-side > .to-sec { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .lay-fixed .to-hist-list { max-height: none; }

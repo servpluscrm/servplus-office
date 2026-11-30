@@ -830,7 +830,7 @@ views.calendar = {
         <div class="to-cov"><span class="to-cov-ico">✓</span><div class="to-cov-body"><b>Assigned Coverage</b>
           ${cur.map(t => `<div class="to-cov-row"><span>${esc(t.who)} off:</span><b>${esc(t.backup)} (${toRange(t)})</b></div>`).join('')}
           ${BACKUP_ROLES.map(([k, l]) => `<div class="to-cov-row"><span>${l}:</span><b>${esc(b[k] || '—')}</b></div>`).join('')}</div></div></div></div>
-      <div class="card to-side to-side-hist" data-lay-def="3">${toHistHtml(all)}</div>`;
+      <div class="card to-side to-side-hist" data-lay-def="3" data-lay-col="10">${toHistHtml(all)}</div>`;
     return `<div class="page-head"><h1>🏖️ Time Off</h1><button class="btn pri" data-action="toNew">+ Add time off</button></div>
       <div class="grid g-top to-page">${left}${right}</div>`;
   }
