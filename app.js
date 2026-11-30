@@ -801,9 +801,8 @@ function toTileHtml(t) {
     <span class="to-ico">${team ? TO_ICO_TEAM : TO_ICO_CAL}</span>
     <div class="to-main">
       <div class="to-top"><b class="to-who">${esc(t.who || '—')}</b><button class="to-more" data-action="toMore" data-id="${t.id}" title="More">⋮</button></div>
-      <span class="to-pill to-${S.cls}">${S.ico ? S.ico + ' ' : ''}${S.label}</span>
-      <div class="to-kind">${toKindIco(t.kind)} ${esc(t.kind || 'Time off')}</div>
       <div class="to-when">🗓 ${toRange(t)}<span class="to-sep">|</span>${n} day${n === 1 ? '' : 's'}</div>
+      <div class="to-kind">${toKindIco(t.kind)} ${esc(t.kind || 'Time off')}</div>
       ${t.backup ? `<div class="to-cover">👥 Covered by <b>${esc(t.backup)}</b></div>` : ''}
       ${t.at ? `<div class="to-asked">Asked ${toWhen(t.at)}${t.viaQr ? ' · 📱 QR' : ''}</div>` : ''}
       <div class="to-btns">${btns}</div>
@@ -872,7 +871,7 @@ async function toView(id) {
   const t = byId(db.timeOff, id); if (!t) return;
   const S = TO_STATES[toState(t)];
   const line = (l, v) => v ? `<div class="to-v-row"><span>${l}</span><b>${v}</b></div>` : '';
-  const html = `<div class="to-v">${line('When', `<span class="to-pill to-${S.cls}">${S.ico ? S.ico + ' ' : ''}${S.label}</span>`)}${line('Kind', `${toKindIco(t.kind)} ${esc(t.kind || 'Time off')}`)}
+  const html = `<div class="to-v">${line('Kind', `${toKindIco(t.kind)} ${esc(t.kind || 'Time off')}`)}
     ${line('Dates', `${toRange(t)} · ${toDays(t)} day${toDays(t) === 1 ? '' : 's'}`)}${line('Covered by', esc(t.backup || ''))}${line('Notes', esc(t.note || ''))}
     ${line('Asked', t.at ? `${toWhen(t.at)}${t.viaQr ? ' · 📱 sent by QR code' : ''}` : '')}</div>`;
   const a = await ask(t.who || 'Time off', html, [{ label: 'Close', value: null }, { label: '✏️ Edit', cls: 'pri', value: 'edit' }]);
