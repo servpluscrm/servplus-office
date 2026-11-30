@@ -157,15 +157,29 @@ views.requests = {
 };
 
 // ---------- 🚚 Company Vehicles: truck maintenance requests ----------
-let trTab = 'open';
+let trTab = 'open', trTruck = '';
+// "14", "Truck 14", "truck #14" = the same truck
+function trKey(t) { return String(t ?? '').replace(/truck|#/gi, '').trim().toUpperCase(); }
+function trSort(a, b) { return a.localeCompare(b, 'en', { numeric: true }); }
 views.vehicles = {
   html() {
-    const all = db.truckReqs.slice().sort((a, b) => b.at - a.at);
     const f = { open: t => t.status !== 'done', done: t => t.status === 'done', all: () => true }[trTab];
-    const list = all.filter(f);
-    const tabs = [['open', `Open (${all.filter(t => t.status !== 'done').length})`], ['done', 'Done'], ['all', 'All']];
+    const mine = db.truckReqs.filter(t => !trTruck || trKey(t.truck) === trTruck);
+    // By truck number, then newest first, so each truck's requests sit together (owner 2026-11-30)
+    const list = mine.filter(f).sort((a, b) => trSort(trKey(a.truck), trKey(b.truck)) || b.at - a.at);
+    const tabs = [['open', `Open (${mine.filter(t => t.status !== 'done').length})`], ['done', `Done (${mine.filter(t => t.status === 'done').length})`], ['all', `All (${mine.length})`]];
+    const trucks = [...new Set(db.truckReqs.map(t => trKey(t.truck)).filter(Boolean))].sort(trSort);
+    const openOf = k => db.truckReqs.filter(t => trKey(t.truck) === k && t.status !== 'done').length;
+    const chips = `<div class="tr-chips"><button class="tab ${trTruck ? '' : 'on'}" data-action="trTruck" data-k="">All trucks</button>${trucks.map(k => { const n = openOf(k);
+      return `<button class="tab ${trTruck === k ? 'on' : ''}" data-action="trTruck" data-k="${esc(k)}">Truck ${esc(k)}${n ? ` <span class="tr-n">${n}</span>` : ''}</button>`; }).join('')}</div>`;
+    let sum = '';
+    if (trTruck) {
+      const miles = mine.map(t => numParse(t.mileage)).filter(x => x !== '');
+      const last = mine.slice().sort((a, b) => b.at - a.at)[0];
+      sum = `<div class="tr-sum">🚚 <b>Truck ${esc(trTruck)}</b> · ${mine.length} request${mine.length === 1 ? '' : 's'} · ${openOf(trTruck)} open${miles.length ? ` · highest mileage <b>${num(Math.max(...miles))}</b>` : ''}${last ? ` · last ${fmtWhen(last.at)}` : ''}</div>`;
+    }
     return `<div class="page-head"><h1>🚚 Company Vehicles</h1><button class="btn pri" data-action="trNew">+ New truck request</button></div>
-      <div class="card">${cardHead('🛠️', 'Truck maintenance requests')}
+      <div class="card">${cardHead('🛠️', 'Truck maintenance requests', chips)}${sum}
       <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${trTab === k ? 'on' : ''}" data-action="trTab" data-k="${k}">${l}</button>`).join('')}</div>
       <div class="rows">${list.map(t => `<div class="row click" data-action="trOpen" data-id="${t.id}"><span class="thumb">🚚</span><div class="row-main">
         <div class="row-t">Truck ${esc(t.truck)}${t.mileage ? ` <span class="muted">· ${num(t.mileage)} mi</span>` : ''}</div>
@@ -307,6 +321,7 @@ Object.assign(actions, {
   srOpen: async el => { const r = byId(db.staffReqs, el.dataset.id); if (!r) return; if (!r.seen) { r.seen = Date.now(); await saveDb(); render(); } srOpenRec(r); },
   srSeen: async el => { const r = byId(db.staffReqs, el.dataset.id); if (!r) return; r.seen = Date.now(); await saveDb(); render(); },
   trNew: () => trNew(), trOpen: el => trOpen(el.dataset.id), trTab: el => { trTab = el.dataset.k; render(); },
+  trTruck: el => { trTruck = el.dataset.k; trTab = trTruck ? 'all' : 'open'; render(); },
   qrPrint: () => qrPrintCodes([{ type: qrMk.type, fill: qrMk.fill, words: qrWordsFor(qrMk.type) }]),
   qrPic: () => qrSavePicture(),
   qrPrintOne: el => { const c = byId(db.qrCodes, el.dataset.id); if (c) qrPrintCodes([c]); },
