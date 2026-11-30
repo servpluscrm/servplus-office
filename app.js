@@ -851,7 +851,7 @@ async function toNew() {
   const v = await form('Add time off', toFields(), {}, { check: toCheck });
   if (!v) return;
   if (!(await sure('Add this time off?', [`${esc(v.who)} · ${esc(v.kind)} · ${toRange(v)}`]))) return;
-  db.timeOff.push({ id: uid(), ...v, at: Date.now() }); await saveDb(); render(); toast('✓ Added');
+  db.timeOff.push({ id: uid(), ...v, at: Date.now() }); await saveDb(); render(); toast('✓ Added'); toLinkPush();
 }
 async function toEdit(id) {
   const t = byId(db.timeOff, id); if (!t) return;
@@ -860,12 +860,12 @@ async function toEdit(id) {
   const ch = toFields().filter(f => String(t[f.name] ?? '') !== String(v[f.name] ?? '')).map(f => `${esc(f.label)}: <b>${esc(v[f.name] || '—')}</b>`);
   if (!ch.length) return;
   if (!(await sure('Save these changes?', ch))) return;
-  Object.assign(t, v); await saveDb(); render(); toast('✓ Saved');
+  Object.assign(t, v); await saveDb(); render(); toast('✓ Saved'); toLinkPush();
 }
 async function toRemove(id) {
   const t = byId(db.timeOff, id); if (!t) return false;
   if (!(await sure('Remove this time off?', [`${esc(t.who)} · ${toRange(t)}`], 'Remove'))) return false;
-  db.timeOff = db.timeOff.filter(x => x !== t); await saveDb(); render(); return true;
+  db.timeOff = db.timeOff.filter(x => x !== t); await saveDb(); render(); toLinkPush(); return true;
 }
 async function toView(id) {
   const t = byId(db.timeOff, id); if (!t) return;
@@ -1105,3 +1105,23 @@ document.addEventListener('DOMContentLoaded', async () => {
   render();
   window.officeCloudAfter?.();
 });
+
+// 🔗 Time off → the ServPlus CRM (owner 2026-11-30: dispatchers see it on the Schedule under Weekend On Call).
+// Sends the whole current list (not past; no notes) through office-link → crm-office-link "timeOff" whenever it changed.
+// Checked every minute (also catches staff QR requests); the last sent copy is remembered per computer.
+let toLinkBusy = false;
+async function toLinkPush(force) {
+  if (!db || !window.officeCloud?.invoke || toLinkBusy || window.OFFICE_REQ_PAGE) return;
+  const list = db.timeOff.filter(t => t.from && t.to && t.to >= today()).sort((a, b) => a.from.localeCompare(b.from))
+    .map(t => ({ id: t.id, who: t.who || '', kind: t.kind || '', from: t.from, to: t.to, backup: t.backup || '' }));
+  const sig = JSON.stringify(list);
+  if (!force && localStorage.getItem('office-to-sent') === sig) return;
+  toLinkBusy = true;
+  try {
+    const r = await window.officeCloud.invoke('office-link', { action: 'timeOff', list });
+    if (!r?.error) localStorage.setItem('office-to-sent', sig); else console.warn('Time off link:', r.error);
+  } catch (e) { console.warn('Time off link:', e); }
+  finally { toLinkBusy = false; }
+}
+setInterval(() => toLinkPush(), 60000);
+setTimeout(() => toLinkPush(), 8000);
