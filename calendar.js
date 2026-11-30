@@ -27,7 +27,6 @@ function dayItems(day) {
   db.renewals.filter(r => r.expires === day).forEach(r => out.push({ ico: '🛡️', text: `${r.name} expires`, cls: 'late', act: `rnOpen" data-id="${r.id}` }));
   db.approvals.filter(a => a.status === 'later' && a.laterDate === day).forEach(a => out.push({ ico: '🕒', text: `Owner: ${a.title}`, cls: 'bill', act: `apReview" data-id="${a.id}` }));
   db.purchases.filter(p => p.delivery === day && p.status === 'ordered').forEach(p => out.push({ ico: '📦', text: `Delivery: ${p.item}`, cls: '', act: `purOpen" data-id="${p.id}` }));
-  db.timeOff.filter(t => t.from <= day && t.to >= day).forEach(t => out.push({ ico: '✈️', text: t.who, cls: 'off', act: `toOpen" data-id="${t.id}` }));
   if (dow === 5) out.push({ ico: '🛒', text: 'Purchasing day', cls: 'rule', act: 'calGo" data-go="#/purchasing' }, { ico: '🥐', text: 'Friday meeting breakfast', cls: 'rule', act: 'calGo" data-go="#/purchasing' });
   if (dow === 4) out.push({ ico: '🥤', text: 'Red Bulls for Friday', cls: 'rule', act: 'calGo" data-go="#/purchasing' });
   if (dow === 0) out.push({ ico: '🌙', text: 'After-hours dispatch', cls: 'rule', act: 'calGo" data-go="#/dispatch' });
@@ -168,25 +167,3 @@ Object.assign(actions, {
 // An item clicked inside the day window opens its record and closes the day window behind it.
 document.addEventListener('click', e => { const it = e.target.closest('.modal .cal-it[data-action]'); if (it) setTimeout(() => it.closest('.modal-bg')?.remove(), 0); }, true);
 
-// Time off tile = its own file, opened right on the calendar (owner 2026-11-30: "when clicking on one the file will open in calendar so they can close it out and still be in calendar")
-async function toOpen(id) {
-  const t = byId(db.timeOff, id); if (!t) return;
-  const days = Math.round((dayOf(t.to) - dayOf(t.from)) / 864e5) + 1;
-  const r = await ask('✈️ Time off · ' + t.who, `<div class="tfw">
-      <div class="tfw-row"><span>👤 Who</span><b>${esc(t.who)}</b></div>
-      <div class="tfw-row"><span>📅 From</span><b>${fmtDay(t.from, true)}</b></div>
-      <div class="tfw-row"><span>📅 To</span><b>${fmtDay(t.to, true)}</b></div>
-      <div class="tfw-row"><span>🗓 Days</span><b>${days} day${days === 1 ? '' : 's'}</b></div>
-      ${t.note ? `<div class="tfw-row"><span>📝 Notes</span><b>${esc(t.note)}</b></div>` : ''}</div>`,
-    [{ label: 'Close', value: null }, { label: '🗑 Remove', cls: 'red', value: 'del' }, { label: '✏️ Edit', cls: 'pri', value: 'edit' }]);
-  if (r === 'del') {
-    if (!(await sure('Remove this time off?', [`${esc(t.who)} · ${fmtDay(t.from)} – ${fmtDay(t.to)}`], 'Remove'))) return;
-    db.timeOff = db.timeOff.filter(x => x !== t); await saveDb(); render(); toast('✓ Removed'); return;
-  }
-  if (r !== 'edit') return;
-  const v = await form('Edit time off', toFields(), { ...t }, { check: v => v.to < v.from ? 'The end date is before the start date' : '' });
-  if (!v) return;
-  if (!(await sure('Save these changes?', [`${esc(v.who)} · ${fmtDay(v.from)} – ${fmtDay(v.to, true)}`]))) return;
-  Object.assign(t, v); await saveDb(); render(); toast('✓ Saved');
-}
-Object.assign(actions, { toOpen: el => toOpen(el.dataset.id) });
