@@ -764,3 +764,39 @@ body.req-page { background: #f1f5f9; display: block; }
 .tf-req-edit { margin-left: auto; padding: 3px 8px; font-size: 12px; }
 .tf-req .tf-ibtns { flex-wrap: nowrap; gap: 6px; }
 .tf-req .tf-ibtns .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding-left: 6px; padding-right: 6px; font-size: 12px; }
+
+/* 👤 Contacts in sections (2026-11-30, Option 1: tabs + a card per company) + the contact file */
+.ct-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.ct-tab { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; color: var(--brand-deep); cursor: pointer; }
+.ct-tab span { color: var(--muted); font-size: 12px; margin-left: 2px; }
+.ct-tab:hover { border-color: var(--brand); }
+.ct-tab.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.ct-tab.on span { color: #dbeafe; }
+.ct-card { border-left: 4px solid var(--brand); }
+.ct-card.sec-employees { border-left-color: #0ea5e9; } .ct-card.sec-suppliers { border-left-color: #16a34a; }
+.ct-card.sec-vendors { border-left-color: #7c3aed; } .ct-card.sec-repair { border-left-color: #ea580c; }
+.ct-card.sec-insurance { border-left-color: #0d9488; } .ct-card.sec-government { border-left-color: #475569; }
+.ct-card.sec-mechanics { border-left-color: #dc2626; } .ct-card.sec-email { border-left-color: #94a3b8; }
+.ct-card.imp { border-left-width: 4px; }
+.ct-sec { font-size: 12px; color: var(--muted); }
+.ct-inv { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--brand-deep); line-height: 1.45; }
+.ct-inv.none { color: var(--muted); }
+.modal.ctf { width: min(720px, 100%); }
+.ctf-info { background: #f4f9fd; border: 1px solid #cfe0ef; border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; }
+.ctf-sec { font-size: 12px; font-weight: 700; color: var(--brand); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 6px; }
+.ctf-kv { display: flex; gap: 10px; font-size: 14px; padding: 3px 0; }
+.ctf-kv > span:first-child { width: 150px; flex: none; color: var(--muted); }
+.ctf-kv a { color: var(--brand); text-decoration: none; overflow-wrap: anywhere; }
+.ctf-notes { margin-top: 6px; font-size: 13px; white-space: pre-wrap; color: #334155; }
+.ctf-h { margin: 4px 0 8px; font-size: 15px; color: var(--brand-deep); }
+.ctf-group { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin-bottom: 10px; }
+.ctf-gh { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.ctf-ghead { font-size: 12px; color: var(--brand-deep); background: #eef6fc; border-radius: 8px; padding: 4px 8px; margin-bottom: 6px; }
+.ctf-item { display: flex; width: 100%; gap: 10px; align-items: center; justify-content: space-between; border: 0; border-top: 1px solid #eef2f6; background: transparent; padding: 7px 4px; text-align: left; font: inherit; cursor: pointer; }
+.ctf-item:first-of-type { border-top: 0; }
+.ctf-item:hover { background: #f4f9fd; }
+.ctf-it { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+.ctf-it b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctf-it .muted { font-size: 12px; }
+.ctf-day { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+@media (max-width: 760px) { .ctf-kv > span:first-child { width: 120px; } }

@@ -844,7 +844,7 @@ function searchAll(q) {
   db.bills.forEach(b => hit(b.vendor, b.what) && out.push({ t: b.vendor + ' · ' + money(b.amount), w: 'Bills · ' + billState(b).label, act: () => billOpen(b.id) }));
   db.equipment.forEach(e => hit(e.name, e.kind, e.brand, e.model, e.serial) && out.push({ t: e.name, w: 'Shop & Equipment · ' + EQUIP_STATUS[e.status].label, act: () => eqOpen(e.id) }));
   db.approvals.forEach(a => hit(a.title, a.detail) && out.push({ t: a.title, w: 'Owner Approvals', go: '#/approvals' }));
-  (db.contacts || []).forEach(c => hit(c.name, c.company, c.email, c.phone, c.notes) && out.push({ t: (c.important ? '⭐ ' : '') + c.name + (c.company ? ' · ' + c.company : ''), w: 'Contacts', act: () => ctOpen(c.id) }));
+  (db.contacts || []).forEach(c => hit(c.name, c.company, c.email, c.phone, c.website, c.notes) && out.push({ t: (c.important ? '⭐ ' : '') + ctTitle(c) + (c.company && c.name && c.name !== c.company ? ' · ' + c.name : ''), w: 'Contacts', act: () => ctOpen(c.id) }));
   db.renewals.forEach(r => hit(r.name, r.contact) && out.push({ t: r.name, w: 'Insurance & Licenses · expires ' + fmtDay(r.expires, true), act: () => rnOpen(r.id) }));
   return out.slice(0, 20);
 }
