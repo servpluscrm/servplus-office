@@ -35,7 +35,8 @@ Deno.serve(async (req) => {
   if (!form) return reply({ error: "This request form isn’t set up yet. Ask the office." }, 404);
   if (body.action === "form") return reply({ form });
 
-  // send: only the boxes on the form, cleaned up
+  // send: only the boxes on the form, cleaned up. Pictures go into private file storage "office-files"
+  // (owner 2026-11-30: keep the database light); the request keeps only "pic:<file id>".
   const name = String(body.name || "").trim().slice(0, 60);
   if (!name) return reply({ error: "Type your name." }, 400);
   const values: Record<string, unknown> = {};
@@ -52,6 +53,18 @@ Deno.serve(async (req) => {
   if ((count || 0) >= 20) return reply({ error: "Too many requests are waiting. Ask the office." }, 429);
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 14);
+  for (const f of form.fields || []) {
+    const v = values[f.name];
+    if (f.type !== "photo" || typeof v !== "string" || !v.startsWith("data:image/")) continue;
+    try {
+      const [head, b64] = v.split(",");
+      const type = head.slice(5, head.indexOf(";")) || "image/jpeg";
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      const fileId = `req_${id}_${f.name}`;
+      const { error: up } = await sb.storage.from("office-files").upload(fileId, bytes, { contentType: type, upsert: true });
+      if (!up) values[f.name] = "pic:" + fileId;           // a failed upload keeps the picture inside the request
+    } catch { /* keep it inside */ }
+  }
   const rec = { id, type: body.type, name, values, at: Date.now() };
   const { error: e2 } = await sb.from("office_rows").insert({ key: "qrIn|" + id, data: { pos: 0, v: rec }, deleted: false, updated_by: "qr|" + name });
   if (e2) return reply({ error: "The office server had a problem. Nothing was sent. Try again in a minute." }, 500);

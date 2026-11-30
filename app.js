@@ -173,7 +173,7 @@ function form(title, fields, values = {}, opts = {}) {
       let input;
       if (f.type === 'select') input = `<select name="${f.name}">${f.options.map(o => { const [val, lbl] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lbl)}</option>`; }).join('')}</select>`;
       else if (f.type === 'textarea') input = `<textarea name="${f.name}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}>${esc(v)}</textarea>`;
-      else if (f.type === 'photo') input = `<input type="file" accept="image/*" name="${f.name}"><img class="photo-prev" ${v ? `src="${v}"` : 'hidden'}>`;
+      else if (f.type === 'photo') input = `<input type="file" accept="image/*" name="${f.name}"><img class="photo-prev" ${v ? picAttr(v) : 'hidden'}>`;
       else if (f.type === 'check') input = `<label style="text-transform:none;font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="${f.name}" style="width:auto" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
       else if (f.type === 'number' || f.type === 'money') input = `<input name="${f.name}" ${numBoxAttrs(f.type)} value="${esc(num(v))}" autocomplete="off">`;
       else input = `<input name="${f.name}" type="${f.type || 'text'}" value="${esc(v)}" ${f.list ? `list="dl_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="dl_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
@@ -397,7 +397,7 @@ function purRow(p, full) {
     <td><b>${esc(p.item)}</b>${p.qty > 1 ? ` <span class="muted">× ${p.qty}</span>` : ''}${rep >= 2 ? `<div class="small" style="color:var(--warn)">🔁 Ordered ${rep}× in 30 days</div>` : ''}${full && p.equipment ? `<div class="small muted">For: ${esc(p.equipment)}</div>` : ''}</td>
     <td class="ph-hide">${esc(p.supplier || '')}</td>
     <td class="ph-hide">${esc(p.partNo || '')}</td>
-    <td class="ph-hide">${p.photo ? `<img class="thumb" src="${p.photo}">` : '<span class="thumb">📦</span>'}</td>
+    <td class="ph-hide">${p.photo ? `<img class="thumb" ${picAttr(p.photo)}>` : '<span class="thumb">📦</span>'}</td>
     <td>${money(purTotal(p))}</td>
     <td><span class="pill ${st.cls}">${st.label}</span></td>
     ${full ? `<td class="ph-hide small muted">${esc(p.by || '')} · ${fmtWhen(p.at)}</td>` : ''}</tr>`;
@@ -421,7 +421,7 @@ function shopCard() {
   const rep = db.equipment.filter(e => e.status === 'repair').length;
   return `<div class="card">${cardHead('🔧', 'Shop & Equipment', rep ? `<span class="pill red">${rep} repair alert${rep > 1 ? 's' : ''}</span>` : '', '#/shop')}
     <div class="rows">${list.slice(0, 3).map(e => `<div class="row click" data-action="eqOpen" data-id="${e.id}">
-      ${e.photo ? `<img class="thumb thumb-lg" src="${e.photo}">` : '<span class="thumb thumb-lg">🛠️</span>'}
+      ${e.photo ? `<img class="thumb thumb-lg" ${picAttr(e.photo)}>` : '<span class="thumb thumb-lg">🛠️</span>'}
       <div class="row-main"><div class="row-t">${esc(e.name)}</div><div class="row-s">${esc(e.note || '')}</div>
       <span class="pill ${EQUIP_STATUS[e.status].cls}">${EQUIP_STATUS[e.status].label}</span></div><span class="muted">›</span></div>`).join('') || '<div class="empty">All equipment working.</div>'}</div></div>`;
 }
@@ -527,7 +527,7 @@ async function purOpen(id) {
   if (p.status === 'pending') btns.push({ label: 'Send to owner', value: 'owner' }, { label: '✗ Decline', cls: 'red', value: 'decline' }, { label: '✓ Approve', cls: 'ok', value: 'approve' });
   if (p.status === 'approved') btns.push({ label: '🛒 Mark ordered', cls: 'pri', value: 'order' });
   if (p.status === 'ordered') btns.push({ label: '📦 Mark received', cls: 'pri', value: 'receive' });
-  const html = docPreviewHtml(p) + `<div style="display:flex;gap:12px">${p.photo ? `<img src="${p.photo}" style="width:120px;border-radius:10px">` : ''}<div>
+  const html = docPreviewHtml(p) + `<div style="display:flex;gap:12px">${p.photo ? `<img ${picAttr(p.photo)} style="width:120px;border-radius:10px">` : ''}<div>
     <div style="font-size:18px;font-weight:700">${esc(p.item)}${p.qty > 1 ? ' × ' + p.qty : ''}</div>
     <div>${money(purTotal(p))}${p.qty > 1 ? ` <span class="muted">(${money(p.price)} each)</span>` : ''} · <span class="pill ${st.cls}">${st.label}</span></div>
     ${p.supplier ? `<div>Supplier: <b>${esc(p.supplier)}</b>${p.partNo ? ' · Part # ' + esc(p.partNo) : ''}</div>` : ''}
@@ -674,7 +674,7 @@ views.shop = {
     const list = db.equipment.slice().sort((a, b) => Object.keys(EQUIP_STATUS).indexOf(b.status) - Object.keys(EQUIP_STATUS).indexOf(a.status));
     return `<div class="page-head"><h1>🔧 Shop & Equipment</h1><button class="btn pri" data-action="eqNew">+ Add equipment</button></div>
       <div class="grid g-bot">${Object.entries(kinds).map(([k, c]) => `<div class="card"><div class="muted small">${esc(k)}</div><div style="font-size:24px;font-weight:800">${c.ok} <span class="muted" style="font-size:14px">of ${c.total} working</span></div>${c.total - c.ok ? `<span class="pill red">${c.total - c.ok} not working</span>` : '<span class="pill grn">All working</span>'}</div>`).join('') || '<div class="card empty">Add your equipment to see counts.</div>'}</div>
-      <div class="card">${cardHead('🛠️', 'All equipment')}<div class="rows">${list.map(e => `<div class="row click" data-action="eqOpen" data-id="${e.id}">${e.photo ? `<img class="thumb" src="${e.photo}">` : '<span class="thumb">🛠️</span>'}<div class="row-main"><div class="row-t">${esc(e.name)}</div><div class="row-s">${esc([e.kind, e.brand, e.model, e.serial && 'S/N ' + e.serial].filter(Boolean).join(' · '))}${e.note ? ' — ' + esc(e.note) : ''}</div></div><span class="pill ${EQUIP_STATUS[e.status].cls}">${EQUIP_STATUS[e.status].label}</span></div>`).join('') || '<div class="empty">No equipment yet.</div>'}</div></div>
+      <div class="card">${cardHead('🛠️', 'All equipment')}<div class="rows">${list.map(e => `<div class="row click" data-action="eqOpen" data-id="${e.id}">${e.photo ? `<img class="thumb" ${picAttr(e.photo)}>` : '<span class="thumb">🛠️</span>'}<div class="row-main"><div class="row-t">${esc(e.name)}</div><div class="row-s">${esc([e.kind, e.brand, e.model, e.serial && 'S/N ' + e.serial].filter(Boolean).join(' · '))}${e.note ? ' — ' + esc(e.note) : ''}</div></div><span class="pill ${EQUIP_STATUS[e.status].cls}">${EQUIP_STATUS[e.status].label}</span></div>`).join('') || '<div class="empty">No equipment yet.</div>'}</div></div>
       <div class="small muted" style="margin-top:8px">Coming next: how many machines are out on jobs (read from the restoration CRM) and a minimum count per type.</div>`;
   }
 };

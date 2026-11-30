@@ -186,7 +186,7 @@ views.vehicles = {
     return `<div class="page-head"><h1>🚚 Company Vehicles</h1><button class="btn pri" data-action="trNew">+ New truck request</button></div>
       <div class="card">${cardHead('🛠️', 'Truck maintenance requests', chips)}${sum}
       <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${trTab === k ? 'on' : ''}" data-action="trTab" data-k="${k}">${l}</button>`).join('')}</div>
-      <div class="rows">${list.map(t => `<div class="row click" data-action="trOpen" data-id="${t.id}">${t.photo ? `<img class="thumb" src="${t.photo}">` : '<span class="thumb">🚚</span>'}<div class="row-main">
+      <div class="rows">${list.map(t => `<div class="row click" data-action="trOpen" data-id="${t.id}">${t.photo ? `<img class="thumb" ${picAttr(t.photo)}>` : '<span class="thumb">🚚</span>'}<div class="row-main">
         <div class="row-t">Truck ${esc(t.truck)}${t.mileage ? ` <span class="muted">· ${num(t.mileage)} mi</span>` : ''}</div>
         <div class="row-s">${esc(t.request)} · ${esc(t.who)} · ${fmtWhen(t.at)}${t.viaQr ? ' · 📱 QR' : ''}</div></div>
         ${t.status === 'done' ? `<span class="pill gry">Done ${t.doneAt ? fmtWhen(t.doneAt) : ''}</span>` : '<span class="pill amb">Open</span>'}</div>`).join('') || '<div class="empty">Nothing here.</div>'}</div></div>
@@ -195,7 +195,7 @@ views.vehicles = {
 };
 function trPicsHtml(t) {
   const pics = [t.photo, t.photo2, t.photo3].filter(Boolean);
-  return pics.length ? `<div class="tr-pics">${pics.map(p => `<img src="${p}" alt="Picture" data-action="trPicBig" title="See it bigger">`).join('')}</div>` : '';
+  return pics.length ? `<div class="tr-pics">${pics.map(p => `<img ${picAttr(p)} alt="Picture" data-action="trPicBig" title="See it bigger">`).join('')}</div>` : '';
 }
 async function trNew() {
   const v = await form('New truck request', truckFields());
