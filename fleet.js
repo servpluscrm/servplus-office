@@ -50,7 +50,7 @@ const tfFirst = s => String(s || '').split(/[.\n]/)[0].trim().slice(0, 70);
 // Everything done to the truck, newest first
 function tfWork(t) {
   const reqs = tfReqs(t).filter(r => r.status === 'done' && !r.joinedTo).map(r => ({ key: 'r:' + r.id, day: ymd(new Date(r.doneAt || r.at)), at: r.doneAt || r.at,
-    what: r.doneNote ? tfFirst(r.doneNote) : tfFirst(r.request), miles: tfNum(r.mileage), cost: r.cost, svc: r.svc || '', nextDate: r.nextDate || '', nextMiles: tfNum(r.nextMiles), by: r.mech?.shop || r.who, req: r }));
+    what: r.doneNote ? tfFirst(r.doneNote) : tfFirst(r.request), miles: tfNum(r.mileage), cost: r.cost, svc: r.svc || '', nextDate: r.nextDate || '', nextMiles: tfNum(r.nextMiles), by: r.doneBy || r.mech?.shop || '', req: r }));
   const hand = (t.service || []).map(s => ({ key: 's:' + s.id, day: s.date, at: dayOf(s.date).getTime(), what: s.what, miles: tfNum(s.miles), cost: s.cost, svc: s.svc || '', nextDate: s.nextDate || '', nextMiles: tfNum(s.nextMiles), by: s.by, s }));
   return [...reqs, ...hand].sort((a, b) => String(b.day).localeCompare(String(a.day)) || (b.miles || 0) - (a.miles || 0) || b.at - a.at);
 }
@@ -213,6 +213,7 @@ function tfOpenCol(open) {
       ${String(r.request || '').trim().length > tfFirst(r.request).length + 1 ? `<p class="tf-itext">${esc(r.request)}</p>` : ''}
       <div class="tf-kv2">👤 ${esc(r.who || '—')} · ${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${r.viaQr ? ' · 📱 QR' : ''}${tfNum(r.mileage) !== '' ? ` · ${num(r.mileage)} mi` : ''}</div>
       ${(() => { const tt = tfGet(TF.key), m = tt && tfJoinMatch(tt, r); return m ? `<div class="tf-join">📅 <b>${esc(m.svc)}</b> is already scheduled (next ${esc(m.nextText)})<button class="btn sm" data-action="tfJoin" data-id="${r.id}" data-rk="${esc(m.key)}">🔗 Join it</button></div>` : ""; })()}
+      ${r.comeback ? `<div class="tf-comeback">⚠ Came back broken${r.comebackShop ? ` · last fixed by <b>${esc(r.comebackShop)}</b>${tfShopTel(r.comebackShop)}` : ""} <a class="tf-lastdone" data-action="tfWorkOpen" data-k="${esc(r.comeback)}">see that work</a></div>` : ""}
       ${tfQuoteHtml(r.quote, tfApId(r))}
       ${r.status === 'repair' && r.mech ? tfMechHtml(r.mech) : ''}
       <div class="tf-ibtns">
@@ -231,6 +232,7 @@ function tfDueCol(due) {
       <div class="tf-ititle tf-req-top"><span>${esc(d.svc)}</span> ${rep ? '<span class="pill amb">🔧 At the mechanic</span>' : `<span class="pill ${d.over ? 'red' : d.soon ? 'amb' : 'grn'}">${d.over ? 'Overdue' : d.soon ? 'Due soon' : 'Scheduled'}</span>`}<button class="btn sm tf-req-edit" data-action="tfRoundEdit" data-rk="${rk}" title="Change when it's due">✏️ Edit</button></div>
       <div class="tf-kv2"><span class="muted">Next:</span> <b class="${d.over ? 'tf-bad' : d.soon ? 'tf-warn' : 'tf-blue'}">${esc(d.nextText)}</b></div>
       <div class="tf-kv2"><span class="muted">Last done:</span> <a class="tf-lastdone" data-action="tfWorkOpen" data-k="${rk}">${fmtDay(d.day, true)}${d.miles !== '' ? ` · ${num(d.miles)} mi` : ''}</a></div>
+      <div class="tf-kv2 tf-lasttime"><span class="muted">Last time:</span> ${d.by ? `🔧 <b>${esc(d.by)}</b>${tfShopTel(d.by)}` : '<span class="muted">who did it not saved</span>'} · ${d.cost !== '' && d.cost != null ? `paid <b>${money(d.cost)}</b>` : '<span class="muted">cost not saved</span>'}</div>
       ${(o.joined || []).map(j => `<div class="tf-kv2 tf-joined">🙋 ${esc(j.who || '—')} asked: ${esc(tfFirst(j.request))}</div>`).join('')}
       ${tfQuoteHtml(o.quote, 'ap_sv_' + src.id, d.over || d.soon)}
       ${rep && o.mech ? tfMechHtml(o.mech) : ''}
@@ -276,8 +278,8 @@ function tfReqTop(r) {
   return `<div class="tf-reqtop"><div class="tf-reqtop-h">🚚 Truck ${esc(trKey(r.truck))} · request${r.who ? ` from ${esc(r.who)}` : ''}${tfNum(r.mileage) !== '' ? ` · ${num(r.mileage)} mi` : ''}</div><div class="tf-reqtop-t">${esc(String(r.request || '').trim() || '—')}</div></div>`;
 }
 function tfShopTel(name) {
-  const c = name && typeof contacts === 'function' ? contacts().find(x => x.phone && norm(ctTitle(x)) === norm(name)) : null;
-  return c ? ` <a class="tf-tel" href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}" data-stop>📞 ${esc(ctPhoneFmt(c.phone))}</a>` : '';
+  const c = name && typeof contacts === 'function' ? (typeof tfShopInfo === 'function' ? tfShopInfo(name) : contacts().find(x => norm(ctTitle(x)) === norm(name))) : null;
+  return c && c.phone ? ` <a class="tf-tel" href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}" data-stop>📞 ${esc(ctPhoneFmt(c.phone))}</a>` : '';
 }
 function tfMechSide(boxes) {
   return ctSidePanel('mechanics', { title: 'Our mechanics', pick: (c, fm) => {
@@ -429,12 +431,14 @@ helperTasks = function () {
   return t.filter(x => !x.later).concat(add.filter(x => !skip.includes(x.id)), t.filter(x => x.later), add.filter(x => skip.includes(x.id)).map(x => ({ ...x, later: true })));
 };
 // What was done + an optional follow-up (oil change → next oil change). Used by Mark done and Log work.
+const TF_NEXT_F = ['svc', 'nextDate', 'nextMiles'];
 function tfWorkFields(withDate) {
   return [
     { name: 'what', label: 'What was done', type: 'textarea', required: true, placeholder: 'e.g. Oil change, replaced front bumper and headlight' },
     ...(withDate ? [{ name: 'date', label: 'Date', type: 'date', required: true, half: true }] : []),
     { name: 'miles', label: 'Mileage', type: 'number', half: true },
-    { name: 'cost', label: 'Cost', type: 'money', half: true },
+    { name: 'cost', label: 'How much we paid', type: 'money', half: true },
+    { name: 'by', label: 'Who did the work? (shop or person)', list: tfShops(), placeholder: 'Choose or enter repair shop', hint: 'So you can always see who did it, their number and website.' },
     { name: 'svc', label: 'Repeating service? (leave empty for a one-time fix)', list: db.settings.truckServices || TF_SERVICES, hint: 'Oil change, tires, brakes… Then fill in when the next one is due, below.' },
     { name: 'nextDate', label: 'Next one due (date)', type: 'date', half: true },
     { name: 'nextMiles', label: 'Next one due (mileage)', type: 'number', half: true }
@@ -447,7 +451,7 @@ function tfWorkCheck(v) {
   return '';
 }
 function tfWorkLines(v) {
-  return [esc(v.what), ...(v.miles !== '' ? [num(v.miles) + ' mi'] : []), ...(v.cost !== '' ? ['Cost ' + money(v.cost)] : []),
+  return [esc(v.what), ...(v.miles !== '' ? [num(v.miles) + ' mi'] : []), ...(v.cost !== '' ? ['Paid ' + money(v.cost)] : []), ...(v.by ? ['🔧 Done by ' + esc(v.by)] : []),
     ...(v.svc ? [`📅 Next ${esc(v.svc)}: ${[v.nextDate ? fmtDay(v.nextDate, true) : '', v.nextMiles !== '' ? num(v.nextMiles) + ' mi' : ''].filter(Boolean).join(' or ')}`] : ['One-time fix (no next service)'])];
 }
 function tfAddSvcName(v) { if (v.svc && !(db.settings.truckServices || []).some(s => norm(s) === norm(v.svc))) (db.settings.truckServices ||= []).push(v.svc); }
@@ -456,16 +460,16 @@ function tfAddSvcName(v) { if (v.svc && !(db.settings.truckServices || []).some(
 async function tfReqDone(id) {
   const r = byId(db.truckReqs, id); if (!r) return;
   const yes = ['need', 'yes'];
-  const fields = [...tfWorkFields(false).slice(0, 3),
+  const fields = [...tfWorkFields(false).filter(f => !TF_NEXT_F.includes(f.name)),
     { type: 'head', ico: '📅', label: 'Next service', name: '_h1' },
     { name: 'need', label: 'Does it need a next service?', type: 'radio', options: [['no', 'No, one-time fix'], ['yes', 'Yes (oil change, tires… that come around again)']] },
-    ...tfWorkFields(false).slice(3).map(f => ({ ...f, showIf: yes, ...(f.name === 'svc' ? { label: 'Which service? *', hint: '' } : {}) }))];
-  const v = await form('Done · ' + tfFirst(r.request), fields, { what: tfFirst(r.request), miles: r.mileage, cost: tfQuotePrice(r) }, {
+    ...tfWorkFields(false).filter(f => TF_NEXT_F.includes(f.name)).map(f => ({ ...f, showIf: yes, ...(f.name === 'svc' ? { label: 'Which service? *', hint: '' } : {}) }))];
+  const v = await form('Done · ' + tfFirst(r.request), fields, { what: tfFirst(r.request), miles: r.mileage, cost: tfQuotePrice(r), by: r.mech?.shop || '' }, {
     saveLabel: 'Done', check: x => !x.need ? 'Pick No or Yes for the next service' : x.need === 'yes' ? (!x.svc ? 'Type which service it is (e.g. Oil change)' : tfWorkCheck(x)) : '' });
   if (!v) return;
   if (v.need !== 'yes') { v.svc = ''; v.nextDate = ''; v.nextMiles = ''; }
   if (!(await sure('Mark this request done?', tfWorkLines(v), 'Yes, done'))) return;
-  Object.assign(r, { status: 'done', doneAt: Date.now(), doneNote: v.what, cost: v.cost, svc: v.svc, nextDate: v.nextDate, nextMiles: v.nextMiles }); tfApSync(r);
+  Object.assign(r, { status: 'done', doneAt: Date.now(), doneNote: v.what, cost: v.cost, doneBy: v.by, svc: v.svc, nextDate: v.nextDate, nextMiles: v.nextMiles }); tfApSync(r);
   if (v.miles !== '') r.mileage = v.miles;
   tfAddSvcName(v); await saveDb(); render(); tfDraw(); toast('✓ Done');
 }
@@ -502,12 +506,12 @@ async function tfRoundDone(J) {
   const miles = tfMiles(t);
   const gapTxt = [gapD ? gapD + ' days' : '', gapM ? num(gapM) + ' mi' : ''].filter(Boolean).join(' / ');
   const v = await form('Done · ' + d.svc, [
-    ...tfWorkFields(true).slice(0, 4),
+    ...tfWorkFields(true).filter(f => !TF_NEXT_F.includes(f.name)),
     { type: 'head', ico: '📅', label: 'Next ' + d.svc, name: '_h1' },
     { name: 'nextDate', label: 'Next one due (date)', type: 'date', half: true },
     { name: 'nextMiles', label: 'Next one due (mileage)', type: 'number', half: true },
     { name: 'stop', label: '', type: 'check', text: 'This service stops here (no next one)', hint: gapTxt ? 'Filled in with the same spacing as last time: ' + gapTxt : '' }
-  ], { what: d.svc, date: today(), miles, cost: tfQuotePrice(o),
+  ], { what: d.svc, date: today(), miles, cost: tfQuotePrice(o), by: o.mech?.shop || '',
     nextDate: gapD ? addDays(today(), gapD) : '', nextMiles: gapM && miles !== '' ? miles + gapM : '' }, {
     top: J.top, saveLabel: 'Done',
     check: x => x.date && daysUntil(x.date) > 0 ? 'The date can’t be in the future' : !x.stop && !x.nextDate && x.nextMiles === '' ? 'Fill in when the next one is due, or tick “This service stops here”' : ''
@@ -519,7 +523,7 @@ async function tfRoundDone(J) {
   const tr = await tfRealTruck(); if (!tr) return;
   const carry = o.quote && !v.stop ? { ...o.quote, approval: ['approved', 'declined'].includes(o.quote.approval) ? 'waiting' : o.quote.approval, waiting: false, notes: '', at: Date.now() } : null;
   const s = { id: uid(), date: v.date, what: v.what, miles: v.miles, cost: v.cost, svc: d.svc, nextDate: v.stop ? '' : v.nextDate, nextMiles: v.stop ? '' : v.nextMiles,
-    by: o.mech?.shop || (typeof CL !== 'undefined' && CL.name) || 'Office', at: Date.now(), roundOf: d.key, ...(carry ? { round: { quote: carry } } : {}) };
+    by: v.by, loggedBy: (typeof CL !== 'undefined' && CL.name) || 'Office', at: Date.now(), ...(o.quote ? { paidQuote: o.quote } : {}), ...(o.mech ? { mech: o.mech } : {}), ...(o.joined?.length ? { joined: o.joined } : {}), roundOf: d.key, ...(carry ? { round: { quote: carry } } : {}) };
   (tr.service ||= []).push(s);
   o.status = 'done'; o.doneAt = Date.now(); J.active = false; tfApSyncJ(J);
   tfRoundResync('s:' + s.id);
@@ -557,12 +561,16 @@ async function tfWorkAdd(svc) {
   if (!v) return;
   if (!(await sure('Add this to the work done?', [fmtDay(v.date, true), ...tfWorkLines(v)]))) return;
   const t = await tfRealTruck(); if (!t) return;
-  (t.service ||= []).push({ id: uid(), ...v, by: (typeof CL !== 'undefined' && CL.name) || 'Office', at: Date.now() });
+  (t.service ||= []).push({ id: uid(), ...v, loggedBy: (typeof CL !== 'undefined' && CL.name) || 'Office', at: Date.now() });
   tfAddSvcName(v); await saveDb(); render(); tfDraw(); toast('✓ Added');
 }
 async function tfWorkOpen(key) {
   const t = tfGet(TF.key), w = t && tfWork(t).find(x => x.key === key); if (!w) return;
+  const a = await ask('✅ ' + w.what, tfWorkViewHtml(w), [{ label: 'Close', value: null }, { label: '⚠ Still broken', cls: 'red', value: 'broken' },
+    ...(w.req ? [{ label: '↩ Open again', value: 'reopen' }] : []), { label: '✏️ Edit', cls: 'pri', value: 'edit' }]);
+  if (a === 'broken') return tfStillBroken(t, w);
   if (w.s) {                                   // logged by hand
+    if (a !== 'edit') return;
     const s = w.s;
     const v = await form('Work done · ' + fmtDay(s.date, true), tfWorkFields(true), s, { check: tfWorkCheck, onDelete: async () => { if (await sure('Delete this from the work done?', [esc(s.what)], 'Delete')) { t.real.service = t.real.service.filter(x => x !== s); await saveDb(); render(); tfDraw(); return true; } } });
     if (!v) return;
@@ -571,18 +579,14 @@ async function tfWorkOpen(key) {
     return;
   }
   const r = w.req;                             // a finished request
-  const a = await ask('✅ ' + w.what, `<div class="ask-list"><div class="muted small">Request from ${esc(r.who || '—')} · ${fmtWhen(r.at)}${r.viaQr ? ' · 📱 QR' : ''}</div>
-    <p style="white-space:pre-wrap;margin:6px 0">${esc(r.request)}</p>${trPicsHtml(r)}
-    <ul class="ask-list"><li><b>Done ${fmtDay(w.day, true)}</b></li>${tfWorkLines({ what: r.doneNote || w.what, miles: w.miles, cost: w.cost ?? '', svc: w.svc, nextDate: w.nextDate, nextMiles: w.nextMiles }).map(l => `<li>${l}</li>`).join('')}</ul></div>`,
-    [{ label: 'Close', value: null }, { label: '↩ Open again', value: 'reopen' }, { label: '✏️ Edit', cls: 'pri', value: 'edit' }]);
   if (a === 'reopen') {
     if (!(await sure('Open this request again?', [esc(qrSummary('truck', r)), 'It leaves the work done (and its next service)'], 'Yes'))) return;
     r.status = 'open'; ['doneAt', 'doneNote', 'svc', 'nextDate', 'nextMiles'].forEach(k => delete r[k]); await saveDb(); render(); tfDraw();
   } else if (a === 'edit') {
-    const v = await form('Work done · ' + tfFirst(r.request), tfWorkFields(false), { what: r.doneNote || tfFirst(r.request), miles: r.mileage, cost: r.cost ?? '', svc: r.svc || '', nextDate: r.nextDate || '', nextMiles: r.nextMiles ?? '' }, { check: tfWorkCheck });
+    const v = await form('Work done · ' + tfFirst(r.request), tfWorkFields(false), { what: r.doneNote || tfFirst(r.request), miles: r.mileage, cost: r.cost ?? '', by: r.doneBy || r.mech?.shop || '', svc: r.svc || '', nextDate: r.nextDate || '', nextMiles: r.nextMiles ?? '' }, { check: tfWorkCheck });
     if (!v) return;
     if (!(await sure('Save these changes?', tfWorkLines(v)))) return;
-    Object.assign(r, { doneNote: v.what, cost: v.cost, svc: v.svc, nextDate: v.nextDate, nextMiles: v.nextMiles }); if (v.miles !== '') r.mileage = v.miles;
+    Object.assign(r, { doneNote: v.what, cost: v.cost, doneBy: v.by, svc: v.svc, nextDate: v.nextDate, nextMiles: v.nextMiles }); if (v.miles !== '') r.mileage = v.miles;
     tfAddSvcName(v); await saveDb(); render(); tfDraw(); toast('✓ Saved');
   }
 }
@@ -690,3 +694,51 @@ setInterval(async () => {
   tfRoundSweep();
   if (JSON.stringify(db.approvals.map(a => [a.id, a.status])) !== before) { await saveDb(); render(); }
 }, 3600e3);
+
+// ---------- ✅ Work done, opened: everything about that work on the day it was done (owner 2026-11-30: "who did the repairs,
+// what their phone numbers are, their websites, how much we paid… sometimes mechanics do work and it's actually still broken") ----------
+// The shop's details come from Contacts (matched by company or point of contact), so a number changed there shows here too.
+function tfShopInfo(name) {
+  const n = norm(name || ''); if (!n || typeof contacts !== 'function') return null;
+  return contacts().find(c => norm(c.company || '') === n || norm(c.name || '') === n || norm(ctTitle(c)) === n) || null;
+}
+function tfShopBox(name) {
+  if (!name) return `<div class="tfw-shop none">🔧 <b>Who did it:</b> <span class="muted">not written down. Tap ✏️ Edit to add the shop.</span></div>`;
+  const c = tfShopInfo(name);
+  return `<div class="tfw-shop">
+    <div class="tfw-shop-n">🔧 ${esc(name)}${c?.important ? ' ⭐' : ''}</div>
+    ${c?.name && c.company ? `<div class="muted small">Contact: ${esc(c.name)}</div>` : ''}
+    ${c?.phone ? `<div>📞 <a href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}" data-stop>${esc(ctPhoneFmt(c.phone))}</a></div>` : ''}
+    ${c?.website ? `<div>🌐 <a href="${esc(ctWebHref(c.website))}" target="_blank" rel="noopener" data-stop>${esc(ctWebShow(c.website))}</a></div>` : ''}
+    ${c?.email ? `<div>✉️ <a href="mailto:${esc(c.email)}" data-stop>${esc(c.email)}</a></div>` : ''}
+    ${!c ? `<div class="muted small">Not in Contacts yet: add them under 🔧 Mechanics to keep their number and website here.</div>` : ''}</div>`;
+}
+function tfWorkViewHtml(w) {
+  const r = w.req, s = w.s;
+  const q = r ? r.quote : s.paidQuote, m = r ? r.mech : s.mech, joined = r ? [] : (s.joined || []);
+  const qs = tfQuotes(q), ap = q && (TF_APPROVAL.find(a => a[0] === q.approval) || [])[1];
+  const comebacks = db.truckReqs.filter(x => x.comeback === w.key);
+  const row = (k, v) => v ? `<div class="tfw-row"><span>${k}</span><b>${v}</b></div>` : '';
+  return `<div class="tfw">
+    ${r ? `<div class="muted small">Request from ${esc(r.who || '—')} · ${fmtWhen(r.at)}${r.viaQr ? ' · 📱 QR' : ''}</div><p class="tfw-req">${esc(r.request)}</p>${trPicsHtml(r)}` : ''}
+    ${joined.map(j => `<div class="muted small">🙋 ${esc(j.who || '—')} asked: ${esc(j.request)}</div>`).join('')}
+    <div class="tfw-grid">
+      <div>${row('📅 Done', fmtDay(w.day, true))}${row('💲 We paid', w.cost !== '' && w.cost != null ? money(w.cost) : '<span class="muted">not written down</span>')}
+        ${row('⏱ Mileage', w.miles !== '' ? num(w.miles) + ' mi' : '')}${row('📝 What was done', esc(r ? (r.doneNote || w.what) : w.what))}
+        ${w.svc ? row('🔁 Service', esc(w.svc)) : ''}${m?.dropOff ? row('🚚 Dropped off', fmtDay(m.dropOff, true)) : ''}${m?.backDate ? row('🏁 Ready', fmtDay(m.backDate, true)) : ''}</div>
+      <div>${tfShopBox(w.by)}</div></div>
+    ${qs.length ? `<div class="tfw-sec">💲 Quotes we got${ap ? ` · <span class="pill ${q.approval === 'declined' ? 'red' : q.approval === 'waiting' ? 'amb' : 'grn'}">${ap}</span>` : ''}</div>
+      ${qs.map(x => `<div class="tfw-q">${esc(x.shop || 'Shop')} · <b>${x.amt !== '' && x.amt != null ? money(x.amt) : 'no price'}</b>${tfShopTel(x.shop)}</div>`).join('')}${q.notes ? `<div class="muted small">${esc(q.notes)}</div>` : ''}` : ''}
+    ${m?.notes ? `<div class="tfw-sec">🔧 What the mechanic said</div><div class="small" style="white-space:pre-wrap">${esc(m.notes)}</div>` : ''}
+    ${comebacks.length ? `<div class="tfw-back">⚠ Came back broken: ${comebacks.map(x => `${fmtWhen(x.at)} (${esc(x.who || '—')}${x.status === 'done' ? ', fixed' : ', still open'})`).join(' · ')}</div>` : ''}
+  </div>`;
+}
+// ⚠ Still broken = a new open request that points back at this work (who did it, when, what we paid)
+async function tfStillBroken(t, w) {
+  const what = `Still broken after: ${w.what} (${w.by || 'shop not written down'}, ${fmtDay(w.day, true)}${w.cost !== '' && w.cost != null ? ', paid ' + money(w.cost) : ''})`;
+  const v = await form('⚠ Still broken · Truck ' + t.num, truckFields(), { truck: t.num, mileage: tfMiles(t), request: what, who: (typeof CL !== 'undefined' && CL.name) || '' });
+  if (!v) return;
+  if (!(await sure('Open a new request for this?', [esc(qrSummary('truck', v)), `It points back to the work ${w.by ? 'by ' + esc(w.by) : ''} on ${fmtDay(w.day, true)}`]))) return;
+  db.truckReqs.push({ id: uid(), ...v, status: 'open', at: Date.now(), comeback: w.key, comebackShop: w.by || '' });
+  await saveDb(); render(); tfDraw(); toast('⚠ Request opened');
+}
