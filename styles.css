@@ -935,3 +935,5 @@ body.req-page { background: #f1f5f9; display: block; }
 @container (max-width: 230px) { .to-ico { display: none !important; } }
 .to-side .to-sec { container-type: inline-size; }
 @container (max-width: 300px) { .to-cov-row { flex-direction: column; gap: 0; } .to-cov-row span { min-width: 0; } }
+.to-tile.to-later { border-left-color: #94a3b8; }
+.to-pill.to-later { background: #eef2f6; color: #475569; }

@@ -782,11 +782,12 @@ function toRange(t) { return t.from === t.to ? fmtDay(t.from, true) : `${fmtDay(
 // Only the dates decide it (owner 2026-11-30: "we don't really approve or decline time off"): Off now, Upcoming or Past
 function toState(t) {
   const d = today();
-  return t.to < d ? 'past' : t.from <= d ? 'now' : 'upcoming';
+  return t.to < d ? 'past' : t.from <= d ? 'now' : daysUntil(t.from) <= 7 ? 'upcoming' : 'later';   // upcoming = starts within the next 7 days
 }
 const TO_STATES = {
   now: { label: 'Off now', ico: '🏖️', cls: 'now' },
   upcoming: { label: 'Upcoming', ico: '📅', cls: 'up' },
+  later: { label: 'Later', ico: '🗓', cls: 'later' },
   past: { label: 'Past', ico: '', cls: 'past' }
 };
 const TO_ICO_CAL = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8.5" cy="14" r=".7" fill="currentColor"/><circle cx="12" cy="14" r=".7" fill="currentColor"/><circle cx="15.5" cy="14" r=".7" fill="currentColor"/><circle cx="8.5" cy="17" r=".7" fill="currentColor"/><circle cx="12" cy="17" r=".7" fill="currentColor"/></svg>';
@@ -811,11 +812,11 @@ function toTileHtml(t) {
 views.calendar = {
   html() {
     const all = db.timeOff.filter(t => t.from && t.to);
-    // Three columns going down (owner 2026-11-30, from their screenshot): All · Upcoming · Off now (people off today)
-    const order = { now: 0, upcoming: 1, past: 2 };
+    // Three columns going down, each tile in ONE column only (owner 2026-11-30): All = more than a week away (past ones faded at the bottom) · Upcoming = starts within 7 days · Off now = off today
+    const order = { now: 0, upcoming: 1, later: 2, past: 3 };
     const sorted = all.slice().sort((a, b) => (order[toState(a)] - order[toState(b)]) || (toState(a) === 'past' ? b.from.localeCompare(a.from) : a.from.localeCompare(b.from)));
     const cols = [
-      ['all', '📋 All', sorted, 'No time off yet.'],
+      ['all', '📋 All', sorted.filter(t => ['later', 'past'].includes(toState(t))), 'Nothing more than a week away.'],
       ['upcoming', '📅 Upcoming', sorted.filter(t => toState(t) === 'upcoming'), 'Nothing coming up.'],
       ['now', '🏖️ Off now', sorted.filter(t => toState(t) === 'now'), 'Nobody is off today.']
     ];
