@@ -19,7 +19,7 @@ const QR_SITE = 'https://servplus-office.servpluscrm.workers.dev';
 const QR_FN = 'office-request';
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 
-// ---------- Truck maintenance (Company Vehicles) ----------
+// ---------- Truck maintenance (Trucks/Cars) ----------
 function truckFields() {
   return [
     { name: 'who', label: 'Technician name', required: true },
@@ -157,11 +157,11 @@ views.requests = {
         return `<div class="row click" data-action="srOpen" data-id="${r.id}"><span class="thumb">${T.ico}</span><div class="row-main"><div class="row-t">${esc(qrSummary(r.type, r.values || {}))}</div>
           <div class="row-s">${esc(T.label)} · from <b>${esc(r.name)}</b> · ${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div></div>
           ${r.seen ? '<span class="pill gry">Seen</span>' : `<span class="pill amb">New</span><button class="btn sm" data-action="srSeen" data-id="${r.id}">✓ Seen</button>`}</div>`; }).join('') || `<div class="empty">${srTab === 'new' ? 'No new requests.' : 'No requests yet.'} Staff send them by scanning a QR code on the office wall.</div>`}</div></div>
-      <div class="small muted" style="margin-top:8px">Each request is also filed in its own section: supplies in Purchasing, broken equipment in Shop & Equipment, trucks in Company Vehicles, time off in Time Off.</div>`;
+      <div class="small muted" style="margin-top:8px">Each request is also filed in its own section: supplies in Purchasing, broken equipment in Shop & Equipment, trucks in Trucks/Cars, time off in Time Off.</div>`;
   }
 };
 
-// ---------- 🚚 Company Vehicles: truck maintenance requests ----------
+// ---------- 🚚 Trucks/Cars: truck maintenance requests ----------
 let trTab = 'open', trTruck = '';
 // "14", "Truck 14", "truck #14" = the same truck
 function trKey(t) { return String(t ?? '').replace(/truck|#/gi, '').trim().toUpperCase(); }
@@ -183,7 +183,7 @@ views.vehicles = {
       const last = mine.slice().sort((a, b) => b.at - a.at)[0];
       sum = `<div class="tr-sum">🚚 <b>Truck ${esc(trTruck)}</b> · ${mine.length} request${mine.length === 1 ? '' : 's'} · ${openOf(trTruck)} open${miles.length ? ` · highest mileage <b>${num(Math.max(...miles))}</b>` : ''}${last ? ` · last ${fmtWhen(last.at)}` : ''}</div>`;
     }
-    return `<div class="page-head"><h1>🚚 Company Vehicles</h1><button class="btn pri" data-action="trNew">+ New truck request</button></div>
+    return `<div class="page-head"><h1>🚚 Trucks/Cars</h1><button class="btn pri" data-action="trNew">+ New truck request</button></div>
       <div class="card">${cardHead('🛠️', 'Truck maintenance requests', chips)}${sum}
       <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${trTab === k ? 'on' : ''}" data-action="trTab" data-k="${k}">${l}</button>`).join('')}</div>
       <div class="rows">${list.map(t => `<div class="row click" data-action="trOpen" data-id="${t.id}">${t.photo ? `<img class="thumb" ${picAttr(t.photo)}>` : '<span class="thumb">🚚</span>'}<div class="row-main">
@@ -238,7 +238,7 @@ function qrCardHtml() {
           <label class="qrm-box on"><input type="checkbox" checked disabled> Their name</label>
           ${qrStaffFields(t).map(f => { const a = T.adjust?.[f.name] || {}, on = f.required || show.includes(f.name);
             return `<label class="qrm-box ${on ? 'on' : ''}"><input type="checkbox" data-qr-show="${f.name}" ${on ? 'checked' : ''} ${f.required ? 'disabled' : ''}> ${esc(a.label || f.label)}${f.required ? ' *' : ''}</label>`; }).join('')}
-        </div><div class="hint">These are the boxes of ${esc({ purchasing: 'Purchasing', shop: 'Shop & Equipment', vehicles: 'Company Vehicles', calendar: 'Time Off' }[T.page])}. Change the section and the form changes with it. Codes already printed keep working.</div></div>
+        </div><div class="hint">These are the boxes of ${esc({ purchasing: 'Purchasing', shop: 'Shop & Equipment', vehicles: 'Trucks/Cars', calendar: 'Time Off' }[T.page])}. Change the section and the form changes with it. Codes already printed keep working.</div></div>
       </div>
       <div class="qrm-r">
         <div class="qr-sheet"><div class="qr-sheet-brand">SERVPLUS</div><div class="qr-sheet-t">${T.ico} ${esc(T.label)}${qrMk.fill ? ' · ' + esc(qrMk.fill) : ''}</div><div id="qrPrev" class="qr-prev">Drawing…</div><div class="qr-sheet-w">${esc(qrWordsFor(t))}</div></div>

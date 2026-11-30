@@ -262,7 +262,7 @@ const PAGES = [
   ['dispatch', '🌙', 'Dispatch Updates'],
   ['stats', '📊', 'Company Stats'],
   ['insurance', '🛡️', 'Insurance & Licenses'],
-  ['vehicles', '🚚', 'Company Vehicles'],
+  ['vehicles', '🚚', 'Trucks/Cars'],
   ['resources', '📚', 'Company Resources'],
   ['calendar', '🏖️', 'Time Off'],
   ['meetings', '🗣️', 'Company Meetings'],
@@ -814,7 +814,7 @@ const SOON = {
   requests: ['Employee Requests', ['One inbox for "Order something", "Need a document", "Question", "Problem"', 'Pick a priority and a day to handle it, so questions wait for your focus time', 'Employees see the answer without walking to your desk']],
   employees: ['Employees', ['Which papers each person has turned in (W-4, I-9, ID, …) — no Social Security numbers', 'New hire packet sent on their first day', 'Who to contact for what']],
   // stats: built (stats.js)
-  vehicles: ['Company Vehicles', ['DMV registration dates', 'Insurance and maintenance', 'Reminders before they are due']],
+  vehicles: ['Trucks/Cars', ['DMV registration dates', 'Insurance and maintenance', 'Reminders before they are due']],
   resources: ['Company Resources', ['One place to find answers: vendors, procedures, forms', 'How to request a COI (for when you are out)']],
   meetings: ['Company Meetings', ['8 AM meeting notes', 'To-dos from the meeting with who owns them, so nothing is forgotten']],
   help: ['Help & Training', ['Short how-tos for each screen']]

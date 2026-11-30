@@ -1,4 +1,4 @@
-/* 🚚 Company Vehicles = truck TILES that open a truck FILE (owner 2026-11-30, from their two pictures: "a tile is like
+/* 🚚 Trucks/Cars = truck TILES that open a truck FILE (owner 2026-11-30, from their two pictures: "a tile is like
    the front of a file and then you open up the file").
    db.trucks = [{ id, num, year, make, model, mileage, vin, plate, regExp, insExp, service: [work logged by hand] }]
    A truck's maintenance requests stay in db.truckReqs (QR codes + "+ New request"), matched by number (trKey).
@@ -92,7 +92,7 @@ views.vehicles = {
   html() {
     const list = tfTrucks();
     const open = db.truckReqs.filter(r => r.status !== 'done').length;
-    return `<div class="page-head"><h1>🚚 Company Vehicles</h1><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-action="tfAdd">+ Add truck</button><button class="btn pri" data-action="trNew">+ New truck request</button></div></div>
+    return `<div class="page-head"><h1>🚚 Trucks/Cars</h1><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-action="tfAdd">+ Add truck</button><button class="btn pri" data-action="trNew">+ New truck request</button></div></div>
       <div class="tf-sub muted">${list.length} truck${list.length === 1 ? '' : 's'} · ${open} open request${open === 1 ? '' : 's'}</div>
       <div class="tf-grid">${list.map(tfTileHtml).join('') || '<div class="card empty">No trucks yet. Tap + Add truck.</div>'}</div>`;
   }
@@ -310,7 +310,7 @@ helperTasks = function () {
   const t = _tfHelperTasks(), skip = (hp().notNow || {})[today()] || [];
   const add = db.truckReqs.filter(r => r.status === 'repair' && r.mech?.shop && ((r.mech.followUp && daysUntil(r.mech.followUp) <= 0) || (r.mech.backDate && daysUntil(r.mech.backDate) < 0)))
     .map(r => ({ id: 'mech:' + r.id + ':' + (r.mech.followUp || r.mech.backDate), ico: '🔧', title: `Call ${r.mech.shop} about Truck ${trKey(r.truck)}`,
-      sub: `${tfFirst(r.request)} · ${r.mech.backDate && daysUntil(r.mech.backDate) < 0 ? 'was due back ' + fmtDay(r.mech.backDate) : 'follow-up ' + fmtDay(r.mech.followUp)} · Company Vehicles`,
+      sub: `${tfFirst(r.request)} · ${r.mech.backDate && daysUntil(r.mech.backDate) < 0 ? 'was due back ' + fmtDay(r.mech.backDate) : 'follow-up ' + fmtDay(r.mech.followUp)} · Trucks/Cars`,
       act: () => { location.hash = '#/vehicles'; setTimeout(() => tfOpen(tfKeyOf(r.truck)), 50); }, help: 'Ask when it will be ready and what it will cost, then update the mechanic details.' }));
   return t.filter(x => !x.later).concat(add.filter(x => !skip.includes(x.id)), t.filter(x => x.later), add.filter(x => skip.includes(x.id)).map(x => ({ ...x, later: true })));
 };
