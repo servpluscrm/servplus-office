@@ -15,8 +15,8 @@
 
 window.OFFICE_REQ_PAGE = /[?&]req=/.test(location.search);
 const QR_SITE = 'https://servplus-office.servpluscrm.workers.dev';
-// The server helper's web address: deployed 2026-11-30 under the name office-request, but Supabase gave it the address quick-handler
-const QR_FN = 'quick-handler';
+// The server helper's web address (Edge Function office-request on ServPlus Office)
+const QR_FN = 'office-request';
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 
 // ---------- Truck maintenance (Company Vehicles) ----------
