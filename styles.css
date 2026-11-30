@@ -937,3 +937,6 @@ body.req-page { background: #f1f5f9; display: block; }
 @container (max-width: 300px) { .to-cov-row { flex-direction: column; gap: 0; } .to-cov-row span { min-width: 0; } }
 .to-tile.to-later { border-left-color: #94a3b8; }
 .to-pill.to-later { background: #eef2f6; color: #475569; }
+.to-tile .to-when { color: var(--ink); font-size: 15px; margin-top: 4px; }
+.to-tile .to-when b { font-weight: 800; }
+.to-tile .to-kind { color: #475569; font-size: 13.5px; margin-top: 2px; }
