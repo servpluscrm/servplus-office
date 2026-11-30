@@ -15,6 +15,8 @@
 
 window.OFFICE_REQ_PAGE = /[?&]req=/.test(location.search);
 const QR_SITE = 'https://servplus-office.servpluscrm.workers.dev';
+// The server helper's web address: deployed 2026-11-30 under the name office-request, but Supabase gave it the address quick-handler
+const QR_FN = 'quick-handler';
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 
 // ---------- Truck maintenance (Company Vehicles) ----------
@@ -334,7 +336,7 @@ async function rqCall(body) {
   let res;
   try {
     res = await Promise.race([
-      fetch(OFFICE_ONLINE.url + '/functions/v1/office-request', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: OFFICE_ONLINE.key }, body: JSON.stringify(body) }),
+      fetch(OFFICE_ONLINE.url + '/functions/v1/' + QR_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: OFFICE_ONLINE.key }, body: JSON.stringify(body) }),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000))
     ]);
   } catch { return { error: '📵 No signal right now. Nothing was sent. Try again when you have signal.', offline: true }; }
