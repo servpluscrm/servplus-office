@@ -758,7 +758,9 @@ body.req-page { background: #f1f5f9; display: block; }
 .fld[hidden] { display: none !important; }
 /* Trucks/Cars request card: Edit in the top right corner, the 3 buttons on one row (owner 2026-11-30) */
 .tf-req { position: relative; }
-.tf-req .tf-ititle { padding-right: 64px; }
-.tf-req-edit { position: absolute; top: 8px; right: 8px; padding: 3px 8px; font-size: 12px; }
+.tf-req-top { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.tf-req-top > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-req-top .pill, .tf-req-top .tf-req-edit { flex-shrink: 0; white-space: nowrap; }
+.tf-req-edit { margin-left: auto; padding: 3px 8px; font-size: 12px; }
 .tf-req .tf-ibtns { flex-wrap: nowrap; gap: 6px; }
 .tf-req .tf-ibtns .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding-left: 6px; padding-right: 6px; font-size: 12px; }

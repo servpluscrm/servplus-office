@@ -209,8 +209,7 @@ function tfBox(ico, title, extra, body, cls = '') { return `<div class="tf-box $
 // 1. Open requests
 function tfOpenCol(open) {
   return tfBox('⚠️', `Open requests <span class="tf-cnt">${open.length}</span>`, '', open.map(r => `<div class="tf-req">
-      <button class="btn sm tf-req-edit" data-action="tfReqEdit" data-id="${r.id}" title="Edit this request">✏️ Edit</button>
-      <div class="tf-ititle">${esc(tfFirst(r.request))} ${r.status === 'repair' ? '<span class="pill amb">🔧 At the mechanic</span>' : '<span class="pill red">Open</span>'}</div>
+      <div class="tf-ititle tf-req-top"><span>${esc(tfFirst(r.request))}</span> ${r.status === 'repair' ? '<span class="pill amb">🔧 At the mechanic</span>' : '<span class="pill red">Open</span>'}<button class="btn sm tf-req-edit" data-action="tfReqEdit" data-id="${r.id}" title="Edit this request">✏️ Edit</button></div>
       ${String(r.request || '').trim().length > tfFirst(r.request).length + 1 ? `<p class="tf-itext">${esc(r.request)}</p>` : ''}
       <div class="tf-kv2">👤 ${esc(r.who || '—')} · ${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${r.viaQr ? ' · 📱 QR' : ''}${tfNum(r.mileage) !== '' ? ` · ${num(r.mileage)} mi` : ''}</div>
       ${tfQuoteHtml(r.quote)}
