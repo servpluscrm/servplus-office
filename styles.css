@@ -745,3 +745,11 @@ body.req-page { background: #f1f5f9; display: block; }
 .tf-logw b { font-weight: 600; }
 .tf-req .tf-itext { margin: 4px 0 6px; }
 @container (max-width: 900px) { .tf-cols { grid-template-columns: 1fr; } }
+/* Form: section titles + radio choices; Send to Mechanic (owner 2026-11-30) */
+.fld-head { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; color: var(--ink); margin: 16px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.modal-body > .fld-head:first-child, .tf-mech-top + .fld-head { border-top: 0; padding-top: 0; margin-top: 4px; }
+.fld-radios { display: grid; gap: 6px; }
+.fld-radio { display: flex !important; align-items: center; gap: 8px; text-transform: none !important; font-weight: 400 !important; font-size: 14px !important; color: var(--ink) !important; cursor: pointer; }
+.fld-radio input { width: 18px !important; height: 18px; accent-color: var(--brand); }
+.tf-mech-top { color: var(--muted); margin-bottom: 6px; }
+.tf-mech { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; margin: 8px 0 2px; display: grid; gap: 3px; font-size: 13px; }

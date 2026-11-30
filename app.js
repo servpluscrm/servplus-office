@@ -171,12 +171,14 @@ function form(title, fields, values = {}, opts = {}) {
     const fieldHtml = f => {
       const v = values[f.name] ?? f.value ?? '';
       let input;
-      if (f.type === 'select') input = `<select name="${f.name}">${f.options.map(o => { const [val, lbl] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lbl)}</option>`; }).join('')}</select>`;
+      if (f.type === 'head') return `<div class="fld-head">${f.ico ? `<span>${f.ico}</span>` : ''}${esc(f.label)}</div>`;
+      if (f.type === 'radio') input = `<div class="fld-radios">${f.options.map(o => { const [val, lbl] = Array.isArray(o) ? o : [o, o]; return `<label class="fld-radio"><input type="radio" name="${f.name}" value="${esc(val)}" ${String(val) === String(v) ? 'checked' : ''}> ${esc(lbl)}</label>`; }).join('')}</div>`;
+      else if (f.type === 'select') input = `<select name="${f.name}">${f.options.map(o => { const [val, lbl] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lbl)}</option>`; }).join('')}</select>`;
       else if (f.type === 'textarea') input = `<textarea name="${f.name}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}>${esc(v)}</textarea>`;
       else if (f.type === 'photo') input = `<input type="file" accept="image/*" name="${f.name}"><img class="photo-prev" ${v ? picAttr(v) : 'hidden'}>`;
       else if (f.type === 'check') input = `<label style="text-transform:none;font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="${f.name}" style="width:auto" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
       else if (f.type === 'number' || f.type === 'money') input = `<input name="${f.name}" ${numBoxAttrs(f.type)} value="${esc(num(v))}" autocomplete="off">`;
-      else input = `<input name="${f.name}" type="${f.type || 'text'}" value="${esc(v)}" ${f.list ? `list="dl_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="dl_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
+      else input = `<input name="${f.name}" type="${f.type || 'text'}" value="${esc(v)}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''} ${f.list ? `list="dl_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="dl_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
       return `<div class="fld"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>${input}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`;
     };
     let body = '', i = 0;
@@ -186,7 +188,7 @@ function form(title, fields, values = {}, opts = {}) {
       else { body += fieldHtml(fields[i]); i++; }
     }
     bg.innerHTML = `<div class="modal" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>${esc(title)}</h3>
-      ${opts.onDelete ? '<button class="btn red sm" data-del>🗑 Delete</button>' : ''}<button class="modal-x" data-x>✕ Close</button></div>
+      ${opts.onDelete ? `<button class="btn red sm" data-del>${esc(opts.delLabel || '🗑 Delete')}</button>` : ''}<button class="modal-x" data-x>✕ Close</button></div>
       <form class="modal-body" autocomplete="off">${opts.top || ''}${body}</form>
       <div class="modal-foot"><button class="btn" data-x>Cancel</button><button class="btn pri" data-save>💾 ${esc(opts.saveLabel || 'Save')}</button></div></div>`;
     modalRoot().appendChild(bg); window.fillDocPreviews?.(bg);
@@ -215,7 +217,7 @@ function form(title, fields, values = {}, opts = {}) {
         e.preventDefault();
         const out = {};
         let bad = null;
-        fields.forEach(f => {
+        fields.filter(f => f.type !== 'head').forEach(f => {
           const el = fm.elements[f.name];
           let v = f.type === 'photo' ? (photos[f.name] ?? values[f.name] ?? '') : f.type === 'check' ? el.checked : el.value.trim();
           if (f.type === 'money') v = v === '' ? '' : moneyParse(v);
