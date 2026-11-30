@@ -187,9 +187,9 @@ function form(title, fields, values = {}, opts = {}) {
       else if (fields[i].half && fields[i + 1]?.half) { body += `<div class="fld-2">${fieldHtml(fields[i])}${fieldHtml(fields[i + 1])}</div>`; i += 2; }
       else { body += fieldHtml(fields[i]); i++; }
     }
-    bg.innerHTML = `<div class="modal" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>${esc(title)}</h3>
+    bg.innerHTML = `<div class="modal${opts.side ? ' has-side' : ''}" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>${esc(title)}</h3>
       ${opts.onDelete ? `<button class="btn red sm" data-del>${esc(opts.delLabel || '🗑 Delete')}</button>` : ''}<button class="modal-x" data-x>✕ Close</button></div>
-      <form class="modal-body" autocomplete="off">${opts.top || ''}${body}</form>
+      ${opts.side ? '<div class="modal-split">' : ''}<form class="modal-body" autocomplete="off">${opts.top || ''}${body}</form>${opts.side ? '<aside class="modal-side"></aside></div>' : ''}
       <div class="modal-foot"><button class="btn" data-x>Cancel</button><button class="btn pri" data-save>💾 ${esc(opts.saveLabel || 'Save')}</button></div></div>`;
     modalRoot().appendChild(bg); window.fillDocPreviews?.(bg);
     const fm = bg.querySelector('form');
@@ -201,6 +201,8 @@ function form(title, fields, values = {}, opts = {}) {
     // showIf: [field, value] = this box shows only while that radio / box has that value
     const showIfs = () => bg.querySelectorAll('[data-show-if]').forEach(d => { const el = fm.querySelector(`[name="${d.dataset.showIf}"]:checked`) || fm.querySelector(`[name="${d.dataset.showIf}"]:not([type=radio])`); d.hidden = (el ? el.value : '') !== d.dataset.showVal; });
     fm.addEventListener('change', showIfs); showIfs();
+    // opts.side = { html(), wire(box, fm) }: a helper panel beside the form (e.g. our mechanics with their numbers)
+    if (opts.side) { const box = bg.querySelector(".modal-side"); const draw = () => { box.innerHTML = opts.side.html(); opts.side.wire?.(box, fm, draw); }; draw(); }
     fm.querySelectorAll('input[type=file]').forEach(inp => inp.addEventListener('change', async () => {
       const file = inp.files[0]; if (!file) return;
       photos[inp.name] = await shrinkPhoto(file, fields.find(f => f.name === inp.name)?.max);

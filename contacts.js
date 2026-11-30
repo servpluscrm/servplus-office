@@ -297,3 +297,34 @@ document.addEventListener('click', async e => {
   const c = await ctNew({ ...ctGuessFromMail(ctMailCur), via: 'email' });
   if (c && line) line.outerHTML = ctMailLine(ctMailCur);
 });
+
+// ---------- 👥 The people for what you're doing, beside a window (owner 2026-11-30) ----------
+// "Put the contacts of people associated with the action we are doing… right there… click it and make the call."
+// ctSidePanel('mechanics', { title, pickLabel, pick(c, fm) }) → form(..., { side }) shows that Contacts section beside
+// the window: ⭐ starred first (tap ☆ to star, saves at once like on Contacts), company / point of contact, 📞 tap to call,
+// ✉️ email, a "Use" button (fills the window), + Add (a new contact in that section). Reuse it for other windows.
+function ctSidePanel(section, o = {}) {
+  const sec = ctSec(section);
+  const list = () => contacts().filter(c => c.section === section)
+    .sort((a, b) => (b.important ? 1 : 0) - (a.important ? 1 : 0) || ctTitle(a).localeCompare(ctTitle(b)));
+  return {
+    html: () => {
+      const all = list();
+      return `<div class="cts-head"><b>${sec.ico} ${esc(o.title || 'Our ' + sec.label.toLowerCase())}</b><button type="button" class="tf-link" data-cts-add>+ Add</button></div>
+        ${all.length ? all.map(c => `<div class="cts-row${c.important ? ' star' : ''}">
+          <button type="button" class="cts-star" data-cts-star="${c.id}" title="${c.important ? 'Starred: one we like (tap to unstar)' : 'Star: one we like'}">${c.important ? '⭐' : '☆'}</button>
+          <div class="cts-who"><b>${esc(ctTitle(c))}</b>${c.company && c.name ? `<small>${esc(c.name)}</small>` : ''}
+            ${c.phone ? `<a href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}" data-stop>📞 ${esc(ctPhoneFmt(c.phone))}</a>` : ''}
+            ${c.email ? `<a href="mailto:${esc(c.email)}" data-stop>✉️ ${esc(c.email)}</a>` : ''}</div>
+          ${o.pick ? `<button type="button" class="btn sm" data-cts-pick="${c.id}">${esc(o.pickLabel || 'Use')}</button>` : ''}</div>`).join('')
+        : `<div class="muted small">No ${esc(sec.label.toLowerCase())} in Contacts yet. Tap + Add.</div>`}
+        <div class="hint">⭐ = the ones we like best, listed first. Tap a number to call.</div>`;
+    },
+    wire: (box, fm, redraw) => box.onclick = async e => {
+      const star = e.target.closest('[data-cts-star]'), pick = e.target.closest('[data-cts-pick]');
+      if (star) { const c = byId(contacts(), star.dataset.ctsStar); if (c) { c.important = !c.important; await saveDb(); redraw(); } }
+      else if (pick) { const c = byId(contacts(), pick.dataset.ctsPick); if (c) o.pick(c, fm); }
+      else if (e.target.closest('[data-cts-add]')) { if (await ctNew({ section })) redraw(); }
+    }
+  };
+}

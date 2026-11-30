@@ -255,7 +255,22 @@ async function tfReqEdit(id) {
 // actualCost, notes, at } and status "repair" (= at the mechanic). The follow-up date (or the expected back date passing)
 // puts "Call <shop> about Truck N" on her day list (helperTasks).
 const TF_APPROVAL = [['waiting', 'Waiting for approval'], ['approved', 'Approved'], ['none', 'Approval not needed']];
-function tfShops() { return [...new Set(db.truckReqs.flatMap(r => [r.mech?.shop, ...tfQuotes(r.quote).map(q => q.shop)]).filter(Boolean))].sort(); }
+function tfShops() { return [...new Set([...(typeof contacts === 'function' ? contacts().filter(c => c.section === 'mechanics').map(ctTitle) : []), ...db.truckReqs.flatMap(r => [r.mech?.shop, ...tfQuotes(r.quote).map(q => q.shop)])].filter(Boolean))].sort(); }
+// Our mechanics beside Quotes / At mechanic (owner 2026-11-30): Use = puts that shop in the first empty shop box
+// A shop's number from Contacts, as a tap-to-call link (shown after the shop on the request card)
+function tfShopTel(name) {
+  const c = name && typeof contacts === 'function' ? contacts().find(x => x.phone && norm(ctTitle(x)) === norm(name)) : null;
+  return c ? ` <a class="tf-tel" href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}" data-stop>📞 ${esc(ctPhoneFmt(c.phone))}</a>` : '';
+}
+function tfMechSide(boxes) {
+  return ctSidePanel('mechanics', { title: 'Our mechanics', pick: (c, fm) => {
+    const els = boxes.map(n => fm.elements[n]).filter(Boolean), name = ctTitle(c);
+    if (els.some(el => norm(el.value) === norm(name))) return toast(name + ' is already in');
+    const el = els.find(x => !x.value.trim()) || els[els.length - 1];
+    el.value = name; el.dispatchEvent(new Event('input', { bubbles: true }));
+    const price = el.closest('.fld-2')?.querySelector('[data-num]'); (price || el).focus();
+  } });
+}
 
 // ---------- 💲 Quotes (owner 2026-11-30: the cost questions moved here out of At mechanic) ----------
 // r.quote = { q1shop, q1amt, q2shop, q2amt, q3shop, q3amt, waiting, approval, notes, at }. Up to 3 shops' prices.
@@ -288,7 +303,7 @@ function tfQuoteHtml(q) {
   if (!q || (!qs.length && !q.waiting && !q.notes)) return '';
   const ap = (TF_APPROVAL.find(a => a[0] === q.approval) || [])[1];
   return `<div class="tf-quote">
-    ${qs.map(x => `<div>💲 ${esc(x.shop || 'Shop')} · <b>${x.amt !== '' && x.amt != null ? money(x.amt) : 'no price yet'}</b></div>`).join('')}
+    ${qs.map(x => `<div>💲 ${esc(x.shop || 'Shop')} · <b>${x.amt !== '' && x.amt != null ? money(x.amt) : 'no price yet'}</b>${tfShopTel(x.shop)}</div>`).join('')}
     <div>${q.waiting ? '<span class="tf-warn">Waiting for a quote</span> ' : ''}${ap ? `<span class="pill ${q.approval === 'waiting' ? 'amb' : 'grn'}">${ap}</span>` : ''}</div>
     ${q.notes ? `<div class="muted small" style="white-space:pre-wrap">${esc(q.notes)}</div>` : ''}</div>`;
 }
@@ -303,7 +318,7 @@ async function tfQuote(id) {
   const r = byId(db.truckReqs, id); if (!r) return;
   const had = !!r.quote;
   const v = await form('Quotes', tfQuoteFields(), r.quote || { approval: 'waiting' }, {
-    top: `<div class="tf-mech-top">🚚 <b>Truck ${esc(trKey(r.truck))}</b> · ${esc(tfFirst(r.request))}</div>`, check: tfQuoteCheck, saveLabel: 'Save quotes',
+    top: `<div class="tf-mech-top">🚚 <b>Truck ${esc(trKey(r.truck))}</b> · ${esc(tfFirst(r.request))}</div>`, check: tfQuoteCheck, saveLabel: 'Save quotes', side: tfMechSide(['q1shop', 'q2shop', 'q3shop']),
     ...(had ? { delLabel: '🗑 Remove quotes', onDelete: async () => { if (!(await sure('Remove the quotes on this request?', tfQuoteLines(r.quote), 'Remove'))) return false; delete r.quote; await saveDb(); render(); tfDraw(); return true; } } : {})
   });
   if (!v) return;
@@ -339,7 +354,7 @@ function tfMechLines(v) {
 function tfMechHtml(m) {
   const fu = m.followUp ? daysUntil(m.followUp) : null, late = m.backDate && daysUntil(m.backDate) < 0;
   return `<div class="tf-mech">
-    <div><b>🔧 ${esc(m.shop)}</b>${m.dropOff ? ` · dropped off ${fmtDay(m.dropOff)}` : ''}</div>
+    <div><b>🔧 ${esc(m.shop)}</b>${m.dropOff ? ` · dropped off ${fmtDay(m.dropOff)}` : ''}${tfShopTel(m.shop)}</div>
     <div>${m.backDate ? `<span class="${late ? 'tf-bad' : ''}">Ready ${fmtDay(m.backDate)}${late ? ' (late)' : ''}</span>` : m.backUnsure ? 'Ready: waiting on mechanic' : 'Ready: —'}
       ${m.followUp ? ` · <span class="${fu <= 0 ? 'tf-warn' : ''}">📞 Follow up ${fu === 0 ? 'today' : fu < 0 ? fmtDay(m.followUp) + ' (past)' : fmtDay(m.followUp)}</span>` : ''}</div>
     ${m.notes ? `<div class="muted small" style="white-space:pre-wrap">${esc(m.notes)}</div>` : ''}</div>`;
@@ -349,7 +364,7 @@ async function tfMech(id) {
   const editing = r.status === 'repair' && r.mech;
   const qs = tfQuotes(r.quote).filter(x => x.shop);
   const v = await form('At mechanic', tfMechFields(), r.mech || { dropOff: today(), shop: qs.length === 1 ? qs[0].shop : '' }, {
-    top: `<div class="tf-mech-top">🚚 <b>Truck ${esc(trKey(r.truck))}</b> · ${esc(tfFirst(r.request))}</div>`, check: tfMechCheck, saveLabel: editing ? 'Save' : 'At mechanic', delLabel: '↩ Not at the mechanic',
+    top: `<div class="tf-mech-top">🚚 <b>Truck ${esc(trKey(r.truck))}</b> · ${esc(tfFirst(r.request))}</div>`, check: tfMechCheck, saveLabel: editing ? 'Save' : 'At mechanic', side: tfMechSide(['shop']), delLabel: '↩ Not at the mechanic',
     ...(editing ? { onDelete: async () => { if (!(await sure('Not at the mechanic after all?', [esc(qrSummary('truck', r)), 'The request goes back to Open; the mechanic details are removed'], 'Yes'))) return false; r.status = 'open'; delete r.mech; await saveDb(); render(); tfDraw(); return true; } } : {})
   });
   if (!v) return;

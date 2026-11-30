@@ -800,3 +800,17 @@ body.req-page { background: #f1f5f9; display: block; }
 .ctf-it .muted { font-size: 12px; }
 .ctf-day { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
 @media (max-width: 760px) { .ctf-kv > span:first-child { width: 120px; } }
+/* A helper panel beside a window (form opts.side, contacts.js ctSidePanel; owner 2026-11-30) */
+.modal.has-side { width: min(920px, 100%); }
+.modal-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+.modal-side { border-left: 1px solid var(--line, #e2e8f0); background: #f8fafc; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.cts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cts-row { display: flex; align-items: flex-start; gap: 8px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px; }
+.cts-row.star { border-color: #fcd34d; background: #fffbeb; }
+.cts-star { border: 0; background: none; font-size: 16px; cursor: pointer; padding: 0 2px; line-height: 1.3; }
+.cts-who { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 13px; }
+.cts-who small { color: var(--muted); }
+.cts-who a { color: #1d4ed8; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cts-who a:hover { text-decoration: underline; }
+@media (max-width: 760px) { .modal-split { grid-template-columns: 1fr; } .modal-side { border-left: 0; border-top: 1px solid #e2e8f0; } }
+.tf-tel { margin-left: 6px; color: #1d4ed8; text-decoration: none; white-space: nowrap; } .tf-tel:hover { text-decoration: underline; }
