@@ -42,7 +42,7 @@ const QR_TYPES = {
   truck: { ico: '🚚', label: 'Truck maintenance', list: 'truckReqs', page: 'vehicles', fields: () => truckFields(), nameField: 'who',
     staff: ['truck', 'mileage', 'request', 'photo', 'photo2', 'photo3'], prefill: 'truck', words: 'Scan to report a truck problem' },
   timeoff: { ico: '🏖️', label: 'Time off', list: 'timeOff', page: 'calendar', fields: () => toFields(), nameField: 'who',
-    staff: ['from', 'to', 'note'], prefill: null, words: 'Scan to ask for time off' }
+    staff: ['kind', 'from', 'to', 'note'], prefill: null, words: 'Scan to ask for time off' }
 };
 function qrShow(type) { return db.settings.qrShow?.[type] || QR_TYPES[type].staff; }
 function qrStaffFields(type) { const T = QR_TYPES[type]; return T.fields().filter(f => f.name !== T.nameField); }
@@ -118,6 +118,7 @@ function qrFile(r) {
     const rec = { id: recId, ...v, [T.nameField]: r.name, at, viaQr: true };
     if (r.type === 'supplies') { rec.qty = Number(v.qty) || 1; rec.status = 'pending'; }
     if (r.type === 'truck') rec.status = 'open';
+    if (r.type === 'timeoff') rec.status = 'pending';
     list.push(rec);
   }
   const keep = { ...v }; T.fields().filter(f => f.type === 'photo').forEach(f => delete keep[f.name]);
