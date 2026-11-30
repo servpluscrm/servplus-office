@@ -587,3 +587,38 @@ body.cl-gate-on > :not(.cl-gate):not(#toast):not(script) { display: none !import
 .vlt-tile:hover { border-color: var(--brand); }
 .vlt-ico { font-size: 30px; }
 .vlt-t { font-size: 17px; font-weight: 700; }
+
+/* 📱 QR codes for staff requests (requests.js, 2026-11-30) */
+.qrm { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+.qrm-card { container-type: inline-size; }
+@container (max-width: 640px) { .qrm { grid-template-columns: 1fr; } .qrm-r { max-width: 320px; margin: 0 auto; } }
+.qrm-boxes { display: flex; flex-wrap: wrap; gap: 6px; }
+.qrm-box { display: inline-flex !important; align-items: center; gap: 6px; text-transform: none !important; letter-spacing: 0 !important; font-weight: 600 !important; font-size: 13px !important; color: var(--muted) !important; border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 10px; margin: 0 !important; cursor: pointer; background: #fff; }
+.qrm-box input { width: auto !important; margin: 0; }
+.qrm-box.on { border-color: var(--brand); color: var(--brand-dark) !important; background: var(--brand-soft); }
+.qr-sheet { border: 2px solid var(--brand); border-radius: 14px; padding: 14px; text-align: center; background: #fff; }
+.qr-sheet-brand { font-weight: 800; letter-spacing: 2px; color: var(--brand); font-size: 13px; }
+.qr-sheet-t { font-weight: 800; font-size: 17px; margin: 4px 0 8px; }
+.qr-prev { width: 200px; height: 200px; margin: 0 auto; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
+.qr-prev svg { width: 100%; height: 100%; }
+.qr-sheet-w { font-weight: 600; margin-top: 6px; }
+.qrm-list { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
+.qrm-list-h { font-weight: 700; display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+
+/* The page staff see after scanning a QR code (no menu, no login) */
+body.req-page .side, body.req-page .wrap, body.req-page .hp, body.req-page .hp-open { display: none !important; }
+body.req-page { background: #f1f5f9; display: block; }
+#reqPage .rq { max-width: 460px; margin: 0 auto; padding: 22px 18px 40px; }
+#reqPage .rq-brand { font-weight: 800; letter-spacing: 2px; color: var(--brand); font-size: 14px; }
+#reqPage h1 { font-size: 24px; margin: 6px 0 2px; }
+#reqPage .rq-sub { color: var(--muted); margin-bottom: 16px; }
+#reqPage .fld input, #reqPage .fld select, #reqPage .fld textarea { font-size: 16px; padding: 11px 12px; }
+#reqPage .fld textarea { min-height: 100px; }
+#reqPage .fld input.need, #reqPage .fld textarea.need { border-color: var(--danger); background: #fff5f5; }
+#reqPage .rq-photo { display: block; border: 2px dashed #cbd5e1; border-radius: 10px; padding: 14px; text-align: center; color: var(--brand-dark); font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 15px; cursor: pointer; background: #fff; }
+#reqPage .rq-photo img { display: block; max-width: 100%; max-height: 220px; margin: 10px auto 0; border-radius: 8px; }
+#reqPage .rq-send { font-size: 17px; padding: 14px; margin-top: 6px; }
+#reqPage .rq-err { color: var(--danger); font-weight: 600; min-height: 20px; margin-bottom: 6px; }
+#reqPage .rq-msg { margin: 30px 0; font-size: 17px; }
+#reqPage .rq-done { width: 64px; height: 64px; border-radius: 50%; background: var(--ok); color: #fff; font-size: 36px; display: flex; align-items: center; justify-content: center; margin: 24px 0 8px; }
+#reqPage .rq-sum { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 10px 10px 28px; margin: 12px 0 18px; }

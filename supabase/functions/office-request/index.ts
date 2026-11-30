@@ -1,0 +1,59 @@
+// 📱 Staff requests by QR code (owner 2026-11-30). The PUBLIC door for the forms staff open by scanning a code on the
+// office wall: no login, so it only does two things, and only with the company code printed in the QR code:
+//   form → hands out that kind of form (built by the Office CRM and kept in its row "k:qrForms")
+//   send → puts what they sent in its own row "qrIn|<id>"; an office computer files it into the right section.
+// It never reads or returns anything else in the Office CRM.
+// Deploy: Supabase (ServPlus Office) → Edge Functions → Deploy a new function → Via Editor → name "office-request" →
+// paste this file → turn Verify JWT OFF. Needs (schema.sql): grant select, insert, update on public.office_rows to service_role.
+
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+const TYPES = ["supplies", "equipment", "truck", "timeoff"];
+const MAX_PHOTO = 600000;   // the phone shrinks pictures to ~500 px first, so this is plenty
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return reply({ error: "POST only" }, 405);
+  let body: any = {};
+  try { body = await req.json(); } catch { /* empty */ }
+  if (!["form", "send"].includes(body.action) || !TYPES.includes(body.type)) return reply({ error: "This QR code isn’t right. Ask the office for a new one." }, 400);
+
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: rows, error } = await sb.from("office_rows").select("key,data").in("key", ["k:settings", "k:qrForms"]).eq("deleted", false);
+  if (error) return reply({ error: "The office server had a problem. Try again in a minute." }, 500);
+  const get = (k: string) => rows?.find((r: any) => r.key === k)?.data?.v;
+  const code = get("k:settings")?.qrKey;
+  if (!code || String(body.k || "") !== code) return reply({ error: "This QR code is no longer active. Ask the office for a new one." }, 403);
+  const form = get("k:qrForms")?.[body.type];
+  if (!form) return reply({ error: "This request form isn’t set up yet. Ask the office." }, 404);
+  if (body.action === "form") return reply({ form });
+
+  // send: only the boxes on the form, cleaned up
+  const name = String(body.name || "").trim().slice(0, 60);
+  if (!name) return reply({ error: "Type your name." }, 400);
+  const values: Record<string, unknown> = {};
+  for (const f of form.fields || []) {
+    let v = body.values?.[f.name];
+    if (f.type === "photo") v = typeof v === "string" && v.startsWith("data:image/") && v.length < MAX_PHOTO ? v : "";
+    else if (f.type === "check") v = !!v;
+    else v = String(v ?? "").trim().slice(0, 2000);
+    if (f.required && !v) return reply({ error: `Fill in “${f.label}”.` }, 400);
+    values[f.name] = v;
+  }
+  // A little brake: the same name can't send more than 20 waiting requests
+  const { count } = await sb.from("office_rows").select("key", { count: "exact", head: true }).like("key", "qrIn|%").eq("deleted", false).eq("updated_by", "qr|" + name);
+  if ((count || 0) >= 20) return reply({ error: "Too many requests are waiting. Ask the office." }, 429);
+
+  const id = crypto.randomUUID().replace(/-/g, "").slice(0, 14);
+  const rec = { id, type: body.type, name, values, at: Date.now() };
+  const { error: e2 } = await sb.from("office_rows").insert({ key: "qrIn|" + id, data: { pos: 0, v: rec }, deleted: false, updated_by: "qr|" + name });
+  if (e2) return reply({ error: "The office server had a problem. Nothing was sent. Try again in a minute." }, 500);
+  return reply({ ok: true });
+});

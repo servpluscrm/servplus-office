@@ -249,6 +249,8 @@ function navCount(page) {
   if (page === 'purchasing') return db.purchases.filter(p => p.status === 'pending').length;
   if (page === 'bills') return db.bills.filter(b => !b.paidAt && daysUntil(b.due) <= 7).length;
   if (page === 'shop') return db.equipment.filter(e => e.status === 'repair').length;
+  if (page === 'requests') return (db.staffReqs || []).filter(r => !r.seen).length;
+  if (page === 'vehicles') return (db.truckReqs || []).filter(t => t.status !== 'done').length;
   return 0;
 }
 function drawNav(route) {
@@ -743,13 +745,17 @@ views.calendar = {
       ${coverageCard()}</div>`;
   }
 };
-async function toNew() {
-  const v = await form('Add time off', [
+// The Time Off boxes (one list, also used by the staff QR form in requests.js)
+function toFields() {
+  return [
     { name: 'who', label: 'Who', required: true, value: 'Office Manager' },
     { name: 'from', label: 'From', type: 'date', required: true, half: true },
     { name: 'to', label: 'To', type: 'date', required: true, half: true },
     { name: 'note', label: 'Notes' }
-  ], {}, { check: v => v.to < v.from ? 'The end date is before the start date' : '' });
+  ];
+}
+async function toNew() {
+  const v = await form('Add time off', toFields(), {}, { check: v => v.to < v.from ? 'The end date is before the start date' : '' });
   if (!v) return;
   if (!(await sure('Add this time off?', [`${esc(v.who)} · ${fmtDay(v.from)} – ${fmtDay(v.to, true)}`]))) return;
   db.timeOff.push({ id: uid(), ...v }); await saveDb(); render(); toast('✓ Added');
@@ -966,6 +972,7 @@ function addSamples() {
 
 // ---------- Start ----------
 document.addEventListener('DOMContentLoaded', async () => {
+  if (window.OFFICE_REQ_PAGE) return reqPageStart();                         // a staff member scanned a QR code (requests.js)
   const online = window.officeCloudStart ? await officeCloudStart() : null;   // cloud.js: sign in + the office database
   db = online || (await loadDb()) || {};
   migrate();

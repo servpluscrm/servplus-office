@@ -1,0 +1,432 @@
+/* 📱 QR codes for staff requests (owner 2026-11-30).
+   Codes hang on the office wall, one for each kind of request. A staff member scans one with their phone camera and a
+   short form opens (no login): Supplies → Purchasing, Equipment broken → Shop & Equipment, Truck maintenance → Company
+   Vehicles, Time off → Time Off. Every request is also listed on 🙋 Employee Requests (db.staffReqs), New until opened.
+   - ONE list of boxes per section: the form a staff member sees is built from that section's own fields (purFields,
+     eqFields, truckFields, toFields) minus the office-only ones. Management → QR code maker picks which boxes staff see
+     (db.settings.qrShow[type]); required boxes always show. Change a section and its QR form changes with it.
+   - Printed codes only hold the kind + a hidden company code (db.settings.qrKey) + anything filled in ahead ("f"), so
+     codes never need reprinting when the boxes change. 🔑 New company code = every printed code stops working.
+   - The office publishes the forms as db.qrForms (on every save). The Edge Function "office-request" (Verify JWT OFF)
+     checks the company code, hands out the form and puts what was sent in db.qrIn as its own row "qrIn|<id>". An office
+     computer files it into its section (qrIntake, every 5 s); the record id is "qr_<id>", so two computers filing the
+     same request make one record.
+   - On this computer only (localhost, not online) the scan page reads / writes this browser's data directly, for testing. */
+
+window.OFFICE_REQ_PAGE = /[?&]req=/.test(location.search);
+const QR_SITE = 'https://servplus-office.servpluscrm.workers.dev';
+const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+
+// ---------- Truck maintenance (Company Vehicles) ----------
+function truckFields() {
+  return [
+    { name: 'who', label: 'Technician name', required: true },
+    { name: 'truck', label: 'Truck number', required: true, half: true, list: [...new Set((db.truckReqs || []).map(t => t.truck).filter(Boolean))] },
+    { name: 'mileage', label: 'Mileage', type: 'number', half: true },
+    { name: 'request', label: 'Request', type: 'textarea', required: true, hint: 'What does the truck need?' }
+  ];
+}
+
+// ---------- The four kinds of request ----------
+const QR_TYPES = {
+  supplies: { ico: '🛒', label: 'Supplies / restock', list: 'purchases', page: 'purchasing', fields: () => purFields(), nameField: 'by',
+    staff: ['item', 'qty', 'note', 'photo'], prefill: 'item', words: 'Scan to ask for supplies' },
+  equipment: { ico: '🔧', label: 'Equipment broken', list: 'equipment', page: 'shop', fields: () => eqFields(),
+    staff: ['name', 'note', 'photo'], prefill: 'name', words: 'Scan to report broken equipment',
+    adjust: { name: { label: 'Which machine', hint: 'e.g. Dehu #12', list: () => db.equipment.map(e => e.name) }, note: { label: 'What is wrong' }, photo: { label: 'Picture' } } },
+  truck: { ico: '🚚', label: 'Truck maintenance', list: 'truckReqs', page: 'vehicles', fields: () => truckFields(), nameField: 'who',
+    staff: ['truck', 'mileage', 'request'], prefill: 'truck', words: 'Scan to report a truck problem' },
+  timeoff: { ico: '🏖️', label: 'Time off', list: 'timeOff', page: 'calendar', fields: () => toFields(), nameField: 'who',
+    staff: ['from', 'to', 'note'], prefill: null, words: 'Scan to ask for time off' }
+};
+function qrShow(type) { return db.settings.qrShow?.[type] || QR_TYPES[type].staff; }
+function qrStaffFields(type) { const T = QR_TYPES[type]; return T.fields().filter(f => f.name !== T.nameField); }
+// What the staff form shows, built from the section's own boxes
+function qrFormFor(type) {
+  const T = QR_TYPES[type], show = qrShow(type);
+  const fields = qrStaffFields(type).filter(f => f.required || show.includes(f.name)).map(f => {
+    const a = T.adjust?.[f.name] || {};
+    const o = { name: f.name, label: a.label || f.label, type: f.type || 'text' };
+    if (f.required) o.required = true;
+    const hint = 'hint' in a ? a.hint : f.hint; if (hint) o.hint = hint;
+    const list = a.list ? a.list() : f.list; if (list?.length) o.list = [...new Set(list)].slice(0, 200);
+    if (f.options) o.options = f.options;
+    if (f.value != null && f.name !== T.nameField) o.value = f.value;
+    return o;
+  });
+  return { type, title: T.label, ico: T.ico, prefill: T.prefill, fields };
+}
+function qrForms() { return Object.fromEntries(Object.keys(QR_TYPES).map(k => [k, qrFormFor(k)])); }
+
+const _qrMigrate = migrate;
+migrate = function () {
+  _qrMigrate();
+  db.truckReqs ||= []; db.staffReqs ||= []; db.qrCodes ||= []; db.qrIn ||= [];
+  db.settings.qrShow ||= {};
+};
+// Keep the published forms up to date on every save
+const _qrSave = saveDb;
+saveDb = async function () {
+  if (db && !window.OFFICE_REQ_PAGE && db.settings) {
+    try { const f = qrForms(); if (JSON.stringify(f) !== JSON.stringify(db.qrForms)) db.qrForms = f; } catch (e) { console.warn('Office CRM: QR forms', e); }
+  }
+  return _qrSave.apply(this, arguments);
+};
+function qrKey() {
+  if (!db.settings.qrKey) { db.settings.qrKey = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join(''); saveDb(); }
+  return db.settings.qrKey;
+}
+function qrUrl(type, fill) { return `${QR_SITE}/?req=${type}&k=${qrKey()}${fill ? '&f=' + encodeURIComponent(fill) : ''}`; }
+
+// ---------- Filing what staff sent ----------
+function qrSummary(type, v) {
+  if (type === 'supplies') return `${v.item || ''}${Number(v.qty) > 1 ? ' × ' + v.qty : ''}`;
+  if (type === 'equipment') return `${v.name || ''}${v.note ? ': ' + v.note : ''}`;
+  if (type === 'truck') return `Truck ${v.truck || ''}${v.mileage ? ' · ' + Number(v.mileage).toLocaleString('en-US') + ' mi' : ''}: ${v.request || ''}`;
+  if (type === 'timeoff') return `${v.from ? fmtDay(v.from) : ''} – ${v.to ? fmtDay(v.to, true) : ''}${v.note ? ' · ' + v.note : ''}`;
+  return '';
+}
+function qrFile(r) {
+  const T = QR_TYPES[r.type]; if (!T) return;
+  if (db.staffReqs.some(x => x.id === r.id)) return;                  // already filed (the other computer did it)
+  const names = new Set(T.fields().map(f => f.name)), v = {};
+  Object.entries(r.values || {}).forEach(([k, x]) => { if (names.has(k)) v[k] = x; });
+  const recId = 'qr_' + r.id, at = r.at || Date.now();
+  if (r.type === 'equipment') {
+    let e = db.equipment.find(x => norm(x.name) === norm(v.name));
+    if (e) {
+      e.qrLog ||= [];
+      if (!e.qrLog.some(x => x.id === r.id)) e.qrLog.push({ id: r.id, at, by: r.name, what: v.note || '' });
+      e.status = 'repair'; if (v.note) e.note = v.note; if (v.photo && !e.photo) e.photo = v.photo;
+    } else {
+      e = { id: recId, name: v.name, status: 'repair', note: v.note || '', photo: v.photo || '', at, qrLog: [{ id: r.id, at, by: r.name, what: v.note || '' }] };
+      db.equipment.push(e);
+    }
+    db.staffReqs.push({ id: r.id, type: r.type, name: r.name, at, values: { name: v.name, note: v.note }, recId: e.id });
+    return;
+  }
+  const list = db[T.list];
+  if (!list.some(x => x.id === recId)) {
+    const rec = { id: recId, ...v, [T.nameField]: r.name, at, viaQr: true };
+    if (r.type === 'supplies') { rec.qty = Number(v.qty) || 1; rec.status = 'pending'; }
+    if (r.type === 'truck') rec.status = 'open';
+    list.push(rec);
+  }
+  const keep = { ...v }; delete keep.photo;
+  db.staffReqs.push({ id: r.id, type: r.type, name: r.name, at, values: keep, recId });
+}
+async function qrIntake() {
+  if (!db || window.OFFICE_REQ_PAGE || !db.qrIn?.length) return;
+  let n = 0;
+  for (const r of db.qrIn.slice()) {
+    try { const had = db.staffReqs.some(x => x.id === r.id); qrFile(r); if (!had) n++; }
+    catch (e) { console.warn('Office CRM: could not file a staff request', e); continue; }
+    db.qrIn = db.qrIn.filter(x => x.id !== r.id);
+  }
+  await saveDb();
+  if (typeof clRedraw === 'function') clRedraw(); else render();
+  if (n) toast(`📱 ${n} new staff request${n > 1 ? 's' : ''}`);
+}
+setInterval(qrIntake, 5000);
+
+// ---------- 🙋 Employee Requests (the inbox) ----------
+let srTab = 'new';
+function srOpenRec(r) {
+  if (r.type === 'supplies') return purOpen(r.recId);
+  if (r.type === 'equipment') return eqOpen(r.recId);
+  if (r.type === 'truck') return trOpen(r.recId);
+  location.hash = '#/calendar';
+}
+views.requests = {
+  html() {
+    const all = db.staffReqs.slice().sort((a, b) => b.at - a.at);
+    const list = srTab === 'new' ? all.filter(r => !r.seen) : all;
+    const tabs = [['new', `New (${all.filter(r => !r.seen).length})`], ['all', 'All']];
+    return `<div class="page-head"><h1>🙋 Employee Requests</h1><a class="btn" href="#/management">📱 QR codes</a></div>
+      <div class="card">${cardHead('📥', 'Requests from staff')}
+      <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${srTab === k ? 'on' : ''}" data-action="srTab" data-k="${k}">${l}</button>`).join('')}</div>
+      <div class="rows">${list.map(r => { const T = QR_TYPES[r.type] || { ico: '📝', label: r.type };
+        return `<div class="row click" data-action="srOpen" data-id="${r.id}"><span class="thumb">${T.ico}</span><div class="row-main"><div class="row-t">${esc(qrSummary(r.type, r.values || {}))}</div>
+          <div class="row-s">${esc(T.label)} · from <b>${esc(r.name)}</b> · ${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div></div>
+          ${r.seen ? '<span class="pill gry">Seen</span>' : `<span class="pill amb">New</span><button class="btn sm" data-action="srSeen" data-id="${r.id}">✓ Seen</button>`}</div>`; }).join('') || `<div class="empty">${srTab === 'new' ? 'No new requests.' : 'No requests yet.'} Staff send them by scanning a QR code on the office wall.</div>`}</div></div>
+      <div class="small muted" style="margin-top:8px">Each request is also filed in its own section: supplies in Purchasing, broken equipment in Shop & Equipment, trucks in Company Vehicles, time off in Time Off.</div>`;
+  }
+};
+
+// ---------- 🚚 Company Vehicles: truck maintenance requests ----------
+let trTab = 'open';
+views.vehicles = {
+  html() {
+    const all = db.truckReqs.slice().sort((a, b) => b.at - a.at);
+    const f = { open: t => t.status !== 'done', done: t => t.status === 'done', all: () => true }[trTab];
+    const list = all.filter(f);
+    const tabs = [['open', `Open (${all.filter(t => t.status !== 'done').length})`], ['done', 'Done'], ['all', 'All']];
+    return `<div class="page-head"><h1>🚚 Company Vehicles</h1><button class="btn pri" data-action="trNew">+ New truck request</button></div>
+      <div class="card">${cardHead('🛠️', 'Truck maintenance requests')}
+      <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${trTab === k ? 'on' : ''}" data-action="trTab" data-k="${k}">${l}</button>`).join('')}</div>
+      <div class="rows">${list.map(t => `<div class="row click" data-action="trOpen" data-id="${t.id}"><span class="thumb">🚚</span><div class="row-main">
+        <div class="row-t">Truck ${esc(t.truck)}${t.mileage ? ` <span class="muted">· ${Number(t.mileage).toLocaleString('en-US')} mi</span>` : ''}</div>
+        <div class="row-s">${esc(t.request)} · ${esc(t.who)} · ${fmtWhen(t.at)}${t.viaQr ? ' · 📱 QR' : ''}</div></div>
+        ${t.status === 'done' ? `<span class="pill gry">Done ${t.doneAt ? fmtWhen(t.doneAt) : ''}</span>` : '<span class="pill amb">Open</span>'}</div>`).join('') || '<div class="empty">Nothing here.</div>'}</div></div>
+      <div class="small muted" style="margin-top:8px">Coming next: DMV registration dates, insurance and maintenance reminders.</div>`;
+  }
+};
+async function trNew() {
+  const v = await form('New truck request', truckFields());
+  if (!v) return;
+  if (!(await sure('Add this truck request?', [esc(qrSummary('truck', v)), 'From ' + esc(v.who)]))) return;
+  db.truckReqs.push({ id: uid(), ...v, status: 'open', at: Date.now() }); await saveDb(); render(); toast('✓ Added');
+}
+async function trOpen(id) {
+  const t = byId(db.truckReqs, id); if (!t) return;
+  const btns = [{ label: 'Close', value: null }, { label: '✏️ Edit', value: 'edit' }];
+  btns.push(t.status === 'done' ? { label: '↩ Open again', value: 'reopen' } : { label: '✓ Mark done', cls: 'ok', value: 'done' });
+  const html = `<div class="ask-list"><b>Truck ${esc(t.truck)}</b>${t.mileage ? ' · ' + Number(t.mileage).toLocaleString('en-US') + ' miles' : ''}
+    <p style="margin:8px 0;white-space:pre-wrap">${esc(t.request)}</p><div class="muted small">From ${esc(t.who)} · ${new Date(t.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${t.viaQr ? ' · sent by QR code' : ''}${t.status === 'done' ? ' · done ' + fmtWhen(t.doneAt) : ''}</div></div>`;
+  const a = await ask('🚚 Truck request', html, btns);
+  if (a === 'edit') {
+    const v = await form('Truck request', truckFields(), t, { onDelete: async () => { if (await sure('Delete this truck request?', [esc(qrSummary('truck', t))], 'Delete')) { db.truckReqs = db.truckReqs.filter(x => x !== t); await saveDb(); render(); return true; } } });
+    if (!v) return;
+    if (!(await sure('Save these changes?', [esc(qrSummary('truck', v))]))) return;
+    Object.assign(t, v); await saveDb(); render(); toast('✓ Saved');
+  } else if (a === 'done' || a === 'reopen') {
+    if (!(await sure(a === 'done' ? 'Mark this truck request done?' : 'Open this request again?', [esc(qrSummary('truck', t))], 'Yes'))) return;
+    if (a === 'done') { t.status = 'done'; t.doneAt = Date.now(); } else { t.status = 'open'; delete t.doneAt; }
+    await saveDb(); render();
+  }
+}
+
+// ---------- ⚙️ Management: QR code maker (owner picked Option 1) ----------
+const qrMk = { type: 'supplies', fill: '', words: '' };
+function qrWordsFor(t) { return qrMk.words || QR_TYPES[t].words; }
+function qrCardHtml() {
+  const t = qrMk.type, T = QR_TYPES[t], show = qrShow(t);
+  const pf = T.prefill && qrFormFor(t).fields.find(f => f.name === T.prefill);
+  return `<div class="card qrm-card">${cardHead('📱', 'QR codes for staff requests')}
+    <div class="qrm">
+      <div class="qrm-l">
+        <div class="fld"><label>What is this code for?</label><select id="qrType">${Object.entries(QR_TYPES).map(([k, x]) => `<option value="${k}" ${k === t ? 'selected' : ''}>${x.ico} ${esc(x.label)}</option>`).join('')}</select></div>
+        ${pf ? `<div class="fld"><label>Fill in by itself (optional): ${esc(pf.label)}</label><input id="qrFill" value="${esc(qrMk.fill)}" list="qrFillList" autocomplete="off" placeholder="Leave empty for a general code"><datalist id="qrFillList">${(pf.list || []).map(x => `<option value="${esc(x)}">`).join('')}</datalist><div class="hint">e.g. one code per truck or per machine.</div></div>` : ''}
+        <div class="fld"><label>Words printed under it</label><input id="qrWords" value="${esc(qrWordsFor(t))}" autocomplete="off"></div>
+        <div class="fld"><label>Boxes staff fill in</label><div class="qrm-boxes">
+          <label class="qrm-box on"><input type="checkbox" checked disabled> Their name</label>
+          ${qrStaffFields(t).map(f => { const a = T.adjust?.[f.name] || {}, on = f.required || show.includes(f.name);
+            return `<label class="qrm-box ${on ? 'on' : ''}"><input type="checkbox" data-qr-show="${f.name}" ${on ? 'checked' : ''} ${f.required ? 'disabled' : ''}> ${esc(a.label || f.label)}${f.required ? ' *' : ''}</label>`; }).join('')}
+        </div><div class="hint">These are the boxes of ${esc({ purchasing: 'Purchasing', shop: 'Shop & Equipment', vehicles: 'Company Vehicles', calendar: 'Time Off' }[T.page])}. Change the section and the form changes with it. Codes already printed keep working.</div></div>
+      </div>
+      <div class="qrm-r">
+        <div class="qr-sheet"><div class="qr-sheet-brand">SERVPLUS</div><div class="qr-sheet-t">${T.ico} ${esc(T.label)}${qrMk.fill ? ' · ' + esc(qrMk.fill) : ''}</div><div id="qrPrev" class="qr-prev">Drawing…</div><div class="qr-sheet-w">${esc(qrWordsFor(t))}</div></div>
+        <div class="btn-row" style="justify-content:center;margin-top:10px"><button class="btn" data-action="qrPrint">🖨 Print</button><button class="btn" data-action="qrPic">⬇ Save picture</button><button class="btn pri" data-action="qrSave">💾 Save this code</button></div>
+        <div class="small muted" style="margin-top:6px;text-align:center"><a href="${esc(qrUrl(t, qrMk.fill))}" target="_blank" rel="noopener">Try the form ↗</a></div>
+      </div>
+    </div>
+    <div class="qrm-list"><div class="qrm-list-h">Codes made (${db.qrCodes.length})${db.qrCodes.length > 1 ? ' <button class="btn sm" data-action="qrPrintAll">🖨 Print all on one sheet</button>' : ''}</div>
+      ${db.qrCodes.map(c => { const X = QR_TYPES[c.type]; return X ? `<div class="row"><span class="thumb">${X.ico}</span><div class="row-main"><div class="row-t">${esc(X.label)}${c.fill ? ' · ' + esc(c.fill) : ''}</div><div class="row-s">${esc(c.words)} · made ${fmtWhen(c.at)}</div></div>
+        <button class="btn sm" data-action="qrPrintOne" data-id="${c.id}">🖨 Print</button><button class="btn sm" data-action="qrDel" data-id="${c.id}">✕</button></div>` : ''; }).join('') || '<div class="empty">No codes saved yet. Make one above and press 💾 Save this code.</div>'}
+      <div class="small muted" style="margin-top:8px">🔑 Every code carries the company code, so only someone with a real code can send a request. If a code gets out, <button class="btn sm red" data-action="qrNewKey">New company code</button> (every printed code stops working; print them again).</div>
+    </div></div>`;
+}
+let qrLibP = null;
+function qrLib() {
+  if (window.qrcode) return Promise.resolve();
+  return qrLibP ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = QR_LIB; s.onload = res; s.onerror = () => { qrLibP = null; rej(new Error('Could not load the QR code maker. Check the internet.')); }; document.head.appendChild(s); });
+}
+async function qrSvg(url) { await qrLib(); const q = qrcode(0, 'M'); q.addData(url); q.make(); return q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); }
+async function qrDraw() {
+  const el = document.getElementById('qrPrev'); if (!el) return;
+  try { el.innerHTML = await qrSvg(qrUrl(qrMk.type, qrMk.fill)); } catch (e) { el.textContent = '⚠ ' + e.message; }
+}
+function qrWire() {
+  if (!document.getElementById('qrType')) return;
+  qrKey();
+  document.getElementById('qrType').onchange = e => { qrMk.type = e.target.value; qrMk.fill = ''; qrMk.words = ''; render(); };
+  const fill = document.getElementById('qrFill');
+  if (fill) fill.oninput = () => { qrMk.fill = fill.value.trim(); document.querySelector('.qr-sheet-t').textContent = `${QR_TYPES[qrMk.type].ico} ${QR_TYPES[qrMk.type].label}${qrMk.fill ? ' · ' + qrMk.fill : ''}`; const a = document.querySelector('.qrm-card a[target]'); if (a) a.href = qrUrl(qrMk.type, qrMk.fill); clearTimeout(qrWire.t); qrWire.t = setTimeout(qrDraw, 250); };
+  const w = document.getElementById('qrWords');
+  w.oninput = () => { qrMk.words = w.value; document.querySelector('.qr-sheet-w').textContent = qrWordsFor(qrMk.type); };
+  document.querySelectorAll('[data-qr-show]').forEach(cb => cb.onchange = async () => {
+    const t = qrMk.type, now = new Set(qrShow(t)), lbl = cb.parentElement.textContent.trim();
+    if (!(await sure('Change what staff fill in?', [`${cb.checked ? 'Show' : 'Hide'} <b>${esc(lbl)}</b> on the ${esc(QR_TYPES[t].label)} form`, 'Codes already printed show the change too.'], 'Yes, change it'))) { cb.checked = !cb.checked; return; }
+    cb.checked ? now.add(cb.dataset.qrShow) : now.delete(cb.dataset.qrShow);
+    db.settings.qrShow[t] = [...now]; await saveDb(); render(); toast('✓ Saved');
+  });
+  qrDraw();
+}
+const _mgHtml = views.management.html, _mgAfter = views.management.after;
+views.management.html = function () { return _mgHtml.apply(this, arguments) + qrCardHtml(); };
+views.management.after = function () { _mgAfter?.apply(this, arguments); qrWire(); };
+
+function qrSheetHtml(c, svg) {
+  const T = QR_TYPES[c.type];
+  return `<div class="sheet"><div class="b">SERVPLUS</div><div class="t">${T.ico} ${esc(T.label)}${c.fill ? ' · ' + esc(c.fill) : ''}</div>${svg}<div class="w">${esc(c.words)}</div><div class="s">Point your phone camera at the code</div></div>`;
+}
+async function qrPrintCodes(codes) {
+  const w = window.open('', '_blank');
+  if (!w) return toast('The browser blocked the print window. Allow pop-ups for this site.');
+  w.document.write('<p style="font-family:sans-serif">Getting the codes ready…</p>');
+  try {
+    const sheets = [];
+    for (const c of codes) sheets.push(qrSheetHtml(c, await qrSvg(qrUrl(c.type, c.fill))));
+    const many = codes.length > 1;
+    w.document.open();
+    w.document.write(`<!doctype html><title>SERVPLUS QR codes</title><style>
+      body{font-family:'Segoe UI',Arial,sans-serif;margin:0;color:#0f172a}
+      .wrap{display:flex;flex-wrap:wrap;gap:${many ? '0.3in' : '0'};justify-content:center;padding:0.3in}
+      .sheet{text-align:center;width:${many ? '3.4in' : '6in'};padding:0.25in;border:2px solid #0b6fb8;border-radius:16px;break-inside:avoid;margin:${many ? '0' : '0.5in auto'}}
+      .b{font-weight:800;letter-spacing:2px;color:#0b6fb8;font-size:${many ? '14px' : '22px'}}
+      .t{font-weight:800;font-size:${many ? '18px' : '32px'};margin:6px 0 10px}
+      svg{width:100%;height:auto}
+      .w{font-size:${many ? '15px' : '24px'};font-weight:600;margin-top:8px}
+      .s{font-size:${many ? '11px' : '15px'};color:#64748b;margin-top:4px}
+      </style><div class="wrap">${sheets.join('')}</div><script>setTimeout(()=>print(),300)<\/script>`);
+    w.document.close();
+  } catch (e) { w.close(); toast('⚠ ' + e.message); }
+}
+async function qrSavePicture() {
+  const t = qrMk.type, T = QR_TYPES[t];
+  try {
+    await qrLib();
+    const q = qrcode(0, 'M'); q.addData(qrUrl(t, qrMk.fill)); q.make();
+    const n = q.getModuleCount(), cell = 14, pad = 40, size = n * cell, W = size + pad * 2, H = size + pad * 2 + 150;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#0b6fb8'; g.font = 'bold 26px Segoe UI, Arial'; g.textAlign = 'center'; g.fillText('SERVPLUS', W / 2, 44);
+    g.fillStyle = '#0f172a'; g.font = 'bold 30px Segoe UI, Arial'; g.fillText(T.label + (qrMk.fill ? ' · ' + qrMk.fill : ''), W / 2, 88);
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(pad + k * cell, 110 + r * cell, cell, cell);
+    g.font = '600 24px Segoe UI, Arial'; g.fillText(qrWordsFor(t), W / 2, 110 + size + 50);
+    const a = document.createElement('a'); a.href = c.toDataURL('image/png');
+    a.download = `QR - ${T.label.replace(/[\\/:*?"<>|]/g, '')}${qrMk.fill ? ' - ' + qrMk.fill.replace(/[\\/:*?"<>|]/g, '') : ''}.png`; a.click();
+  } catch (e) { toast('⚠ ' + e.message); }
+}
+Object.assign(actions, {
+  srTab: el => { srTab = el.dataset.k; render(); },
+  srOpen: async el => { const r = byId(db.staffReqs, el.dataset.id); if (!r) return; if (!r.seen) { r.seen = Date.now(); await saveDb(); render(); } srOpenRec(r); },
+  srSeen: async el => { const r = byId(db.staffReqs, el.dataset.id); if (!r) return; r.seen = Date.now(); await saveDb(); render(); },
+  trNew: () => trNew(), trOpen: el => trOpen(el.dataset.id), trTab: el => { trTab = el.dataset.k; render(); },
+  qrPrint: () => qrPrintCodes([{ type: qrMk.type, fill: qrMk.fill, words: qrWordsFor(qrMk.type) }]),
+  qrPic: () => qrSavePicture(),
+  qrPrintOne: el => { const c = byId(db.qrCodes, el.dataset.id); if (c) qrPrintCodes([c]); },
+  qrPrintAll: () => qrPrintCodes(db.qrCodes.filter(c => QR_TYPES[c.type])),
+  qrSave: async () => {
+    const c = { id: uid(), type: qrMk.type, fill: qrMk.fill, words: qrWordsFor(qrMk.type), at: Date.now() };
+    if (db.qrCodes.some(x => x.type === c.type && norm(x.fill) === norm(c.fill))) {
+      if (!(await sure('This code is already saved', [`${esc(QR_TYPES[c.type].label)}${c.fill ? ' · ' + esc(c.fill) : ''} is in the list already. Save another one?`], 'Save another'))) return;
+    } else if (!(await sure('Save this QR code?', [`${QR_TYPES[c.type].ico} <b>${esc(QR_TYPES[c.type].label)}</b>${c.fill ? ' · fills in ' + esc(c.fill) : ''}`, esc(c.words)]))) return;
+    db.qrCodes.push(c); qrMk.fill = ''; qrMk.words = ''; await saveDb(); render(); toast('✓ Saved');
+  },
+  qrDel: async el => {
+    const c = byId(db.qrCodes, el.dataset.id); if (!c) return;
+    if (!(await sure('Remove this code from the list?', [`${esc(QR_TYPES[c.type]?.label || c.type)}${c.fill ? ' · ' + esc(c.fill) : ''}`, 'A printed copy keeps working. To stop every printed code, use New company code.'], 'Remove'))) return;
+    db.qrCodes = db.qrCodes.filter(x => x !== c); await saveDb(); render();
+  },
+  qrNewKey: async () => {
+    if (!(await sure('Make a new company code?', ['⚠️ <b>Every QR code already printed stops working.</b>', 'You will need to print all the codes again.'], 'Yes, new code'))) return;
+    delete db.settings.qrKey; qrKey(); await saveDb(); render(); toast('✓ New company code. Print the codes again.');
+  }
+});
+
+// ---------- The page staff see after scanning (no login) ----------
+const RQ = { type: '', k: '', f: '', form: null, photos: {} };
+function rqLocal() { return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && localStorage.getItem('office-online') !== 'on'; }
+async function rqCall(body) {
+  if (rqLocal()) return rqLocalCall(body);
+  let res;
+  try {
+    res = await Promise.race([
+      fetch(OFFICE_ONLINE.url + '/functions/v1/office-request', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: OFFICE_ONLINE.key }, body: JSON.stringify(body) }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000))
+    ]);
+  } catch { return { error: '📵 No signal right now. Nothing was sent. Try again when you have signal.', offline: true }; }
+  let data = {}; try { data = await res.json(); } catch { /* empty */ }
+  if (!res.ok) return { error: data.error || 'The office server did not answer (' + res.status + '). Try again in a minute.' };
+  return data;
+}
+// This computer only (testing): read / write this browser's own data
+async function rqLocalCall(body) {
+  const d = await loadDb();
+  if (!d?.settings?.qrKey || d.settings.qrKey !== body.k) return { error: 'This QR code is no longer active. Ask the office for a new one.' };
+  const form = d.qrForms?.[body.type]; if (!form) return { error: 'This request form isn’t set up yet. Ask the office.' };
+  if (body.action === 'form') return { form };
+  (d.qrIn ||= []).push({ id: uid(), type: body.type, name: body.name, values: body.values, at: Date.now() });
+  d.savedAt = Date.now();
+  const x = await idb();
+  await new Promise((res, rej) => { const t = x.transaction('data', 'readwrite'); t.objectStore('data').put(d, 'db'); t.oncomplete = res; t.onerror = () => rej(t.error); });
+  if (chan) chan.postMessage({ savedAt: d.savedAt });
+  return { ok: true };
+}
+function rqBox() {
+  let el = document.getElementById('reqPage');
+  if (!el) { el = document.createElement('div'); el.id = 'reqPage'; document.body.appendChild(el); }
+  return el;
+}
+async function reqPageStart() {
+  document.body.classList.add('req-page');
+  document.title = 'SERVPLUS request';
+  const q = new URLSearchParams(location.search);
+  Object.assign(RQ, { type: q.get('req') || '', k: q.get('k') || '', f: q.get('f') || '' });
+  rqBox().innerHTML = '<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">Opening the form…</div></div>';
+  const r = await rqCall({ action: 'form', type: RQ.type, k: RQ.k });
+  if (r.error) { rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">${esc(r.error)}</div>${r.offline ? '<button class="btn pri wide" onclick="location.reload()">Try again</button>' : ''}</div>`; return; }
+  RQ.form = r.form; rqDraw();
+}
+function rqFieldHtml(f, val) {
+  const v = val ?? f.value ?? '';
+  let input;
+  if (f.type === 'select') input = `<select name="${f.name}">${f.options.map(o => { const [x, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(x)}" ${String(x) === String(v) ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`;
+  else if (f.type === 'textarea') input = `<textarea name="${f.name}">${esc(v)}</textarea>`;
+  else if (f.type === 'photo') input = `<label class="rq-photo"><input type="file" accept="image/*" name="${f.name}" hidden><span>📷 Take or pick a picture</span><img class="photo-prev" hidden></label>`;
+  else if (f.type === 'check') input = `<label style="display:flex;gap:8px;align-items:center;text-transform:none"><input type="checkbox" name="${f.name}" style="width:auto" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
+  else {
+    const type = f.type === 'money' ? 'text' : f.type || 'text';
+    const im = f.type === 'number' ? ' inputmode="numeric"' : f.type === 'money' ? ' inputmode="decimal"' : '';
+    input = `<input name="${f.name}" type="${type}"${im} value="${esc(v)}" ${f.list ? `list="rq_${f.name}"` : ''} autocomplete="off">${f.list ? `<datalist id="rq_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
+  }
+  return `<div class="fld"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>${input}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`;
+}
+function rqDraw() {
+  const F = RQ.form; RQ.photos = {};
+  const name = localStorage.getItem('office-req-name') || '';
+  rqBox().innerHTML = `<form class="rq" autocomplete="off">
+    <div class="rq-brand">SERVPLUS</div>
+    <h1>${F.ico} ${esc(F.title)}</h1><div class="rq-sub">Send a request to the office</div>
+    <div class="fld"><label>Your name *</label><input name="__name" value="${esc(name)}" autocomplete="name" placeholder="First and last name"></div>
+    ${F.fields.map(f => rqFieldHtml(f, f.name === F.prefill && RQ.f ? RQ.f : null)).join('')}
+    <div class="rq-err" id="rqErr"></div>
+    <button class="btn pri wide rq-send" type="submit">Send request</button></form>`;
+  const fm = rqBox().querySelector('form');
+  fm.querySelectorAll('input[type=file]').forEach(inp => inp.addEventListener('change', async () => {
+    const file = inp.files[0]; if (!file) return;
+    RQ.photos[inp.name] = await shrinkPhoto(file);
+    const img = inp.parentElement.querySelector('img'); img.src = RQ.photos[inp.name]; img.hidden = false;
+    inp.parentElement.querySelector('span').textContent = '📷 Change the picture';
+  }));
+  fm.addEventListener('input', e => e.target.classList?.remove('need'));
+  fm.addEventListener('submit', e => { e.preventDefault(); rqSend(fm); });
+}
+async function rqSend(fm) {
+  const F = RQ.form, err = document.getElementById('rqErr'); err.textContent = '';
+  const name = fm.elements.__name.value.trim(), values = {};
+  let bad = null;
+  if (!name) bad = fm.elements.__name;
+  F.fields.forEach(f => {
+    const el = fm.elements[f.name];
+    const v = f.type === 'photo' ? (RQ.photos[f.name] || '') : f.type === 'check' ? el.checked : el.value.trim();
+    if (f.required && !v) { el.classList?.add('need'); bad ||= el; }
+    values[f.name] = v;
+  });
+  if (bad) { err.textContent = 'Fill in the boxes marked *'; if (bad.type !== 'file') bad.focus(); return; }
+  if (values.from && values.to && values.to < values.from) { err.textContent = 'The last day is before the first day.'; return; }
+  const lines = [`<b>${esc(F.title)}</b> · from ${esc(name)}`, ...F.fields.filter(f => values[f.name] && f.type !== 'photo').map(f => `${esc(f.label)}: <b>${esc(f.type === 'date' ? fmtDay(values[f.name], true) : values[f.name])}</b>`)];
+  if (Object.keys(RQ.photos).length) lines.push('📷 With a picture');
+  if (!(await ask('Send this request?', `<ul class="ask-list">${lines.map(l => `<li>${l}</li>`).join('')}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
+  const btn = fm.querySelector('.rq-send'); btn.disabled = true; btn.textContent = 'Sending…';
+  const r = await rqCall({ action: 'send', type: RQ.type, k: RQ.k, name, values });
+  if (r.error) { btn.disabled = false; btn.textContent = 'Send request'; err.textContent = r.error; return; }
+  localStorage.setItem('office-req-name', name);
+  rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-done">✓</div><h1>Sent</h1>
+    <div class="rq-sub">The office has your ${esc(F.title.toLowerCase())} request.</div>
+    <ul class="ask-list rq-sum">${lines.map(l => `<li>${l}</li>`).join('')}</ul>
+    <button class="btn wide" id="rqAgain">Send another</button></div>`;
+  document.getElementById('rqAgain').onclick = rqDraw;
+}

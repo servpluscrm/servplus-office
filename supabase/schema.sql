@@ -99,3 +99,6 @@ grant select, insert, update, delete on public.office_private to service_role;
 -- ---------- The two people (the office manager's line: put her email in and remove the -- in front) ----------
 insert into public.office_staff (email, name) values ('emergencyservicellc@gmail.com', 'Owner') on conflict do nothing;
 insert into public.office_staff (email, name) values ('servplusmarketing@gmail.com', 'Office Manager') on conflict do nothing;
+
+-- ---------- 📱 Staff requests by QR code (2026-11-30): the server helper "office-request" files them ----------
+grant select, insert, update on public.office_rows to service_role;
