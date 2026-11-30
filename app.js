@@ -779,21 +779,14 @@ function toKindIco(k) {
 }
 function toDays(t) { return Math.round((dayOf(t.to) - dayOf(t.from)) / 86400000) + 1; }
 function toRange(t) { return t.from === t.to ? fmtDay(t.from, true) : `${fmtDay(t.from)} – ${fmtDay(t.to, true)}`; }
-// Where a request stands: pending / declined come from the request; approved ones are Approved, Upcoming (starts within 7 days), Off now or Past
+// Only the dates decide it (owner 2026-11-30: "we don't really approve or decline time off"): Off now, Upcoming or Past
 function toState(t) {
-  const st = t.status || 'approved', d = today();
-  if (st === 'declined') return 'declined';
-  if (t.to < d) return 'past';
-  if (st === 'pending') return 'pending';
-  if (t.from <= d) return 'now';
-  return daysUntil(t.from) <= 7 ? 'upcoming' : 'approved';
+  const d = today();
+  return t.to < d ? 'past' : t.from <= d ? 'now' : 'upcoming';
 }
 const TO_STATES = {
-  pending: { label: 'Pending', ico: '🕒', cls: 'pend' },
-  approved: { label: 'Approved', ico: '✓', cls: 'ok' },
+  now: { label: 'Off now', ico: '🏖️', cls: 'now' },
   upcoming: { label: 'Upcoming', ico: '📅', cls: 'up' },
-  now: { label: 'Off now', ico: '🏖️', cls: 'up' },
-  declined: { label: 'Declined', ico: '✕', cls: 'no' },
   past: { label: 'Past', ico: '', cls: 'past' }
 };
 const TO_ICO_CAL = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8.5" cy="14" r=".7" fill="currentColor"/><circle cx="12" cy="14" r=".7" fill="currentColor"/><circle cx="15.5" cy="14" r=".7" fill="currentColor"/><circle cx="8.5" cy="17" r=".7" fill="currentColor"/><circle cx="12" cy="17" r=".7" fill="currentColor"/></svg>';
@@ -802,13 +795,12 @@ function toWhen(ms) { return new Date(ms).toLocaleString('en-US', { month: 'shor
 function toTileHtml(t) {
   const s = toState(t), S = TO_STATES[s], n = toDays(t);
   const team = /team|crew|dispatch|office|everyone/i.test(t.who || '');
-  const btns = (t.status || 'approved') === 'pending' && s === 'pending'
-    ? `<button class="btn" data-action="toView" data-id="${t.id}">👁 View</button><button class="btn to-ok" data-action="toApprove" data-id="${t.id}">✓ Approve</button><button class="btn to-no" data-action="toDecline" data-id="${t.id}">✕ Decline</button>`
-    : `<button class="btn" data-action="toView" data-id="${t.id}">👁 View</button><button class="btn" data-action="toEdit" data-id="${t.id}">✏️ Edit</button>`;
+  const btns = `<button class="btn" data-action="toView" data-id="${t.id}">👁 View</button><button class="btn" data-action="toEdit" data-id="${t.id}">✏️ Edit</button>`;
   return `<div class="to-tile to-${S.cls}">
     <span class="to-ico">${team ? TO_ICO_TEAM : TO_ICO_CAL}</span>
     <div class="to-main">
-      <div class="to-top"><b class="to-who">${esc(t.who || '—')}</b><span class="to-pill to-${S.cls}">${S.ico ? S.ico + ' ' : ''}${S.label}</span><button class="to-more" data-action="toMore" data-id="${t.id}" title="More">⋮</button></div>
+      <div class="to-top"><b class="to-who">${esc(t.who || '—')}</b><button class="to-more" data-action="toMore" data-id="${t.id}" title="More">⋮</button></div>
+      <span class="to-pill to-${S.cls}">${S.ico ? S.ico + ' ' : ''}${S.label}</span>
       <div class="to-kind">${toKindIco(t.kind)} ${esc(t.kind || 'Time off')}</div>
       <div class="to-when">🗓 ${toRange(t)}<span class="to-sep">|</span>${n} day${n === 1 ? '' : 's'}</div>
       ${t.backup ? `<div class="to-cover">👥 Covered by <b>${esc(t.backup)}</b></div>` : ''}
@@ -819,26 +811,21 @@ function toTileHtml(t) {
 views.calendar = {
   html() {
     const all = db.timeOff.filter(t => t.from && t.to);
-    const tabs = [
-      ['all', 'All', t => toState(t) !== 'past'],
-      ['pending', 'Pending', t => toState(t) === 'pending'],
-      ['approved', 'Approved', t => ['approved', 'upcoming', 'now'].includes(toState(t))],
-      ['declined', 'Declined', t => toState(t) === 'declined'],
-      ['past', 'Past', t => toState(t) === 'past']
+    // Three columns going down (owner 2026-11-30, from their screenshot): All · Upcoming · Off now (people off today)
+    const order = { now: 0, upcoming: 1, past: 2 };
+    const sorted = all.slice().sort((a, b) => (order[toState(a)] - order[toState(b)]) || (toState(a) === 'past' ? b.from.localeCompare(a.from) : a.from.localeCompare(b.from)));
+    const cols = [
+      ['all', '📋 All', sorted, 'No time off yet.'],
+      ['upcoming', '📅 Upcoming', sorted.filter(t => toState(t) === 'upcoming'), 'Nothing coming up.'],
+      ['now', '🏖️ Off now', sorted.filter(t => toState(t) === 'now'), 'Nobody is off today.']
     ];
-    const tab = tabs.find(x => x[0] === TO.tab) || tabs[0];
-    const order = { pending: 0, now: 1, upcoming: 2, approved: 3, declined: 4, past: 5 };
-    const list = all.filter(tab[2]).sort((a, b) => tab[0] === 'past' ? b.from.localeCompare(a.from) : (order[toState(a)] - order[toState(b)]) || a.from.localeCompare(b.from));
-    const left = `<div class="card to-card" data-lay-def="8">${cardHead('🏖️', 'Time off requests')}
-      <div class="to-tabs">${tabs.map(([k, l, f]) => `<button class="to-tab${k === tab[0] ? ' on' : ''}" data-action="toTab" data-k="${k}">${l} <span>${all.filter(f).length}</span></button>`).join('')}</div>
-      <div class="to-grid">${list.map(toTileHtml).join('') || `<div class="empty">${tab[0] === 'all' ? 'No time off planned.' : 'Nothing here.'}</div>`}</div></div>`;
-    // Right side: Upcoming Time Off + Coverage & Notes (one box, so they stay stacked)
-    const up = all.filter(t => ['now', 'upcoming', 'approved', 'pending'].includes(toState(t))).sort((a, b) => a.from.localeCompare(b.from)).slice(0, 6);
+    const left = `<div class="card to-card" data-lay-def="9">${cardHead('🏖️', 'Time off')}
+      <div class="to-cols">${cols.map(([k, l, list, none]) => `<div class="to-col to-col-${k}"><div class="to-col-head">${l} <span>${list.length}</span></div>
+        ${list.map(toTileHtml).join('') || `<div class="empty">${none}</div>`}</div>`).join('')}</div></div>`;
+    // Right side: Coverage & Notes
     const b = db.settings.backups;
     const cur = all.filter(t => ['now', 'upcoming'].includes(toState(t)) && t.backup).sort((x, y) => x.from.localeCompare(y.from));
-    const right = `<div class="card to-side" data-lay-def="4">
-      <div class="to-sec"><div class="to-sec-head"><span class="to-sec-ico">${TO_ICO_CAL}</span><h2>Upcoming Time Off</h2><a class="view-all" href="#/workday">View Calendar →</a></div>
-        ${up.map(t => `<div class="to-up" data-action="toView" data-id="${t.id}"><span class="to-up-ico">${toKindIco(t.kind)}</span><div><b>${esc(t.who)}</b>${(t.status || 'approved') === 'pending' ? ' <span class="to-pill to-pend sm">Pending</span>' : ''}<div class="muted">${toRange(t)} (${toDays(t)} day${toDays(t) === 1 ? '' : 's'})</div></div></div>`).join('') || '<div class="small muted">No time off coming up.</div>'}</div>
+    const right = `<div class="card to-side" data-lay-def="3">
       <div class="to-sec"><div class="to-sec-head"><span class="to-sec-ico">${TO_ICO_TEAM}</span><h2>Coverage &amp; Notes</h2><button class="btn sm" data-action="backups">✏️ Edit</button></div>
         <div class="to-cov"><span class="to-cov-ico">✓</span><div class="to-cov-body"><b>Assigned Coverage</b>
           ${cur.map(t => `<div class="to-cov-row"><span>${esc(t.who)} off:</span><b>${esc(t.backup)} (${toRange(t)})</b></div>`).join('')}
@@ -864,7 +851,7 @@ async function toNew() {
   const v = await form('Add time off', toFields(), {}, { check: toCheck });
   if (!v) return;
   if (!(await sure('Add this time off?', [`${esc(v.who)} · ${esc(v.kind)} · ${toRange(v)}`]))) return;
-  db.timeOff.push({ id: uid(), ...v, status: 'approved', at: Date.now() }); await saveDb(); render(); toast('✓ Added');
+  db.timeOff.push({ id: uid(), ...v, at: Date.now() }); await saveDb(); render(); toast('✓ Added');
 }
 async function toEdit(id) {
   const t = byId(db.timeOff, id); if (!t) return;
@@ -880,34 +867,20 @@ async function toRemove(id) {
   if (!(await sure('Remove this time off?', [`${esc(t.who)} · ${toRange(t)}`], 'Remove'))) return false;
   db.timeOff = db.timeOff.filter(x => x !== t); await saveDb(); render(); return true;
 }
-async function toSetStatus(id, st) {
-  const t = byId(db.timeOff, id); if (!t) return;
-  const word = st === 'approved' ? 'Approve' : st === 'declined' ? 'Decline' : 'Put back to pending';
-  if (!(await sure(`${word} this time off?`, [`${esc(t.who)} · ${esc(t.kind || 'Time off')} · ${toRange(t)}`], 'Yes, ' + word.toLowerCase()))) return;
-  t.status = st;
-  if (st === 'pending') { delete t.decidedAt; delete t.decidedBy; } else { t.decidedAt = Date.now(); t.decidedBy = (typeof CL !== 'undefined' && CL.name) || 'Office'; }
-  await saveDb(); render(); toast(st === 'approved' ? '✓ Approved' : st === 'declined' ? '✕ Declined' : '↩ Pending');
-}
 async function toView(id) {
   const t = byId(db.timeOff, id); if (!t) return;
-  const S = TO_STATES[toState(t)], st = t.status || 'approved';
+  const S = TO_STATES[toState(t)];
   const line = (l, v) => v ? `<div class="to-v-row"><span>${l}</span><b>${v}</b></div>` : '';
-  const html = `<div class="to-v">${line('Status', `<span class="to-pill to-${S.cls}">${S.ico ? S.ico + ' ' : ''}${S.label}</span>`)}${line('Kind', `${toKindIco(t.kind)} ${esc(t.kind || 'Time off')}`)}
+  const html = `<div class="to-v">${line('When', `<span class="to-pill to-${S.cls}">${S.ico ? S.ico + ' ' : ''}${S.label}</span>`)}${line('Kind', `${toKindIco(t.kind)} ${esc(t.kind || 'Time off')}`)}
     ${line('Dates', `${toRange(t)} · ${toDays(t)} day${toDays(t) === 1 ? '' : 's'}`)}${line('Covered by', esc(t.backup || ''))}${line('Notes', esc(t.note || ''))}
-    ${line('Asked', t.at ? `${toWhen(t.at)}${t.viaQr ? ' · 📱 sent by QR code' : ''}` : '')}
-    ${st !== 'pending' && t.decidedAt ? line(st === 'declined' ? 'Declined' : 'Approved', `${toWhen(t.decidedAt)} · ${esc(t.decidedBy || '')}`) : ''}</div>`;
-  const btns = [{ label: 'Close', value: null }, { label: '✏️ Edit', value: 'edit' }];
-  if (st === 'pending') btns.push({ label: '✕ Decline', cls: 'red', value: 'declined' }, { label: '✓ Approve', cls: 'ok', value: 'approved' });
-  const a = await ask(t.who || 'Time off', html, btns);
-  if (a === 'edit') toEdit(id); else if (a) toSetStatus(id, a);
+    ${line('Asked', t.at ? `${toWhen(t.at)}${t.viaQr ? ' · 📱 sent by QR code' : ''}` : '')}</div>`;
+  const a = await ask(t.who || 'Time off', html, [{ label: 'Close', value: null }, { label: '✏️ Edit', cls: 'pri', value: 'edit' }]);
+  if (a === 'edit') toEdit(id);
 }
 async function toMore(id) {
   const t = byId(db.timeOff, id); if (!t) return;
-  const st = t.status || 'approved';
-  const a = await ask(t.who || 'Time off', `<div class="small muted">${esc(t.kind || 'Time off')} · ${toRange(t)}</div>`, [{ label: 'Close', value: null }, { label: '✏️ Edit', value: 'edit' },
-    ...(st !== 'approved' ? [{ label: '✓ Approve', cls: 'ok', value: 'approved' }] : []), ...(st !== 'declined' ? [{ label: '✕ Decline', value: 'declined' }] : []),
-    ...(st !== 'pending' ? [{ label: '↩ Back to pending', value: 'pending' }] : []), { label: '🗑 Remove', cls: 'red', value: 'del' }]);
-  if (a === 'edit') toEdit(id); else if (a === 'del') toRemove(id); else if (a) toSetStatus(id, a);
+  const a = await ask(t.who || 'Time off', `<div class="small muted">${esc(t.kind || 'Time off')} · ${toRange(t)}</div>`, [{ label: 'Close', value: null }, { label: '✏️ Edit', value: 'edit' }, { label: '🗑 Remove', cls: 'red', value: 'del' }]);
+  if (a === 'edit') toEdit(id); else if (a === 'del') toRemove(id);
 }
 async function editBackups() {
   const v = await form('Assigned backups', BACKUP_ROLES.map(([k, l]) => ({ name: k, label: l })), db.settings.backups);
@@ -985,7 +958,6 @@ const actions = {
   toggleMenu: () => document.body.classList.toggle('menu-open'),
   purNew, apNew: () => apNew(), billNew, eqNew, dpNew, rnNew, toNew, backups: editBackups,
   toTab: el => { TO.tab = el.dataset.k; render(); }, toView: el => toView(el.dataset.id), toEdit: el => toEdit(el.dataset.id), toMore: el => toMore(el.dataset.id),
-  toApprove: el => toSetStatus(el.dataset.id, "approved"), toDecline: el => toSetStatus(el.dataset.id, "declined"),
   purOpen: el => purOpen(el.dataset.id),
   purTab: el => { purTab = el.dataset.k; render(); },
   apReview: el => apReview(el.dataset.id),

@@ -118,7 +118,6 @@ function qrFile(r) {
     const rec = { id: recId, ...v, [T.nameField]: r.name, at, viaQr: true };
     if (r.type === 'supplies') { rec.qty = Number(v.qty) || 1; rec.status = 'pending'; }
     if (r.type === 'truck') rec.status = 'open';
-    if (r.type === 'timeoff') rec.status = 'pending';
     list.push(rec);
   }
   const keep = { ...v }; T.fields().filter(f => f.type === 'photo').forEach(f => delete keep[f.name]);
