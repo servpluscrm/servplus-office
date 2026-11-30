@@ -607,6 +607,7 @@ async function tfMore(key) {
 
 // ---------- Wiring ----------
 Object.assign(actions, {
+  tfCalOpen: el => { const k = el.dataset.k; location.hash = "#/vehicles"; setTimeout(() => tfOpen(k), 80); },
   tfOpen: el => tfOpen(el.dataset.k), tfMore: el => tfMore(el.dataset.k), tfAdd: () => tfAdd(),
   tfEdit: () => tfEdit(TF.key), tfNewReq: () => tfNewReq(),
   tfPic: el => { const n = document.querySelectorAll('#tfFile .tf-thumbs img').length || 1; TF.pic = (TF.pic + Number(el.dataset.d) + n) % n; tfDraw(); },
@@ -745,3 +746,32 @@ async function tfStillBroken(t, w) {
   db.truckReqs.push({ id: uid(), ...v, status: 'open', at: Date.now(), comeback: w.key, comebackShop: w.by || '' });
   await saveDb(); render(); tfDraw(); toast('⚠ Request opened');
 }
+
+// ---------- Truck dates on the Calendar (owner 2026-11-30: "pull all dates we need to pay attention to into the calendar") ----------
+// Next service dates, going to the shop / ready dates, registration + insurance expiring. Built once a second (dayItems runs ~50× a draw).
+let tfCalMemo = { at: 0, map: null };
+function tfCalMap() {
+  if (tfCalMemo.map && tfCalMemo.sv === db.savedAt && Date.now() - tfCalMemo.at < 1000) return tfCalMemo.map;
+  const map = {}, add = (day, it) => { if (day) (map[day] ||= []).push(it); }, t0 = today();
+  for (const t of tfTrucks()) {
+    const n = 'Truck ' + trKey(t.num), k = esc(t.key), act = `tfCalOpen" data-k="${k}`;
+    for (const d of tfDue(t)) {
+      const o = (d.req || d.s).round || {};
+      if (d.nextDate) add(d.nextDate, { ico: '🔧', text: `${n}: ${d.svc} due`, cls: d.nextDate < t0 ? 'late' : 'bill', act });
+      if (o.status !== 'done' && o.mech) {
+        if (o.mech.dropOff) add(o.mech.dropOff, { ico: '🚚', text: `${n} to ${o.mech.shop || 'the shop'} (${d.svc})`, cls: '', act });
+        if (o.mech.backDate && o.status === 'repair') add(o.mech.backDate, { ico: '🏁', text: `${n} ready? (${d.svc})`, cls: o.mech.backDate < t0 ? 'late' : '', act });
+      }
+    }
+    for (const r of tfOpenReqs(t)) {
+      if (!r.mech || r.joinedTo) continue;
+      const what = tfFirst(r.request);
+      if (r.mech.dropOff) add(r.mech.dropOff, { ico: '🚚', text: `${n} to ${r.mech.shop || 'the shop'}: ${what}`, cls: '', act });
+      if (r.mech.backDate && r.status === 'repair') add(r.mech.backDate, { ico: '🏁', text: `${n} ready? ${what}`, cls: r.mech.backDate < t0 ? 'late' : '', act });
+    }
+    if (t.regExp) add(t.regExp, { ico: '🪪', text: `${n} registration expires`, cls: 'late', act });
+    if (t.insExp) add(t.insExp, { ico: '🛡️', text: `${n} insurance expires`, cls: 'late', act });
+  }
+  return (tfCalMemo = { at: Date.now(), sv: db.savedAt, map }).map;
+}
+function tfCalItems(day) { return tfCalMap()[day] || []; }

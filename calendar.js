@@ -31,6 +31,7 @@ function dayItems(day) {
   if (dow === 5) out.push({ ico: '🛒', text: 'Purchasing day', cls: 'rule', act: 'calGo" data-go="#/purchasing' }, { ico: '🥐', text: 'Friday meeting breakfast', cls: 'rule', act: 'calGo" data-go="#/purchasing' });
   if (dow === 4) out.push({ ico: '🥤', text: 'Red Bulls for Friday', cls: 'rule', act: 'calGo" data-go="#/purchasing' });
   if (dow === 0) out.push({ ico: '🌙', text: 'After-hours dispatch', cls: 'rule', act: 'calGo" data-go="#/dispatch' });
+  if (typeof tfCalItems === 'function') out.push(...tfCalItems(day));
   return out;
 }
 function calItemHtml(i, small) {
