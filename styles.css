@@ -845,3 +845,12 @@ body.req-page { background: #f1f5f9; display: block; }
 .tfw-q { font-size: 14px; }
 .tfw-back, .tf-comeback { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 8px; padding: 6px 10px; font-size: 13px; }
 .tf-comeback { margin: 8px 0 2px; }
+/* Scheduled service top box: what we paid last time (owner 2026-11-30: "a price set point") */
+.tf-reqtop.has-last { display: flex; gap: 14px; align-items: stretch; }
+.tf-reqtop-main { flex: 1; min-width: 0; }
+.tf-reqtop-last { flex: 0 0 auto; max-width: 46%; background: #fff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 6px 12px; font-size: 13px; line-height: 1.45; }
+.tf-rl-h { font-size: 11px; font-weight: 700; color: #1e40af; text-transform: uppercase; letter-spacing: .03em; }
+.tf-rl-shop { font-weight: 700; color: #111827; }
+.tf-rl-paid b { color: #047857; font-size: 15px; }
+.tf-reqtop-last .tf-tel { margin-left: 0; }
+@media (max-width: 560px) { .tf-reqtop.has-last { flex-direction: column; } .tf-reqtop-last { max-width: none; } }

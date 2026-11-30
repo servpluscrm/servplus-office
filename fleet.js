@@ -351,9 +351,12 @@ function tfJobRound(t, d) {
     apId: 'ap_sv_' + src.id, apTitle: `Truck ${trKey(t.num)} service: ${d.svc} (due ${d.nextText})`, apKind: 'Truck service', apLink: { roundKey: d.key } };
 }
 function tfRoundTop(t, d) {
-  const j = (d.req || d.s).round?.joined || [];
-  return `<div class="tf-reqtop sched"><div class="tf-reqtop-h">📅 Truck ${esc(trKey(t.num))} · scheduled service · next ${esc(d.nextText)}</div><div class="tf-reqtop-t">${esc(d.svc)}</div>
-    ${j.map(x => `<div class="tf-reqtop-j">🙋 ${esc(x.who || '—')} asked: ${esc(String(x.request || '').trim())}</div>`).join('')}</div>`;
+  const j = (d.req || d.s).round?.joined || [], paid = d.cost !== '' && d.cost != null;
+  const last = d.by || paid ? `<div class="tf-reqtop-last"><div class="tf-rl-h">Last time · ${fmtDay(d.day, true)}</div>
+      ${d.by ? `<div class="tf-rl-shop">🔧 ${esc(d.by)}</div>${tfShopTel(d.by)}` : '<div class="muted">Shop not saved</div>'}
+      <div class="tf-rl-paid">${paid ? `Paid <b>${money(d.cost)}</b>` : '<span class="muted">Cost not saved</span>'}</div></div>` : '';
+  return `<div class="tf-reqtop sched${last ? ' has-last' : ''}"><div class="tf-reqtop-main"><div class="tf-reqtop-h">📅 Truck ${esc(trKey(t.num))} · scheduled service · next ${esc(d.nextText)}</div><div class="tf-reqtop-t">${esc(d.svc)}</div>
+    ${j.map(x => `<div class="tf-reqtop-j">🙋 ${esc(x.who || '—')} asked: ${esc(String(x.request || '').trim())}</div>`).join('')}</div>${last}</div>`;
 }
 function tfFindRound(key) {
   for (const t of tfTrucks()) { const d = tfDue(t).find(x => x.key === key); if (d) return tfJobRound(t, d); }
