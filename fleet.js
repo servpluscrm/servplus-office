@@ -607,7 +607,7 @@ async function tfMore(key) {
 
 // ---------- Wiring ----------
 Object.assign(actions, {
-  tfCalOpen: el => { const k = el.dataset.k; location.hash = "#/vehicles"; setTimeout(() => tfOpen(k), 80); },
+  tfCalOpen: el => tfOpen(el.dataset.k),   // opens the truck file right on the calendar; ✕ = still on the calendar
   tfOpen: el => tfOpen(el.dataset.k), tfMore: el => tfMore(el.dataset.k), tfAdd: () => tfAdd(),
   tfEdit: () => tfEdit(TF.key), tfNewReq: () => tfNewReq(),
   tfPic: el => { const n = document.querySelectorAll('#tfFile .tf-thumbs img').length || 1; TF.pic = (TF.pic + Number(el.dataset.d) + n) % n; tfDraw(); },
