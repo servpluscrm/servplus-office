@@ -198,7 +198,7 @@ function form(title, fields, values = {}, opts = {}) {
     fm.addEventListener('submit', e => { e.preventDefault(); bg.querySelector('[data-save]').click(); });
     fm.querySelectorAll('input[type=file]').forEach(inp => inp.addEventListener('change', async () => {
       const file = inp.files[0]; if (!file) return;
-      photos[inp.name] = await shrinkPhoto(file);
+      photos[inp.name] = await shrinkPhoto(file, fields.find(f => f.name === inp.name)?.max);
       const img = inp.nextElementSibling; img.src = photos[inp.name]; img.hidden = false; dirty = true;
     }));
     const close = v => { bg.remove(); document.removeEventListener('keydown', key); res(v); };
@@ -231,13 +231,13 @@ function form(title, fields, values = {}, opts = {}) {
     setTimeout(() => fm.querySelector('input:not([type=file]):not([type=checkbox]),textarea,select')?.focus(), 30);
   });
 }
-function shrinkPhoto(file) {
+function shrinkPhoto(file, max = 500) {
   return new Promise(res => {
     const r = new FileReader();
     r.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const max = 500, s = Math.min(1, max / Math.max(img.width, img.height));
+        const s = Math.min(1, max / Math.max(img.width, img.height));
         const c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s;
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         res(c.toDataURL('image/jpeg', 0.8));
