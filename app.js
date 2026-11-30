@@ -512,8 +512,8 @@ function purFields() {
     { name: 'photo', label: 'Picture', type: 'photo' }
   ];
 }
-async function purNew() {
-  const v = await form('New purchase request', purFields(), { by: 'Shop', qty: 1 });
+async function purNew(pre) {
+  const v = await form('New purchase request', purFields(), { by: 'Shop', qty: 1, ...(pre && !pre.nodeType ? pre : {}) });
   if (!v) return;
   v.qty = Number(v.qty) || 1;
   const rep = repeatCount(v.item);
@@ -722,10 +722,10 @@ views.dispatch = {
         ${d.lines.map((l, i) => `<div class="row"><div class="row-main"><div class="row-t">${l.time ? esc(l.time) + ' – ' : ''}${esc(l.text)}</div></div><button class="btn sm" data-action="dpDel" data-id="${d.id}" data-i="${i}">✕</button></div>`).join('')}</div>`).join('') || '<div class="card empty">No after-hours calls logged yet.</div>'}`;
   }
 };
-async function dpNew() {
+async function dpNew(day) {
   const last = new Date(); last.setDate(last.getDate() - ((last.getDay() + 7) % 7));
   const v = await form('After-hours call', [
-    { name: 'date', label: 'Day', type: 'date', required: true, value: ymd(last), half: true },
+    { name: 'date', label: 'Day', type: 'date', required: true, value: typeof day === 'string' ? day : ymd(last), half: true },
     { name: 'time', label: 'Time', type: 'time', half: true },
     { name: 'text', label: 'What came in / what needs to happen', type: 'textarea', required: true, hint: 'e.g. Water leak, Acct #7821, scheduled Mon 8 AM.' }
   ]);

@@ -27,9 +27,9 @@ function dayItems(day) {
   db.renewals.filter(r => r.expires === day).forEach(r => out.push({ ico: '🛡️', text: `${r.name} expires`, cls: 'late', act: `rnOpen" data-id="${r.id}` }));
   db.approvals.filter(a => a.status === 'later' && a.laterDate === day).forEach(a => out.push({ ico: '🕒', text: `Owner: ${a.title}`, cls: 'bill', act: `apReview" data-id="${a.id}` }));
   db.purchases.filter(p => p.delivery === day && p.status === 'ordered').forEach(p => out.push({ ico: '📦', text: `Delivery: ${p.item}`, cls: '', act: `purOpen" data-id="${p.id}` }));
-  if (dow === 5) out.push({ ico: '🛒', text: 'Purchasing day', cls: 'rule', act: 'calGo" data-go="#/purchasing' }, { ico: '🥐', text: 'Friday meeting breakfast', cls: 'rule', act: 'calGo" data-go="#/purchasing' });
-  if (dow === 4) out.push({ ico: '🥤', text: 'Red Bulls for Friday', cls: 'rule', act: 'calGo" data-go="#/purchasing' });
-  if (dow === 0) out.push({ ico: '🌙', text: 'After-hours dispatch', cls: 'rule', act: 'calGo" data-go="#/dispatch' });
+  if (dow === 5) out.push({ ico: '🛒', text: 'Purchasing day', cls: 'rule', act: `calRule" data-k="shop" data-day="${day}` }, { ico: '🥐', text: 'Friday meeting breakfast', cls: 'rule', act: `calRule" data-k="breakfast" data-day="${day}` });
+  if (dow === 4) out.push({ ico: '🥤', text: 'Red Bulls for Friday', cls: 'rule', act: `calRule" data-k="redbull" data-day="${day}` });
+  if (dow === 0) out.push({ ico: '🌙', text: 'After-hours dispatch', cls: 'rule', act: `calRule" data-k="dispatch" data-day="${day}` });
   if (typeof tfCalItems === 'function') out.push(...tfCalItems(day));
   return out;
 }
@@ -167,3 +167,42 @@ Object.assign(actions, {
 // An item clicked inside the day window opens its record and closes the day window behind it.
 document.addEventListener('click', e => { const it = e.target.closest('.modal .cal-it[data-action]'); if (it) setTimeout(() => it.closest('.modal-bg')?.remove(), 0); }, true);
 
+
+// Weekly reminders open as files on the calendar too (owner 2026-11-30: "weekly reminder should open files also")
+const CAL_RULE_WORDS = { breakfast: /breakfast|donut|doughnut|bagel|burrito|pastr|muffin|coffee/i, redbull: /red ?bull|energy drink/i };
+function calPurRows(list) {
+  return list.length ? `<div class="cal-list">${list.map(p => calItemHtml({ ico: '🛒', text: `${p.item}${p.qty > 1 ? ' × ' + p.qty : ''} · ${money(purTotal(p))} · ${PUR_STATUS[p.status]?.label || p.status}`, cls: '', act: `purOpen" data-id="${p.id}` })).join('')}</div>` : '';
+}
+async function calRuleOpen(k, day) {
+  const nice = dayOf(day).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const row = (a, b) => `<div class="tfw-row"><span>${a}</span><b>${b}</b></div>`;
+  let title, html, btns;
+  if (k === 'shop') {
+    const w = shopWeek(day);
+    title = '🛒 Purchasing day · ' + nice;
+    html = `<div class="tfw">${row('📅 Budget week', `Fri ${fmtDay(w.from)} – Thu ${fmtDay(w.to, true)}`)}${row('💰 Weekly budget', money(w.budget))}${row('🛒 Bought this week', money(w.spent))}${row('⏳ Waiting to be bought', money(w.pending))}${row(w.left < 0 ? '⚠ Over budget' : '✓ Left', `<span style="color:${w.left < 0 ? 'var(--bad, #dc2626)' : '#047857'}">${money(Math.abs(w.left))}</span>`)}</div>
+      <div class="tfw-sec" style="margin-top:12px"><b>Open requests (${w.open.length})</b></div>${calPurRows(w.open) || '<div class="muted small">No open shop requests.</div>'}
+      ${w.bought.length ? `<div class="tfw-sec" style="margin-top:12px"><b>Bought this week (${w.bought.length})</b></div>${calPurRows(w.bought)}` : ''}`;
+    btns = [{ label: 'Close', value: null }, { label: '+ New purchase request', cls: 'pri', value: 'new' }];
+  } else if (k === 'breakfast' || k === 'redbull') {
+    const from = addDays(day, -6), re = CAL_RULE_WORDS[k];
+    const list = db.purchases.filter(p => re.test(p.item || '') && p.status !== 'declined' && ymd(p.orderedAt || p.at) >= from && ymd(p.orderedAt || p.at) <= day);
+    title = (k === 'breakfast' ? '🥐 Friday meeting breakfast · ' : '🥤 Red Bulls for Friday · ') + nice;
+    html = `<div class="muted small">${k === 'breakfast' ? 'Breakfast for the Friday 8 AM meeting.' : 'Red Bulls for Friday, bought on Thursday.'} Requests from this week:</div>
+      ${calPurRows(list) || `<div class="alert amb" style="margin:8px 0 0">Nothing asked for or ordered this week yet.</div>`}`;
+    btns = [{ label: 'Close', value: null }, { label: '+ Add a purchase request', cls: 'pri', value: 'new' }];
+  } else {
+    const d = db.dispatch.find(x => x.date === day);
+    title = '🌙 After-hours dispatch · ' + nice;
+    html = d && d.lines.length ? `<div class="tfw">${d.lines.map(l => row(l.time ? '🕒 ' + esc(l.time) : '📞', esc(l.text))).join('')}</div>
+      <div class="small" style="margin-top:8px">${d.handedOff ? '<span class="pill grn">✓ Handed off</span>' : '<span class="pill amb">Not handed off yet</span>'}</div>` : '<div class="muted">No after-hours calls logged for this day.</div>';
+    btns = [{ label: 'Close', value: null }, { label: '+ Add after-hours call', cls: 'pri', value: 'new' }];
+  }
+  const r = await ask(title, html, btns);
+  if (r !== 'new') return;
+  if (k === 'shop') purNew();
+  else if (k === 'breakfast') purNew({ item: 'Breakfast for Friday meeting' });
+  else if (k === 'redbull') purNew({ item: 'Red Bulls' });
+  else dpNew(day);
+}
+Object.assign(actions, { calRule: el => calRuleOpen(el.dataset.k, el.dataset.day) });
