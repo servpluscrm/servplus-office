@@ -36,8 +36,8 @@ function truckFields() {
 const QR_TYPES = {
   supplies: { ico: '🛒', label: 'Supplies / restock', list: 'purchases', page: 'purchasing', fields: () => purFields(), nameField: 'by',
     staff: ['item', 'qty', 'note', 'photo'], prefill: 'item', words: 'Scan to ask for supplies' },
-  equipment: { ico: '🔧', label: 'Equipment broken', list: 'equipment', page: 'shop', fields: () => eqFields(),
-    staff: ['name', 'note', 'photo'], prefill: 'name', words: 'Scan to report broken equipment',
+  equipment: { ico: '🔧', label: 'Shop equipment', list: 'equipment', page: 'shop', fields: () => eqFields(),
+    staff: ['name', 'note', 'photo'], prefill: 'name', words: 'Scan to report broken equipment, ask for a part or mark it fixed',
     adjust: { name: { label: 'Which machine', hint: 'e.g. Dehu #12', list: () => db.equipment.map(e => e.name) }, note: { label: 'What is wrong' }, photo: { label: 'Picture' } } },
   truck: { ico: '🚚', label: 'Truck maintenance', list: 'truckReqs', page: 'vehicles', fields: () => truckFields(), nameField: 'who',
     staff: ['truck', 'mileage', 'request', 'photo', 'photo2', 'photo3'], prefill: 'truck', words: 'Scan to report a truck problem' },
@@ -234,10 +234,11 @@ function qrCardHtml() {
   return `<div class="card qrm-card">${cardHead('📱', 'QR codes for staff requests')}
     <div class="qrm">
       <div class="qrm-l">
-        <div class="fld"><label>What is this code for?</label><select id="qrType">${Object.entries(QR_TYPES).map(([k, x]) => `<option value="${k}" ${k === t ? 'selected' : ''}>${x.ico} ${esc(x.label)}</option>`).join('')}</select></div>
+        <div class="fld"><label>What is this code for?</label><select id="qrType">${Object.entries(QR_TYPES).filter(([k]) => k !== 'shop').map(([k, x]) => `<option value="${k}" ${k === t ? 'selected' : ''}>${x.ico} ${esc(x.label)}</option>`).join('')}</select></div>
         ${pf ? `<div class="fld"><label>Fill in by itself (optional): ${esc(pf.label)}</label><input id="qrFill" value="${esc(qrMk.fill)}" list="qrFillList" autocomplete="off" placeholder="Leave empty for a general code"><datalist id="qrFillList">${(pf.list || []).map(x => `<option value="${esc(x)}">`).join('')}</datalist><div class="hint">e.g. one code per truck or per machine.</div></div>` : ''}
         <div class="fld"><label>Words printed under it</label><input id="qrWords" value="${esc(qrWordsFor(t))}" autocomplete="off"></div>
-        <div class="fld"><label>Boxes staff fill in</label><div class="qrm-boxes">
+        ${t === 'equipment' ? `<div class="fld"><label>What staff see</label><div class="hint" style="font-size:13px">The shop page with four buttons: 🔴 Report broken · 📦 Request a part · 🔎 Check status (part arrived) · ✅ Mark fixed. They type their name each time. A machine filled in above opens straight on Report broken for that machine.</div></div>` : ''}
+        <div class="fld" ${t === 'equipment' ? 'hidden' : ''}><label>Boxes staff fill in</label><div class="qrm-boxes">
           <label class="qrm-box on"><input type="checkbox" checked disabled> Their name</label>
           ${qrStaffFields(t).map(f => { const a = T.adjust?.[f.name] || {}, on = f.required || show.includes(f.name);
             return `<label class="qrm-box ${on ? 'on' : ''}"><input type="checkbox" data-qr-show="${f.name}" ${on ? 'checked' : ''} ${f.required ? 'disabled' : ''}> ${esc(a.label || f.label)}${f.required ? ' *' : ''}</label>`; }).join('')}
@@ -402,7 +403,8 @@ async function reqPageStart() {
   document.title = 'SERVPLUS request';
   const q = new URLSearchParams(location.search);
   Object.assign(RQ, { type: q.get('req') || '', k: q.get('k') || '', f: q.get('f') || '' });
-  if (RQ.type === 'shop') return shopPageStart();                     // equipment.js
+  // Every equipment code (old "Equipment broken" ones too) opens the shop page with its four buttons (owner 2026-11-30)
+  if (RQ.type === 'shop' || RQ.type === 'equipment') return shopPageStart();
   rqBox().innerHTML = '<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">Opening the form…</div></div>';
   const r = await rqCall({ action: 'form', type: RQ.type, k: RQ.k });
   if (r.error) { rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">${esc(r.error)}</div>${r.offline ? '<button class="btn pri wide" onclick="location.reload()">Try again</button>' : ''}</div>`; return; }

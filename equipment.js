@@ -463,7 +463,10 @@ async function shopPageStart() {
   document.title = 'SERVPLUS shop';
   SH.seen = Number(localStorage.getItem('office-shop-seen') || 0); localStorage.setItem('office-shop-seen', Date.now());
   rqBox().innerHTML = '<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">Opening…</div></div>';
-  await shLoad(); shDraw();
+  await shLoad();
+  // A code made for one machine (e.g. "Dehu #12") opens on Report broken for that machine
+  if (RQ.f && SH.board) { const m = eqFind(RQ.f, shView().equipment); SH.scr = 'broken'; SH.text = m?.name || RQ.f; SH.m = m?.id || null; }
+  shDraw();
 }
 async function shLoad() {
   const r = await rqCall({ action: 'shop', type: 'shop', k: RQ.k });
