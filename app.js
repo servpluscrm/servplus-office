@@ -687,6 +687,36 @@ function eqDay(s) { return s ? fmtDay(s, dayOf(s).getFullYear() !== new Date().g
 function eqAgo(s) { if (!s) return ''; const n = Math.round((dayOf(today()) - dayOf(s)) / 864e5); return n <= 0 ? 'today' : n === 1 ? '1 day ago' : n + ' days ago'; }
 // Parts: what was typed + shop purchases "for this machine" since it broke
 function eqPartsBought(e) { const from = eqBrokeDay(e); return db.purchases.filter(p => norm(p.equipment) === norm(e.name) && p.orderedAt && (!from || ymd(p.orderedAt) >= from)); }
+// 📦 Part ordered (owner 2026-11-30): part, website, cost, expected delivery; on the Broken and Being fixed tiles
+function eqPartFields() {
+  return [
+    { name: 'partName', label: 'Part ordered', placeholder: 'e.g. Condensate pump' },
+    { name: 'partSite', label: 'Website', placeholder: 'Paste the link where it was ordered' },
+    { name: 'partCost', label: 'Cost', type: 'money', half: true },
+    { name: 'partEta', label: 'Expected delivery date', type: 'date', half: true }
+  ];
+}
+function eqSiteHref(s) { s = String(s || '').trim(); return !s ? '' : /^https?:\/\//i.test(s) ? s : 'https://' + s; }
+function eqHasCost(v) { return v.partCost !== '' && v.partCost != null; }
+function eqPartHtml(e, line) {
+  if (!e.partName && !e.partSite && !eqHasCost(e) && !e.partEta) return '';
+  const site = e.partSite ? `<a href="${esc(eqSiteHref(e.partSite))}" target="_blank" rel="noopener" data-stop>${esc(e.partSite.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0])} ↗</a>` : '';
+  const eta = e.partEta ? eqDay(e.partEta) + (e.partEta < today() ? ' <span class="pill red">late</span>' : e.partEta === today() ? ' <span class="pill grn">today</span>' : '') : '';
+  return `<div class="eq-part">${line('📦 Part ordered', esc(e.partName || '—'))}${site ? line('Website', site) : ''}${eqHasCost(e) ? line('Cost', money(e.partCost)) : ''}${eta ? line('Expected delivery', eta) : ''}</div>`;
+}
+function eqPartLines(v) { return v.partName ? ['📦 ' + esc(v.partName) + (eqHasCost(v) ? ' · ' + money(v.partCost) : '') + (v.partEta ? ' · expected ' + eqDay(v.partEta) : '')] : ['No part ordered yet']; }
+async function eqPart(id) {
+  const e = byId(db.equipment, id); if (!e) return;
+  const v = await form('📦 Part ordered · ' + e.name, eqPartFields(), e, { saveLabel: 'Save part', check: x => x.partName ? '' : 'Type the part that was ordered' });
+  if (!v) return;
+  if (!(await sure('Save this part?', [esc(e.name), ...eqPartLines(v), v.partSite ? esc(v.partSite) : ''].filter(Boolean)))) return;
+  Object.assign(e, v); await saveDb(); render(); toast('✓ Part saved');
+}
+// 📦 on the calendar: the day a part is expected (while the machine is broken / being fixed)
+function eqCalItems(day) {
+  return db.equipment.filter(e => e.partEta === day && ['repair', 'schedule', 'shop'].includes(e.status))
+    .map(e => ({ ico: '📦', text: `Part for ${e.name}: ${e.partName || 'part'}`, cls: day < today() ? 'late' : '', act: `eqOpen" data-id="${e.id}` }));
+}
 function eqTile(e, col) {
   const id = [e.kind, e.serial ? 'S/N ' + e.serial : 'No serial # yet'].filter(Boolean).join(' · ');
   const line = (lbl, v) => `<div class="eq-line"><span class="eq-lbl">${lbl}</span><span>${v}</span></div>`;
@@ -695,12 +725,12 @@ function eqTile(e, col) {
     const who = e.brokeBy || (e.qrLog?.length ? e.qrLog[e.qrLog.length - 1].by : '');
     const d = eqBrokeDay(e);
     const extra = [eqAgo(d), who ? "by " + esc(who) : ""].filter(Boolean).join(" · ");
-    body = line("Broken", `${eqDay(d)}${extra ? ` <span class="muted">· ${extra}</span>` : ""}`) + line('What’s wrong', esc(e.note || '—'));
-    btn = `<button class="btn sm pri" data-action="eqStartFix" data-id="${e.id}">🔧 Start fixing</button>`;
+    body = line("Broken", `${eqDay(d)}${extra ? ` <span class="muted">· ${extra}</span>` : ""}`) + line('What’s wrong', esc(e.note || '—')) + eqPartHtml(e, line);
+    btn = `<button class="btn sm" data-action="eqPart" data-id="${e.id}">📦 ${e.partName ? 'Edit part' : 'Part ordered'}</button><button class="btn sm pri" data-action="eqStartFix" data-id="${e.id}">🔧 Start fixing</button>`;
   } else if (col === 'fixing') {
     const parts = [e.parts ? esc(e.parts).replace(/\n/g, '<br>') : '', ...eqPartsBought(e).map(p => `🛒 ${esc(p.item)}${p.qty > 1 ? ' × ' + p.qty : ''} <span class="muted">· ordered ${fmtWhen(p.orderedAt)}${p.receivedAt ? ' · received' : ''}</span>`)].filter(Boolean);
-    body = line('Started', `${eqDay(e.fixStart)} <span class="muted">· ${eqAgo(e.fixStart)}</span>`) + line('What’s wrong', esc(e.note || '—')) + line('Parts ordered', parts.join('<br>') || '<span class="muted">None yet</span>');
-    btn = `<button class="btn sm ok" data-action="eqFixed" data-id="${e.id}">✓ Mark fixed</button>`;
+    body = line('Started', `${eqDay(e.fixStart)} <span class="muted">· ${eqAgo(e.fixStart)}</span>`) + line('What’s wrong', esc(e.note || '—')) + eqPartHtml(e, line) + (parts.length ? line(e.partName ? 'Other parts' : 'Parts ordered', parts.join('<br>')) : e.partName ? '' : line('Parts ordered', '<span class="muted">None yet</span>'));
+    btn = `<button class="btn sm" data-action="eqPart" data-id="${e.id}">📦 ${e.partName ? 'Edit part' : 'Part ordered'}</button><button class="btn sm ok" data-action="eqFixed" data-id="${e.id}">✓ Mark fixed</button>`;
   } else {
     body = line('Fixed', eqDay(e.fixedAt)) + line('What was fixed', esc(e.fixedWhat || '—'));
     btn = `<button class="btn sm" data-action="eqBrokeAgain" data-id="${e.id}">Broken again</button>`;
@@ -731,7 +761,8 @@ function eqFields() {
     { name: 'brokeAt', label: 'Labeled broken on', type: 'date', half: true },
     { name: 'note', label: 'What’s wrong with it', half: true },
     { name: 'fixStart', label: 'Started being fixed', type: 'date', half: true },
-    { name: 'parts', label: 'Parts ordered', half: true },
+    ...eqPartFields(),
+    { name: 'parts', label: 'Other parts / notes', half: true },
     { name: 'fixedAt', label: 'Fixed on', type: 'date', half: true },
     { name: 'fixedWhat', label: 'What was fixed', half: true },
     { name: 'photo', label: 'Picture (the label helps when ordering parts)', type: 'photo' }
@@ -739,8 +770,8 @@ function eqFields() {
 }
 // A machine that breaks (again): its last finished repair goes into its history first
 function eqMarkBroken(e, note, day, by) {
-  if (e.fixedAt) (e.repairs ||= []).push({ brokeAt: e.brokeAt || '', note: e.note || '', fixStart: e.fixStart || '', parts: e.parts || '', fixedAt: e.fixedAt, fixedWhat: e.fixedWhat || '' });
-  Object.assign(e, { status: 'repair', brokeAt: day || today(), note: note || '', brokeBy: by || '', fixStart: '', parts: '', fixedAt: '', fixedWhat: '' });
+  if (e.fixedAt) (e.repairs ||= []).push({ brokeAt: e.brokeAt || '', note: e.note || '', fixStart: e.fixStart || '', parts: e.parts || '', partName: e.partName || '', partSite: e.partSite || '', partCost: e.partCost ?? '', partEta: e.partEta || '', fixedAt: e.fixedAt, fixedWhat: e.fixedWhat || '' });
+  Object.assign(e, { status: 'repair', brokeAt: day || today(), note: note || '', brokeBy: by || '', fixStart: '', parts: '', partName: '', partSite: '', partCost: '', partEta: '', fixedAt: '', fixedWhat: '' });
 }
 async function eqNew(pre = {}) {
   const v = await form('Broken equipment', [
@@ -766,10 +797,11 @@ async function eqStartFix(id) {
   const e = byId(db.equipment, id); if (!e) return;
   const v = await form('Start fixing · ' + e.name, [
     { name: 'fixStart', label: 'Started being fixed', type: 'date', required: true },
-    { name: 'parts', label: 'Parts ordered', type: 'textarea', placeholder: 'e.g. New pump from Grainger', hint: 'Parts ordered in Purchasing “for this machine” show up by themselves.' }
-  ], { fixStart: today(), parts: e.parts || '' }, { saveLabel: 'Move to Being fixed' });
+    ...eqPartFields(),
+    { name: 'parts', label: 'Other parts / notes', type: 'textarea', hint: 'Parts ordered in Purchasing “for this machine” show up by themselves.' }
+  ], { ...e, fixStart: e.fixStart || today() }, { saveLabel: 'Move to Being fixed' });
   if (!v) return;
-  if (!(await sure('Move to Being fixed?', [esc(e.name), 'Started ' + eqDay(v.fixStart), v.parts ? 'Parts: ' + esc(v.parts) : 'No parts typed yet']))) return;
+  if (!(await sure('Move to Being fixed?', [esc(e.name), 'Started ' + eqDay(v.fixStart), ...eqPartLines(v), v.parts ? esc(v.parts) : ''].filter(Boolean)))) return;
   Object.assign(e, v, { status: 'shop' }); await saveDb(); render(); toast('✓ Being fixed');
 }
 async function eqFixed(id) {
@@ -1048,6 +1080,7 @@ const actions = {
   billPay: el => billPay(el.dataset.id),
   eqOpen: el => eqOpen(el.dataset.id),
   eqStartFix: el => eqStartFix(el.dataset.id),
+  eqPart: el => eqPart(el.dataset.id),
   eqFixed: el => eqFixed(el.dataset.id),
   eqBrokeAgain: el => eqBrokeAgain(el.dataset.id),
   rnOpen: el => rnOpen(el.dataset.id),

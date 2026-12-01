@@ -31,6 +31,7 @@ function dayItems(day) {
   if (dow === 4) out.push({ ico: '🥤', text: 'Red Bulls for Friday', cls: 'rule', act: `calRule" data-k="redbull" data-day="${day}` });
   if (dow === 0) out.push({ ico: '🌙', text: 'After-hours dispatch', cls: 'rule', act: `calRule" data-k="dispatch" data-day="${day}` });
   if (typeof tfCalItems === 'function') out.push(...tfCalItems(day));
+  if (typeof eqCalItems === 'function') out.push(...eqCalItems(day));
   return out;
 }
 function calItemHtml(i, small) {
