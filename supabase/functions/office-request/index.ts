@@ -15,7 +15,16 @@ const CORS = {
 };
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
-const TYPES = ["supplies", "equipment", "truck", "timeoff"];
+const TYPES = ["supplies", "equipment", "truck", "timeoff", "shop"];
+// The shop's ONE QR code (type "shop", 2026-11-30 evening): "shop" hands out the equipment board (no prices),
+// "send" takes one of these, each with only these boxes (the office computer files it, equipment.js qrShopFile).
+const SHOP_ACTS: Record<string, { keys: string[]; need: string[] }> = {
+  broken: { keys: ["equip", "text", "wrong", "photo"], need: ["text", "wrong"] },
+  note: { keys: ["equip", "text", "photo"], need: ["equip", "text"] },
+  part: { keys: ["equip", "item", "qty", "link", "why", "photo"], need: ["equip", "item"] },
+  arrived: { keys: ["part", "problem", "note"], need: ["part"] },
+  fixed: { keys: ["equip", "what", "tested"], need: ["equip", "what", "tested"] },
+};
 const MAX_PHOTO = 600000;   // the phone shrinks pictures to ~500 px first, so this is plenty
 
 Deno.serve(async (req) => {
@@ -23,7 +32,7 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return reply({ error: "POST only" }, 405);
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
-  if (!["form", "send"].includes(body.action) || !TYPES.includes(body.type)) return reply({ error: "This QR code isn’t right. Ask the office for a new one." }, 400);
+  if (!["form", "send", "shop"].includes(body.action) || !TYPES.includes(body.type)) return reply({ error: "This QR code isn’t right. Ask the office for a new one." }, 400);
 
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data: rows, error } = await sb.from("office_rows").select("key,data").in("key", ["k:settings", "k:qrForms"]).eq("deleted", false);
@@ -31,6 +40,7 @@ Deno.serve(async (req) => {
   const get = (k: string) => rows?.find((r: any) => r.key === k)?.data?.v;
   const code = get("k:settings")?.qrKey;
   if (!code || String(body.k || "") !== code) return reply({ error: "This QR code is no longer active. Ask the office for a new one." }, 403);
+  if (body.type === "shop") return shopDoor(sb, body);
   const form = get("k:qrForms")?.[body.type];
   if (!form) return reply({ error: "This request form isn’t set up yet. Ask the office." }, 404);
   if (body.action === "form") return reply({ form });
@@ -70,3 +80,67 @@ Deno.serve(async (req) => {
   if (e2) return reply({ error: "The office server had a problem. Nothing was sent. Try again in a minute." }, 500);
   return reply({ ok: true });
 });
+
+// ---------- 🔧 The shop page ----------
+async function rowsLike(sb: any, prefix: string) {
+  const out: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from("office_rows").select("key,data").like("key", prefix + "|%").eq("deleted", false).range(from, from + 999);
+    if (error) throw error;
+    out.push(...(data || []).map((r: any) => r.data?.v).filter(Boolean));
+    if (!data || data.length < 1000) return out;
+  }
+}
+async function shopDoor(sb: any, body: any) {
+  if (body.action === "shop") {
+    let eq: any[], pur: any[], qin: any[];
+    try { [eq, pur, qin] = await Promise.all([rowsLike(sb, "equipment"), rowsLike(sb, "purchases"), rowsLike(sb, "qrIn")]); }
+    catch { return reply({ error: "The office server had a problem. Try again in a minute." }, 500); }
+    const open = (e: any) => ["repair", "schedule", "shop"].includes(e.status);
+    const machines = eq.map((e: any) => ({
+      id: e.id, name: e.name, kind: e.kind || "", serial: e.serial || "", status: open(e) ? "repair" : "working", repairId: e.repairId || "",
+      brokeAt: e.brokeAt || "", brokeBy: e.brokeBy || "", note: e.note || "", notes: (e.notes || []).map((n: any) => ({ at: n.at, by: n.by, text: n.text })),
+      fixedAt: e.fixedAt || "", fixedBy: e.fixedBy || "", fixedWhat: e.fixedWhat || "",
+      repairs: (e.repairs || []).map((r: any) => ({ brokeAt: r.brokeAt, fixedAt: r.fixedAt, note: r.note, fixedWhat: r.fixedWhat, fixedBy: r.fixedBy })),
+    }));
+    // Parts without prices: the shop sees what and when, not what it cost
+    const parts = pur.filter((p: any) => p.equipId).map((p: any) => ({
+      id: p.id, equipId: p.equipId, repairId: p.repairId || "", item: p.item, qty: p.qty, status: p.status, at: p.at, by: p.by || "",
+      orderedAt: p.orderedAt || 0, eta: p.eta || "", receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || "", problem: p.problem || "",
+    }));
+    const pending = qin.filter((r: any) => r.type === "shop").map((r: any) => ({ id: r.id, name: r.name, at: r.at, values: { ...r.values, photo: "" } }));
+    return reply({ board: { machines, parts, pending } });
+  }
+  // send
+  const name = String(body.name || "").trim().slice(0, 60);
+  if (!name) return reply({ error: "Type your name." }, 400);
+  const act = String(body.values?.act || ""), A = SHOP_ACTS[act];
+  if (!A) return reply({ error: "This isn’t something the shop page can send." }, 400);
+  const values: Record<string, unknown> = { act };
+  for (const k of A.keys) {
+    let v = body.values?.[k];
+    if (k === "photo") v = typeof v === "string" && v.startsWith("data:image/") && v.length < MAX_PHOTO ? v : "";
+    else if (k === "tested") v = !!v;
+    else v = String(v ?? "").trim().slice(0, 2000);
+    if (A.need.includes(k) && !v) return reply({ error: "Fill in the boxes marked *." }, 400);
+    values[k] = v;
+  }
+  const { count } = await sb.from("office_rows").select("key", { count: "exact", head: true }).like("key", "qrIn|%").eq("deleted", false).eq("updated_by", "qr|" + name);
+  if ((count || 0) >= 20) return reply({ error: "Too many requests are waiting. Ask the office." }, 429);
+  const id = crypto.randomUUID().replace(/-/g, "").slice(0, 14);
+  const pic = values.photo;
+  if (typeof pic === "string" && pic.startsWith("data:image/")) {
+    try {
+      const [head, b64] = pic.split(",");
+      const type = head.slice(5, head.indexOf(";")) || "image/jpeg";
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      const fileId = `req_${id}_photo`;
+      const { error: up } = await sb.storage.from("office-files").upload(fileId, bytes, { contentType: type, upsert: true });
+      if (!up) values.photo = "pic:" + fileId;
+    } catch { /* keep it inside */ }
+  }
+  const rec = { id, type: "shop", name, values, at: Date.now() };
+  const { error: e2 } = await sb.from("office_rows").insert({ key: "qrIn|" + id, data: { pos: 0, v: rec }, deleted: false, updated_by: "qr|" + name });
+  if (e2) return reply({ error: "The office server had a problem. Nothing was sent. Try again in a minute." }, 500);
+  return reply({ ok: true });
+}

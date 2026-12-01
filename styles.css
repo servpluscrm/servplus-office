@@ -967,3 +967,47 @@ body.req-page { background: #f1f5f9; display: block; }
 .eq-part { margin-top: 6px; padding: 6px 8px; background: #f1f7fd; border-radius: 8px; }
 .eq-btns { gap: 6px; flex-wrap: wrap; }
 .eq-doc { margin-top: 6px; border: 1px solid #bcd6ee; background: #fff; color: var(--brand-dark); border-radius: 8px; font-size: 12px; font-weight: 600; padding: 4px 10px; cursor: pointer; }
+
+/* 🔧 Equipment repair (2026-11-30 evening, equipment.js) */
+.eq-needs { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--warn-soft); color: #78350f; border: 1px solid #f5d48a; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; cursor: pointer; font-family: inherit; }
+.eq-needs span { margin-left: auto; font-size: 18px; }
+.eq-needs.ok { background: var(--ok-soft); color: var(--ok); border-color: #b7e4c4; cursor: default; font-weight: 600; }
+.eqp { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; padding: 4px 6px; margin-top: 4px; background: #f1f7fd; border-radius: 8px; }
+.eqp-t { font-weight: 600; margin-right: auto; overflow-wrap: anywhere; }
+.eqp.eqp-bad { background: #fdecec; }
+.eq-ready { display: inline-block; margin-top: 6px; background: #ede9fe; color: #5b21b6; font-weight: 700; font-size: 12px; border-radius: 10px; padding: 3px 10px; }
+.eq-win { width: min(640px, 100%); }
+.eq-file-top { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
+.eq-file-pic { width: 90px; height: 90px; object-fit: cover; border-radius: 10px; }
+.eq-file-name { font-size: 20px; font-weight: 800; color: var(--brand-deep); }
+.eq-sec { border-top: 1px solid var(--line); padding: 10px 0; }
+.eq-sec .eq-lbl { margin-bottom: 4px; }
+.eq-note { background: #f8fafc; border-radius: 8px; padding: 6px 8px; margin-top: 6px; font-size: 13px; }
+.eq-note .thumb { margin-top: 4px; }
+.eqf-part { display: flex; align-items: center; gap: 6px; }
+.eqf-part .eqp { flex: 1; }
+.eq-file-btns { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px 0 10px; }
+.eq-hist { border-left: 3px solid #cbd5e1; padding: 4px 10px; margin: 8px 0; font-size: 13px; }
+.eq-nh { font-weight: 700; color: var(--brand-deep); margin: 10px 0 2px; }
+.eq-find { width: 100%; font-size: 15px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; box-sizing: border-box; }
+/* The shop's QR page */
+#reqPage .sh .rq-brand { margin-bottom: 4px; }
+.sh-big { display: grid; gap: 12px; margin-top: 14px; }
+.sh-b { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 18px; border-radius: 14px; border: 2px solid var(--brand); background: var(--brand-soft); color: var(--brand-deep); font-family: inherit; cursor: pointer; }
+.sh-b b { font-size: 20px; } .sh-b span { font-size: 14px; color: var(--muted); } .sh-b em { color: var(--danger); font-style: normal; font-weight: 700; }
+.sh-b.red { border-color: var(--danger); background: var(--danger-soft); color: #7f1d1d; }
+.sh-b.grn { border-color: var(--ok); background: var(--ok-soft); color: #14532d; }
+.sh-back { margin-bottom: 8px; }
+.sh-news { background: var(--brand-soft); border-radius: 12px; padding: 10px 12px; margin-top: 10px; font-size: 14px; display: grid; gap: 3px; }
+.sh-ok { background: var(--ok-soft); color: var(--ok); border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-weight: 600; }
+.sh-m { border: 1px solid var(--line); border-left: 4px solid var(--danger); border-radius: 10px; padding: 10px 12px; margin: 8px 0; background: #fff; }
+.sh-m.click { cursor: pointer; }
+.sh-m-n { font-weight: 700; font-size: 16px; }
+.sh-lbl { font-weight: 700; color: var(--muted); text-transform: uppercase; font-size: 12px; margin: 16px 0 4px; }
+.sh-sug { display: grid; gap: 4px; margin-top: 4px; }
+.sh-sug button { text-align: left; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 15px; font-family: inherit; }
+.sh-already { background: var(--warn-soft); color: #78350f; border-radius: 10px; padding: 10px 12px; margin: 8px 0; display: grid; gap: 8px; }
+.sh-for { margin: 4px 0 12px; }
+.sh-tick { display: flex; gap: 10px; align-items: center; font-size: 16px; font-weight: 600; margin: 10px 0; }
+.sh-tick input { width: 24px; height: 24px; }
+.sh .eqp .btn { margin-left: auto; }

@@ -1,0 +1,644 @@
+/* 🔧 Equipment repair (owner 2026-11-30: "easy and trackable for everyone, less back and forth").
+   One machine = one record in db.equipment { id, name, kind, serial, brand, model, photo, status }.
+   status 'repair' = broken (open repair), 'working' = fine. The open repair lives on the machine:
+     repairId, brokeAt, brokeBy, note (what's wrong), notes [{ at, by, text, photo }], review (made from a QR report,
+     the office should check the name / serial). Marking it fixed copies the repair into e.repairs (history:
+     { id, brokeAt, brokeBy, note, notes, fixedAt, fixedBy, fixedWhat, tested, days, cost, partIds }) and keeps
+     fixedAt / fixedBy / fixedWhat on the machine for the Fixed column.
+   PARTS are normal Purchasing requests (db.purchases) with equipId + repairId, so they count in the $500 shop
+   budget and the office manager approves / orders them in Purchasing. Ordering one asks the expected delivery
+   date (p.eta). Arrived = received (receivedBy); wrong / damaged = p.problem.
+   Which column a machine is in is WORKED OUT, never typed: Broken = no part ordered yet, Waiting on parts = a part
+   ordered or here, Fixed = fixed in the last 30 days. "Late" = ordered and past its date, worked out when looked at.
+   The shop's ONE QR code (type "shop") opens the shop page (no login, name typed once): Report broken, Request a
+   part, Check status (Part arrived), Mark fixed. What they send waits in db.qrIn and an office computer files it
+   (qrShopFile); the shop page reads the board straight from the server (office-request action "shop"). */
+
+const EQ_KINDS = ['Air mover', 'Dehumidifier', 'Air scrubber', 'Extractor', 'Generator', 'Pressure washer', 'Trailer', 'Other'];
+const EQ_FIXED_DAYS = 30;
+function eqIsOpen(e) { return ['repair', 'schedule', 'shop'].includes(e.status); }
+function eqDay(s) { return s ? fmtDay(s, dayOf(s).getFullYear() !== new Date().getFullYear()) : '—'; }
+function eqDaysOut(from, to) { if (!from) return 0; return Math.max(0, Math.round((dayOf(to || today()) - dayOf(from)) / 864e5)); }
+function eqDaysTxt(n) { return n === 1 ? '1 day' : n + ' days'; }
+function eqIdLine(e) { return [e.kind, e.serial ? 'S/N ' + e.serial : ''].filter(Boolean).join(' · '); }
+
+// ---------- The board: the same math for the office page and the shop's QR page ----------
+// d = { equipment, purchases } (db, or what the server sent)
+function eqBoardParts(d, e, rid = e.repairId) { return (d.purchases || []).filter(p => p.equipId === e.id && p.repairId === rid && p.status !== 'declined'); }
+// One part's state: asked (waiting on the office) / ordered / late / nodate / here / problem
+function eqPartState(p) {
+  if (p.sent) return { k: 'sent', label: 'Sent · the office will see it', cls: 'gry' };
+  if (p.problem) return { k: 'problem', label: p.problem === 'damaged' ? 'Came damaged' : 'Wrong part', cls: 'red' };
+  if (p.status === 'received') return { k: 'here', label: 'Here' + (p.receivedAt ? ' · ' + fmtWhen(p.receivedAt) : ''), cls: 'grn' };
+  if (p.status === 'ordered') {
+    if (!p.eta) return { k: 'nodate', label: 'Ordered · no date yet', cls: 'amb' };
+    if (p.eta < today()) return { k: 'late', label: 'Late · was ' + fmtDay(p.eta), cls: 'red' };
+    return { k: 'ordered', label: 'Ordered · coming ' + fmtDay(p.eta), cls: '' };
+  }
+  if (p.status === 'owner') return { k: 'asked', label: 'Waiting on the owner', cls: 'amb' };
+  if (p.status === 'approved') return { k: 'asked', label: 'Approved · to order', cls: 'amb' };
+  return { k: 'asked', label: 'Asked for · not ordered yet', cls: 'amb' };
+}
+function eqCol(d, e) {
+  if (!eqIsOpen(e)) return e.fixedAt && eqDaysOut(e.fixedAt) <= EQ_FIXED_DAYS ? 'fixed' : '';
+  return eqBoardParts(d, e).some(p => ['ordered', 'received'].includes(p.status) || p.problem) ? 'waiting' : 'broken';
+}
+function eqReady(d, e) { const ps = eqBoardParts(d, e).filter(p => !p.sent); return ps.length > 0 && ps.every(p => p.status === 'received' && !p.problem); }
+function eqCost(d, e, rid) { return eqBoardParts(d, e, rid).reduce((a, p) => a + purTotal(p), 0); }
+
+// ---------- Office: the Equipment page ----------
+function eqNeeds() {
+  const ps = db.purchases.filter(p => p.equipId && p.status !== 'declined');
+  const mOf = p => byId(db.equipment, p.equipId);
+  const out = [];
+  const add = (n, txt, list) => n && out.push({ txt: `${n} ${txt}`, list });
+  const order = ps.filter(p => ['pending', 'approved'].includes(p.status) && mOf(p) && eqIsOpen(mOf(p)));
+  add(order.length, order.length === 1 ? 'part to order' : 'parts to order', order.map(p => [mOf(p), p]));
+  const late = ps.filter(p => !p.problem && eqPartState(p).k === 'late');
+  add(late.length, late.length === 1 ? 'delivery late' : 'deliveries late', late.map(p => [mOf(p), p]));
+  const nod = ps.filter(p => !p.problem && eqPartState(p).k === 'nodate');
+  add(nod.length, nod.length === 1 ? 'order has no date' : 'orders have no date', nod.map(p => [mOf(p), p]));
+  const bad = ps.filter(p => p.problem && p.status !== 'received');
+  add(bad.length, bad.length === 1 ? 'wrong / damaged part' : 'wrong / damaged parts', bad.map(p => [mOf(p), p]));
+  const rev = db.equipment.filter(e => e.review && eqIsOpen(e));
+  add(rev.length, rev.length === 1 ? 'new machine to check' : 'new machines to check', rev.map(e => [e, null]));
+  return out;
+}
+function eqPartLine(p, office) {
+  const st = eqPartState(p);
+  return `<div class="eqp ${st.k === 'late' || st.k === 'problem' ? 'eqp-bad' : ''}"><span class="eqp-t">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</span>
+    <span class="pill ${st.cls}">${esc(st.label)}</span>${office && purTotal(p) ? ` <span class="muted small">${money(purTotal(p))}</span>` : ''}</div>`;
+}
+function eqTile(e, col) {
+  const ps = eqBoardParts(db, e), id = eqIdLine(e);
+  const head = `<div class="eq-name">${esc(e.name)}${e.review ? ' <span class="pill amb">Check name</span>' : ''}</div>`;
+  if (col === 'fixed') {
+    const reps = e.repairs || [], r = reps[reps.length - 1] || {}, n = reps.length;
+    return `<div class="eq-tile eq-fixed click" data-action="eqOpen" data-id="${e.id}">${head}<div class="eq-id">${esc(id)}</div>
+      <div class="eq-line">✓ Fixed ${eqDay(e.fixedAt)}${e.fixedBy ? ' by <b>' + esc(e.fixedBy) + '</b>' : ''}</div>
+      <div class="eq-line">${esc(e.fixedWhat || '—')}</div>
+      <div class="eq-line muted small">${r.cost ? money(r.cost) + ' · ' : ''}${eqDaysTxt(r.days || 0)} out${n >= 2 ? ` · <b>${n === 2 ? '2nd' : n === 3 ? '3rd' : n + 'th'} repair</b>` : ''}</div></div>`;
+  }
+  const days = eqDaysOut(e.brokeAt), here = ps.filter(p => p.status === 'received' && !p.problem).length, cost = eqCost(db, e);
+  return `<div class="eq-tile eq-${col === 'broken' ? 'broken' : 'fixing'} click" data-action="eqOpen" data-id="${e.id}">${head}
+    <div class="eq-id">${esc(id)}${id ? ' · ' : ''}<b>${eqDaysTxt(days)}</b> out</div>
+    <div class="eq-line">${esc(e.note || '—')}</div>
+    <div class="eq-line muted small">Reported ${eqDay(e.brokeAt)}${e.brokeBy ? ' by ' + esc(e.brokeBy) : ''}</div>
+    ${ps.map(p => eqPartLine(p)).join('')}
+    ${ps.length > 1 || cost ? `<div class="eq-line small muted">${ps.length > 1 ? `${here} of ${ps.length} parts here` : ''}${ps.length > 1 && cost ? ' · ' : ''}${cost ? money(cost) : ''}</div>` : ''}
+    ${eqReady(db, e) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}</div>`;
+}
+views.shop = {
+  html() {
+    const cols = { broken: [], waiting: [], fixed: [] };
+    db.equipment.forEach(e => { const c = eqCol(db, e); if (c) cols[c].push(e); });
+    cols.broken.sort((a, b) => (a.brokeAt || '').localeCompare(b.brokeAt || ''));
+    const lateOf = e => eqBoardParts(db, e).some(p => eqPartState(p).k === 'late') ? 1 : 0;
+    cols.waiting.sort((a, b) => eqReady(db, b) - eqReady(db, a) || lateOf(b) - lateOf(a) || (a.brokeAt || '').localeCompare(b.brokeAt || ''));
+    cols.fixed.sort((a, b) => (b.fixedAt || '').localeCompare(a.fixedAt || ''));
+    const needs = eqNeeds();
+    const bar = needs.length ? `<button class="eq-needs" data-action="eqNeeds">⚠ <b>Needs you:</b> ${needs.map(n => esc(n.txt)).join(' · ')} <span>›</span></button>`
+      : '<div class="eq-needs ok">✓ Nothing waiting on you</div>';
+    const col = (k, ico, name, cls, empty) => `<div class="card eq-col">${cardHead(ico, name, `<span class="pill ${cls}">${cols[k].length}</span>`)}
+      ${cols[k].map(e => eqTile(e, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
+    return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
+      ${bar}
+      <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
+      <div class="small muted" style="margin-top:8px">Parts are Purchasing requests: they count in the weekly shop budget and are approved and ordered there. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
+  }
+};
+
+// A plain window that redraws itself (the machine file, lists)
+function eqWin(title, draw) {
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal eq-win" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>${esc(title)}</h3><button class="modal-x" data-x>✕ Close</button></div><div class="modal-body"></div></div>`;
+  const body = bg.querySelector('.modal-body');
+  const close = () => { bg.remove(); document.removeEventListener('keydown', key); };
+  const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) close(); };
+  document.addEventListener('keydown', key);
+  bg.addEventListener('click', e => { if (e.target.closest('[data-x]') || e.target === bg) close(); });
+  const w = { bg, close, redraw: () => { if (bg.isConnected) { body.innerHTML = draw(w); window.fillDocPreviews?.(bg); } } };
+  modalRoot().appendChild(bg); w.redraw();
+  return w;
+}
+function eqNeedsWin() {
+  eqWin('Needs you', () => {
+    const needs = eqNeeds();
+    if (!needs.length) return '<div class="empty">✓ Nothing waiting on you.</div>';
+    return needs.map(n => `<div class="eq-nh">${esc(n.txt)}</div>${n.list.map(([e, p]) => `<div class="row click" data-action="${p ? 'purOpenEq' : 'eqOpen'}" data-id="${p ? p.id : e.id}">
+      <div class="row-main"><div class="row-t">${esc(e?.name || p?.equipment || '')}${p ? ' · 📦 ' + esc(p.item) : ''}</div><div class="row-s">${p ? esc(eqPartState(p).label) + (purTotal(p) ? ' · ' + money(purTotal(p)) : '') : 'Reported from the shop as “' + esc(e.name) + '”: check the name and serial'}</div></div><span class="muted">›</span></div>`).join('')}`).join('');
+  });
+}
+
+// ---------- The machine file ----------
+const eqWins = new Set();
+function eqRedrawAll() { eqWins.forEach(w => w.bg.isConnected ? w.redraw() : eqWins.delete(w)); }
+function eqFileHtml(e) {
+  const open = eqIsOpen(e), ps = open ? eqBoardParts(db, e) : [];
+  const hist = (e.repairs || []).slice().reverse();
+  const tot = hist.reduce((a, r) => a + (Number(r.cost) || 0), 0), days = hist.reduce((a, r) => a + (Number(r.days) || 0), 0);
+  let state;
+  if (!open) state = `<span class="pill grn">Working${e.fixedAt ? ' · fixed ' + eqDay(e.fixedAt) : ''}</span>`;
+  else if (eqReady(db, e)) state = '<span class="eq-ready">All parts here · Ready to fix</span>';
+  else state = `<span class="pill red">Broken · ${eqDaysTxt(eqDaysOut(e.brokeAt))} out</span>`;
+  const note = n => `<div class="eq-note"><div>${esc(n.text)}</div>${n.photo ? `<img class="thumb" ${picAttr(n.photo)}>` : ''}<div class="muted small">${esc(n.by || '')}${n.at ? ' · ' + fmtWhen(n.at) : ''}</div></div>`;
+  return `<div class="eq-file-top">${e.photo ? `<img class="eq-file-pic" ${picAttr(e.photo)}>` : ''}<div>
+      <div class="eq-file-name">${esc(e.name)}</div><div class="muted">${esc([eqIdLine(e), e.brand, e.model].filter(Boolean).join(' · ') || 'No type or serial # yet')}</div>
+      <div style="margin-top:6px">${state}</div></div></div>
+    ${e.review ? `<div class="alert amb">Reported from the shop as “${esc(e.name)}”. Check the name and serial #, then <button class="btn sm" data-eqf="details">✏️ Fix the details</button> or <button class="btn sm" data-eqf="reviewed">✓ It's right</button></div>` : ''}
+    ${open ? `<div class="eq-sec"><div class="eq-lbl">What's wrong</div><div>${esc(e.note || '—')}</div><div class="muted small">Reported ${eqDay(e.brokeAt)}${e.brokeBy ? ' by ' + esc(e.brokeBy) : ''}</div>
+      ${(e.notes || []).map(note).join('')}</div>
+      <div class="eq-sec"><div class="eq-lbl">Parts</div>${ps.map(p => `<div class="eqf-part click" data-eqf="part" data-id="${p.id}">${eqPartLine(p, true)}${p.status === 'ordered' && !p.problem ? `<button class="btn sm" data-eqf="arrived" data-id="${p.id}">📦 Part arrived</button>` : ''}</div>`).join('') || '<div class="muted">No parts asked for.</div>'}</div>` : ''}
+    <div class="btn-row eq-file-btns">${open ? `<button class="btn" data-eqf="part-new">📦 Request a part</button><button class="btn" data-eqf="note">📝 Add a note</button><button class="btn ok" data-eqf="fixed">✓ Mark fixed</button>`
+      : '<button class="btn red" data-eqf="broken">🔴 Report broken</button>'}<button class="btn" data-eqf="details">✏️ Edit details</button></div>
+    <div class="eq-sec"><div class="eq-lbl">Repair history</div>
+      ${hist.length ? `<div class="muted small" style="margin-bottom:6px">${hist.length} repair${hist.length > 1 ? 's' : ''} · ${money(tot)} in parts · ${days} days out in all</div>` + hist.map(r => `<div class="eq-hist">
+        <div><b>${eqDay(r.brokeAt)} → ${eqDay(r.fixedAt)}</b> <span class="muted">· ${eqDaysTxt(r.days || 0)} out${r.cost ? ' · ' + money(r.cost) : ''}</span></div>
+        <div>❌ ${esc(r.note || '—')}${r.brokeBy ? ` <span class="muted small">(${esc(r.brokeBy)})</span>` : ''}</div>
+        <div>✓ ${esc(r.fixedWhat || '—')}${r.fixedBy ? ` <span class="muted small">(fixed by ${esc(r.fixedBy)}${r.tested ? ', tested' : ''})</span>` : ''}</div>
+        ${(r.partIds || []).map(id => byId(db.purchases, id)).filter(Boolean).map(p => `<div class="small muted">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}${purTotal(p) ? ' · ' + money(purTotal(p)) : ''}</div>`).join('')}
+        ${(r.notes || []).map(n => `<div class="small muted">📝 ${esc(n.text)} · ${esc(n.by || '')}</div>`).join('')}</div>`).join('') : '<div class="muted">No repairs yet.</div>'}</div>`;
+}
+async function eqOpen(id) {
+  const e = byId(db.equipment, id); if (!e) return;
+  const w = eqWin('🔧 ' + e.name, () => byId(db.equipment, id) ? eqFileHtml(e) : '<div class="empty">This machine was deleted.</div>');
+  eqWins.add(w);
+  w.bg.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-eqf]'); if (!b) return;
+    ev.stopPropagation();
+    const k = b.dataset.eqf, p = b.dataset.id && byId(db.purchases, b.dataset.id);
+    if (k === 'part' && p && !ev.target.closest('[data-eqf="arrived"]')) await purOpen(p.id);
+    if (k === 'arrived' && p) await eqArrived(p);
+    if (k === 'part-new') await eqPartNew(e);
+    if (k === 'note') await eqNote(e);
+    if (k === 'fixed') await eqFixed(e.id);
+    if (k === 'broken') await eqNew({ name: e.name });
+    if (k === 'details') { if (await eqEdit(e) === 'deleted') return w.close(); }
+    if (k === 'reviewed' && await sure('The name and serial are right?', [esc(e.name) + (e.serial ? ' · S/N ' + esc(e.serial) : '')], 'Yes, it’s right')) { delete e.review; await saveDb(); render(); }
+    eqRedrawAll();
+  });
+}
+
+// ---------- Office actions ----------
+function eqFields() {
+  return [
+    { name: 'name', label: 'Name or number', required: true, hint: 'e.g. Dehu #12 or Pressure washer #3' },
+    { name: 'kind', label: 'Type of equipment', list: EQ_KINDS, half: true },
+    { name: 'serial', label: 'Serial number', half: true },
+    { name: 'brand', label: 'Brand', half: true },
+    { name: 'model', label: 'Model', half: true },
+    { name: 'note', label: 'What’s wrong with it' },
+    { name: 'photo', label: 'Picture (the label helps when ordering parts)', type: 'photo' }
+  ];
+}
+// Find a machine from what someone typed: its name / number or its serial #
+function eqFind(text, list = db.equipment) {
+  const k = norm(text); if (!k) return null;
+  const strip = s => norm(s).replace(/[^a-z0-9]/g, '');
+  return list.find(e => norm(e.name) === k) || list.find(e => e.serial && strip(e.serial) === strip(text)) || list.find(e => strip(e.name) === strip(text)) || null;
+}
+function eqOpenMachines() { return db.equipment.filter(eqIsOpen); }
+// A machine breaks: a new open repair starts on it
+function eqMarkBroken(e, note, day, by) {
+  if (e.fixedAt && !(e.repairs || []).some(r => r.id && r.id === e.repairId))     // older data: keep the last repair
+    (e.repairs ||= []).push({ brokeAt: e.brokeAt || '', note: e.note || '', fixedAt: e.fixedAt, fixedWhat: e.fixedWhat || '', fixedBy: e.fixedBy || '' });
+  Object.assign(e, { status: 'repair', repairId: uid(), brokeAt: day || today(), brokeBy: by || '', note: note || '', notes: [], fixedAt: '', fixedBy: '', fixedWhat: '', tested: false });
+}
+async function eqNew(pre = {}) {
+  const v = await form('Broken equipment', [
+    { name: 'name', label: 'Name, number or serial #', required: true, hint: 'e.g. Dehu #12. Pick from the list when it’s there.', list: db.equipment.flatMap(e => [e.name, e.serial].filter(Boolean)) },
+    { name: 'note', label: 'What’s wrong with it', type: 'textarea', required: true },
+    { name: 'by', label: 'Reported by', half: true, list: ['Shop', 'Office Manager', 'Owner'] },
+    { name: 'brokeAt', label: 'Broken since', type: 'date', required: true, half: true },
+    { name: 'photo', label: 'Picture', type: 'photo' }
+  ], { brokeAt: today(), by: 'Office Manager', ...pre }, { saveLabel: 'Put on Broken' });
+  if (!v) return;
+  let e = eqFind(v.name);
+  if (e && eqIsOpen(e)) {
+    const a = await ask('Already reported', `<p><b>${esc(e.name)}</b> was reported ${eqDay(e.brokeAt)}${e.brokeBy ? ' by ' + esc(e.brokeBy) : ''}:</p><p>“${esc(e.note || '')}”</p><p>Add what you typed as a note instead?</p>`, [{ label: 'Go back', value: null }, { label: '📝 Add as a note', cls: 'pri', value: 'note' }]);
+    if (a !== 'note') return;
+    (e.notes ||= []).push({ at: Date.now(), by: v.by, text: v.note, photo: v.photo || '' });
+    await saveDb(); render(); eqRedrawAll(); toast('✓ Note added'); return;
+  }
+  if (!(await sure('Put this on the Broken list?', [`<b>${esc(e ? e.name : v.name)}</b>${e?.serial ? ' · S/N ' + esc(e.serial) : ''}${e ? '' : ' <span class="muted">(new machine)</span>'}`, esc(v.note), 'Broken since ' + eqDay(v.brokeAt)]))) return;
+  if (!e) { e = { id: uid(), name: v.name, at: Date.now() }; db.equipment.push(e); }
+  if (v.photo && !e.photo) e.photo = v.photo;
+  eqMarkBroken(e, v.note, v.brokeAt, v.by);
+  await saveDb(); render(); eqRedrawAll(); toast('✓ On the Broken list');
+}
+async function eqNote(e) {
+  const v = await form('Add a note · ' + e.name, [{ name: 'text', label: 'Note', type: 'textarea', required: true }, { name: 'by', label: 'From', list: ['Shop', 'Office Manager', 'Owner'] }, { name: 'photo', label: 'Picture', type: 'photo' }], { by: 'Office Manager' });
+  if (!v) return;
+  if (!(await sure('Add this note?', [esc(e.name), esc(v.text)]))) return;
+  (e.notes ||= []).push({ at: Date.now(), by: v.by, text: v.text, photo: v.photo || '' });
+  await saveDb(); render(); toast('✓ Note added');
+}
+async function eqPartNew(e, pre = {}) {
+  const v = await form('Request a part · ' + e.name, [
+    { name: 'item', label: 'Which part', required: true, list: [...new Set(db.purchases.filter(p => p.equipId).map(p => p.item))] },
+    { name: 'qty', label: 'How many', type: 'number', value: 1, half: true },
+    { name: 'price', label: 'Price each (if known)', type: 'money', half: true },
+    { name: 'link', label: 'Website link', hint: 'Paste the page where it can be bought.' },
+    { name: 'supplier', label: 'Supplier', half: true, list: [...new Set(db.purchases.map(p => p.supplier).filter(Boolean))] },
+    { name: 'partNo', label: 'Part number', half: true },
+    { name: 'note', label: 'Notes', type: 'textarea' },
+    { name: 'by', label: 'Asked by', list: ['Shop', 'Office Manager', 'Owner'] },
+    { name: 'photo', label: 'Picture', type: 'photo' }
+  ], { qty: 1, by: 'Office Manager', ...pre }, { saveLabel: 'Send to Purchasing' });
+  if (!v) return;
+  v.qty = Number(v.qty) || 1;
+  const w = shopWeek(), cost = (v.price || 0) * v.qty;
+  const lines = [`📦 <b>${esc(v.item)}</b>${v.qty > 1 ? ' × ' + v.qty : ''}${cost ? ' · ' + money(cost) : ''}`, 'For ' + esc(e.name) + (e.serial ? ' · S/N ' + esc(e.serial) : ''), 'It goes into Purchasing to be approved and ordered.'];
+  if (cost && w.left - cost < 0) lines.push(`⚠️ This puts this week over the ${money(w.budget)} shop budget.`);
+  if (!(await sure('Ask for this part?', lines, 'Yes, send it'))) return;
+  db.purchases.push({ id: uid(), ...v, equipment: e.name, equipId: e.id, repairId: e.repairId, status: 'pending', at: Date.now() });
+  await saveDb(); render(); toast('✓ Part request in Purchasing');
+}
+// Part arrived (or came wrong / damaged)
+async function eqArrived(p, who = 'Office') {
+  const a = await ask('Did the part come?', `<p>📦 <b>${esc(p.item)}</b>${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''} for ${esc(p.equipment || '')}</p>`, [{ label: 'Go back', value: null }, { label: '⚠ Wrong or damaged', cls: 'red', value: 'bad' }, { label: '✓ Yes, it’s here', cls: 'ok', value: 'here' }]);
+  if (!a) return;
+  if (a === 'bad') {
+    const v = await form('Wrong or damaged part', [{ name: 'problem', label: 'What happened', type: 'radio', options: [['wrong', 'Wrong part'], ['damaged', 'Came damaged']], value: 'wrong' }, { name: 'note', label: 'Notes', type: 'textarea' }]);
+    if (!v) return;
+    Object.assign(p, { problem: v.problem, problemNote: v.note || '', problemBy: who, problemAt: Date.now() });
+  } else {
+    if (!(await sure('Mark the part as here?', [esc(p.item) + ' · ' + esc(p.equipment || '')], 'Yes, it’s here'))) return;
+    Object.assign(p, { status: 'received', receivedAt: Date.now(), receivedBy: who });
+    delete p.problem;
+  }
+  await saveDb(); render(); toast('✓ Saved');
+}
+// Close the open repair: it goes into the machine's history
+function eqCloseRepair(e, v) {
+  const ps = eqBoardParts(db, e);
+  (e.repairs ||= []).push({ id: e.repairId || uid(), brokeAt: e.brokeAt || '', brokeBy: e.brokeBy || '', note: e.note || '', notes: e.notes || [],
+    fixedAt: v.fixedAt, fixedBy: v.fixedBy || '', fixedWhat: v.fixedWhat, tested: !!v.tested, days: eqDaysOut(e.brokeAt, v.fixedAt), cost: ps.reduce((a, p) => a + purTotal(p), 0), partIds: ps.map(p => p.id) });
+  Object.assign(e, { status: 'working', fixedAt: v.fixedAt, fixedBy: v.fixedBy || '', fixedWhat: v.fixedWhat, tested: !!v.tested });
+  delete e.review;
+}
+async function eqFixed(id) {
+  const e = byId(db.equipment, id); if (!e) return;
+  const v = await form('Mark fixed · ' + e.name, [
+    { name: 'fixedWhat', label: 'What was fixed', type: 'textarea', required: true, placeholder: 'e.g. Replaced the pump and cleaned the coils' },
+    { name: 'fixedBy', label: 'Fixed by', half: true, required: true, list: [...new Set(db.equipment.flatMap(x => [x.fixedBy, ...(x.repairs || []).map(r => r.fixedBy)]).filter(Boolean))] },
+    { name: 'fixedAt', label: 'Fixed on', type: 'date', required: true, half: true },
+    { name: 'tested', label: 'Tested', type: 'check', text: 'It was tested and it works' }
+  ], { fixedAt: today() }, { saveLabel: 'Mark fixed', check: o => o.tested ? '' : 'Tick “It was tested and it works” first' });
+  if (!v) return;
+  const open = eqBoardParts(db, e).filter(p => p.status !== 'received');
+  const lines = [esc(e.name), 'Fixed ' + eqDay(v.fixedAt) + ' by ' + esc(v.fixedBy), esc(v.fixedWhat)];
+  if (open.length) lines.push(`⚠️ ${open.length} part${open.length > 1 ? 's are' : ' is'} not here yet (${open.map(p => esc(p.item)).join(', ')}). ${open.length > 1 ? 'They stay' : 'It stays'} in Purchasing: cancel ${open.length > 1 ? 'them' : 'it'} there if not needed.`);
+  if (!(await sure('Mark it fixed?', lines, 'Yes, it’s fixed'))) return;
+  eqCloseRepair(e, v);
+  await saveDb(); render(); toast('✓ Fixed and kept in its history');
+}
+async function eqEdit(e) {
+  const v = await form('Machine details', eqFields().filter(f => f.name !== 'note'), e, { onDelete: async () => {
+    if (!(await sure('Delete this machine?', [esc(e.name), 'Its repair history is deleted too. Part requests stay in Purchasing.'], 'Delete'))) return false;
+    db.equipment = db.equipment.filter(x => x !== e); await saveDb(); render(); return true; } });
+  if (!byId(db.equipment, e.id)) return 'deleted';
+  if (!v) return;
+  if (!(await sure('Save these changes?', [esc(v.name) + (v.serial ? ' · S/N ' + esc(v.serial) : '')]))) return;
+  if (v.name !== e.name) db.purchases.filter(p => p.equipId === e.id).forEach(p => { p.equipment = v.name; });
+  Object.assign(e, v); delete e.review;
+  await saveDb(); render(); toast('✓ Saved');
+}
+function eqFindWin() {
+  let q = '';
+  const w = eqWin('Find a machine', () => {
+    const k = norm(q);
+    const list = db.equipment.filter(e => !k || [e.name, e.serial, e.kind, e.brand, e.model].some(x => norm(x).includes(k))).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+    return `<input class="eq-find" placeholder="Name, number or serial #" value="${esc(q)}" autocomplete="off">
+      <div class="rows">${list.map(e => `<div class="row click" data-action="eqOpen" data-id="${e.id}"><div class="row-main"><div class="row-t">${esc(e.name)}</div><div class="row-s">${esc(eqIdLine(e) || '—')} · ${(e.repairs || []).length} repair${(e.repairs || []).length === 1 ? '' : 's'}</div></div>
+        <span class="pill ${eqIsOpen(e) ? 'red' : 'grn'}">${eqIsOpen(e) ? 'Broken' : 'Working'}</span></div>`).join('') || '<div class="empty">No machine found.</div>'}</div>`;
+  });
+  w.bg.addEventListener('input', ev => { if (!ev.target.matches('.eq-find')) return; q = ev.target.value; const pos = ev.target.selectionStart; w.redraw(); const i = w.bg.querySelector('.eq-find'); i.focus(); i.setSelectionRange(pos, pos); });
+  setTimeout(() => w.bg.querySelector('.eq-find')?.focus(), 30);
+}
+
+// A part ordered by email / the scratch pad (x = { equip, text, amount, date, website, email })
+function eqSetPart(x, docId) {
+  const e = byId(db.equipment, x.equip); if (!e) return;
+  const name = x.text || x.partName || 'Part';
+  let p = db.purchases.find(p => p.equipId === e.id && docId && p.docId === docId)
+    || db.purchases.find(p => p.equipId === e.id && p.repairId === e.repairId && p.status !== 'received' && p.status !== 'declined' && norm(p.item) === norm(name));
+  if (!p) { p = { id: uid(), item: name, qty: 1, by: 'Email', equipment: e.name, equipId: e.id, repairId: e.repairId, at: Date.now() }; db.purchases.push(p); }
+  if (p.status !== 'received') Object.assign(p, { status: 'ordered', orderedAt: p.orderedAt || Date.now() });
+  const amt = x.amount ?? x.partCost;
+  if (amt !== '' && amt != null && !isNaN(Number(amt))) p.price = Number(amt) / (Number(p.qty) || 1);
+  if (x.date || x.partEta) p.eta = x.date || x.partEta;
+  if (x.website || x.partSite) p.link = x.website || x.partSite;
+  if (x.email || x.partEmail) p.supplierEmail = x.email || x.partEmail;
+  if (docId) p.docId = docId;
+}
+function eqCalItems(day) {
+  return db.purchases.filter(p => p.equipId && p.status === 'ordered' && p.eta === day).map(p => ({ ico: '📦', text: `Part for ${p.equipment || ''}: ${p.item}`, act: `eqOpen" data-id="${p.equipId}` }));
+}
+
+// Purchasing knows the machine: its rows show it, ordering asks the delivery date
+function eqPurNote(p) {
+  if (!p.equipId) return '';
+  const e = byId(db.equipment, p.equipId), st = eqPartState(p);
+  return `<div class="small muted">🔧 For ${esc(e?.name || p.equipment || '')}${e?.serial ? ' · S/N ' + esc(e.serial) : ''}${['ordered'].includes(p.status) || p.problem ? ` · <span class="pill ${st.cls}">${esc(st.label)}</span>` : ''}</div>`;
+}
+
+// ---------- Filing what the shop sent by QR code ----------
+function qrShopFile(r) {
+  if (db.staffReqs.some(x => x.id === r.id)) return;
+  const v = r.values || {}, at = r.at || Date.now(), who = r.name;
+  // A machine the shop reported a moment ago (not filed when they picked it): find what that report became
+  const fromShop = id => { const sr = String(id || '').startsWith('p_') && db.staffReqs.find(x => x.id === id.slice(2)); return sr ? byId(db.equipment, sr.recId) : null; };
+  let e = v.equip ? byId(db.equipment, v.equip) || fromShop(v.equip) : null, sum = '';
+  if (v.act === 'broken') {
+    e ||= eqFind(v.text);
+    if (e && eqIsOpen(e)) { (e.notes ||= []).push({ at, by: who, text: 'Also reported: ' + (v.wrong || ''), photo: v.photo || '' }); }
+    else {
+      if (!e) { e = { id: 'qr_' + r.id, name: String(v.text || 'Unknown machine'), at, review: true }; db.equipment.push(e); }
+      eqMarkBroken(e, v.wrong || '', ymd(at), who);
+      if (v.photo) e.notes.push({ at, by: who, text: 'Picture', photo: v.photo });
+    }
+    sum = `🔴 Broken: ${e.name}: ${v.wrong || ''}`;
+  } else if (v.act === 'note') {
+    if (e) (e.notes ||= []).push({ at, by: who, text: v.text || '', photo: v.photo || '' });
+    sum = `📝 Note on ${e?.name || 'a machine'}: ${v.text || ''}`;
+  } else if (v.act === 'part') {
+    const id = 'qr_' + r.id;
+    if (!db.purchases.some(p => p.id === id)) db.purchases.push({ id, item: v.item || 'Part', qty: Number(v.qty) || 1, link: v.link || '', note: v.why || '', photo: v.photo || '', by: who,
+      equipment: e?.name || '', equipId: e?.id || '', repairId: e?.repairId || '', status: 'pending', at, viaQr: true });
+    sum = `📦 Part for ${e?.name || 'a machine'}: ${v.item || ''}${Number(v.qty) > 1 ? ' × ' + v.qty : ''}`;
+  } else if (v.act === 'arrived') {
+    const p = byId(db.purchases, v.part);
+    if (p) {
+      e = byId(db.equipment, p.equipId);
+      if (v.problem) Object.assign(p, { problem: v.problem === 'damaged' ? 'damaged' : 'wrong', problemNote: v.note || '', problemBy: who, problemAt: at });
+      else if (p.status !== 'received') { Object.assign(p, { status: 'received', receivedAt: at, receivedBy: who }); delete p.problem; }
+    }
+    sum = v.problem ? `⚠ ${v.problem === 'damaged' ? 'Damaged' : 'Wrong'} part: ${p?.item || ''}` : `📦 Part arrived: ${p?.item || ''} (${p?.equipment || ''})`;
+  } else if (v.act === 'fixed') {
+    if (e && eqIsOpen(e)) eqCloseRepair(e, { fixedAt: ymd(at), fixedBy: who, fixedWhat: v.what || '', tested: !!v.tested });
+    sum = `✓ Fixed: ${e?.name || ''}: ${v.what || ''}`;
+  }
+  db.staffReqs.push({ id: r.id, type: 'shop', name: who, at, values: { summary: sum }, recId: e?.id || '' });
+}
+
+// The office's view of the board, the same shape the server sends the shop page
+function shopBoard(d) {
+  const mOpen = new Set();
+  const machines = (d.equipment || []).map(e => {
+    const open = eqIsOpen(e); if (open) mOpen.add(e.id);
+    return { id: e.id, name: e.name, kind: e.kind || '', serial: e.serial || '', status: open ? 'repair' : 'working', repairId: e.repairId || '', brokeAt: e.brokeAt || '', brokeBy: e.brokeBy || '', note: e.note || '',
+      notes: (e.notes || []).map(n => ({ at: n.at, by: n.by, text: n.text })), fixedAt: e.fixedAt || '', fixedBy: e.fixedBy || '', fixedWhat: e.fixedWhat || '',
+      repairs: (e.repairs || []).map(r => ({ brokeAt: r.brokeAt, fixedAt: r.fixedAt, note: r.note, fixedWhat: r.fixedWhat, fixedBy: r.fixedBy })) };
+  });
+  const parts = (d.purchases || []).filter(p => p.equipId).map(p => ({ id: p.id, equipId: p.equipId, repairId: p.repairId || '', item: p.item, qty: p.qty, status: p.status, at: p.at, by: p.by || '',
+    orderedAt: p.orderedAt || 0, eta: p.eta || '', receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || '', problem: p.problem || '' }));
+  const pending = (d.qrIn || []).filter(r => r.type === 'shop').map(r => ({ id: r.id, name: r.name, at: r.at, values: r.values }));
+  return { machines, parts, pending, today: ymd(Date.now()) };
+}
+
+// ---------- The shop's page (QR code, no login) ----------
+const SH = { board: null, scr: 'home', m: null, pic: '', msg: '' };
+function shName() { return localStorage.getItem('office-req-name') || ''; }
+// The board as the shop should see it: what they sent but the office hasn't filed yet already shows ("Sent")
+function shView() {
+  const b = SH.board, d = { equipment: b.machines.map(m => ({ ...m })), purchases: b.parts.map(p => ({ ...p })) };
+  for (const r of b.pending) {
+    const v = r.values || {}, m = d.equipment.find(x => x.id === v.equip) || (v.act === 'broken' && eqFind(v.text, d.equipment));
+    if (v.act === 'broken') {
+      if (m && eqIsOpen(m)) continue;
+      const x = m || { id: 'p_' + r.id, name: v.text, kind: '', serial: '' };
+      Object.assign(x, { status: 'repair', repairId: 'p_' + r.id, brokeAt: ymd(r.at), brokeBy: r.name, note: v.wrong, notes: [], sent: true });
+      if (!m) d.equipment.push(x);
+    } else if (v.act === 'part') d.purchases.push({ id: 'p_' + r.id, equipId: v.equip, repairId: m?.repairId, item: v.item, qty: v.qty, status: 'pending', sent: true });
+    else if (v.act === 'arrived') { const p = d.purchases.find(x => x.id === v.part); if (p) { p.sentArrived = v.problem || 'here'; } }
+    else if (v.act === 'fixed' && m) m.sentFixed = r;
+  }
+  return d;
+}
+async function shopPageStart() {
+  document.title = 'SERVPLUS shop';
+  SH.seen = Number(localStorage.getItem('office-shop-seen') || 0); localStorage.setItem('office-shop-seen', Date.now());
+  rqBox().innerHTML = '<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">Opening…</div></div>';
+  await shLoad(); shDraw();
+}
+async function shLoad() {
+  const r = await rqCall({ action: 'shop', type: 'shop', k: RQ.k });
+  if (r.error) { SH.err = r.error; SH.offline = r.offline; return; }
+  SH.err = ''; SH.board = r.board;
+}
+function shPartHtml(p) {
+  if (p.sentArrived) return `<div class="eqp"><span class="eqp-t">📦 ${esc(p.item)}</span><span class="pill gry">${p.sentArrived === 'here' ? 'Arrived · sent' : 'Problem · sent'}</span></div>`;
+  const st = eqPartState(p);
+  return `<div class="eqp ${st.k === 'late' || st.k === 'problem' ? 'eqp-bad' : ''}"><span class="eqp-t">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</span><span class="pill ${st.cls}">${esc(st.label)}</span>
+    ${p.status === 'ordered' && !p.problem ? `<button type="button" class="btn sm ok" data-sh="arrived" data-id="${p.id}">📦 Part arrived</button>` : ''}</div>`;
+}
+function shMachineCard(d, m, pick) {
+  const ps = eqBoardParts(d, m);
+  return `<div class="sh-m ${pick ? 'click' : ''}" ${pick ? `data-sh="${pick}" data-id="${m.id}"` : ''}>
+    <div class="sh-m-n">${esc(m.name)}${m.sent ? ' <span class="pill gry">Sent · the office will see it</span>' : ''}${m.sentFixed ? ' <span class="pill grn">Fixed · sent</span>' : ''}</div>
+    <div class="muted small">${esc(eqIdLine(m))}${eqIdLine(m) ? ' · ' : ''}${eqDaysTxt(eqDaysOut(m.brokeAt))} out · reported ${eqDay(m.brokeAt)}${m.brokeBy ? ' by ' + esc(m.brokeBy) : ''}</div>
+    <div>${esc(m.note || '')}</div>${pick ? '' : ps.map(shPartHtml).join('')}${!pick && eqReady(d, m) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}</div>`;
+}
+// What changed since this phone last looked (parts ordered / here, machines fixed)
+function shNews(d) {
+  const seen = SH.seen; if (!seen) return [];
+  const out = [];
+  d.purchases.forEach(p => {
+    const m = d.equipment.find(x => x.id === p.equipId)?.name || '';
+    if (p.orderedAt > seen && p.status === 'ordered') out.push(`🛒 ${p.item} for ${m} was ordered${p.eta ? ', coming ' + fmtDay(p.eta) : ''}`);
+    if (p.receivedAt > seen) out.push(`📦 ${p.item} for ${m} is here`);
+  });
+  d.equipment.forEach(m => { if (!eqIsOpen(m) && m.fixedAt && dayOf(m.fixedAt).getTime() + 864e5 > seen) out.push(`✓ ${m.name} was fixed${m.fixedBy ? ' by ' + m.fixedBy : ''}`); });
+  return out.slice(0, 8);
+}
+function shOpenList(d) { return d.equipment.filter(eqIsOpen).sort((a, b) => (a.brokeAt || '').localeCompare(b.brokeAt || '')); }
+function shPicker(d, k) {
+  const list = shOpenList(d);
+  return list.length ? `<div class="sh-lbl">Which machine?</div>${list.map(m => shMachineCard(d, m, k)).join('')}` : '<div class="empty">Nothing is on the broken list. Report it broken first.</div>';
+}
+function shPicHtml() {
+  return `<div class="fld"><label>Picture</label>${SH.pic ? `<div class="rq-thumb"><img src="${SH.pic}"><button type="button" data-sh="picdel">✕</button></div>` : `<div class="rq-pick">
+    <label class="btn">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-sh-pic></label><label class="btn">🖼 Photo library<input type="file" accept="image/*" hidden data-sh-pic></label></div>`}</div>`;
+}
+function shDraw() {
+  const top = `<div class="rq-brand">SERVPLUS · SHOP</div>`;
+  if (SH.err) { rqBox().innerHTML = `<div class="rq">${top}<div class="rq-msg">${esc(SH.err)}</div>${SH.offline ? '<button class="btn pri wide" data-sh="retry">Try again</button>' : ''}</div>`; return shWire(); }
+  const d = shView(), name = shName();
+  const back = '<button type="button" class="btn sh-back" data-sh="home">‹ Back</button>';
+  let h = '';
+  if (!name || SH.scr === 'name') {
+    h = `<h1>Hi! What's your name?</h1><div class="rq-sub">Type it once. This phone remembers it.</div>
+      <div class="fld"><input name="nm" value="${esc(name)}" placeholder="First and last name" autocomplete="name"></div><div class="rq-err" id="rqErr"></div>
+      <button type="button" class="btn pri wide" data-sh="savename">Continue</button>`;
+  } else if (SH.scr === 'home') {
+    const news = shNews(d), open = shOpenList(d);
+    const late = d.purchases.filter(p => eqPartState(p).k === 'late').length;
+    h = `<h1>🔧 Shop equipment</h1><div class="rq-sub">Hi ${esc(name.split(' ')[0])} · <a href="#" data-sh="rename">not you?</a></div>
+      ${SH.msg ? `<div class="sh-ok">${SH.msg}</div>` : ''}
+      ${news.length ? `<div class="sh-news"><b>New since your last visit</b>${news.map(x => `<div>${esc(x)}</div>`).join('')}</div>` : ''}
+      <div class="sh-big">
+        <button type="button" class="sh-b red" data-sh="broken"><b>🔴 Report broken</b><span>Something isn’t working</span></button>
+        <button type="button" class="sh-b" data-sh="part"><b>📦 Request a part</b><span>Ask the office to order one</span></button>
+        <button type="button" class="sh-b" data-sh="status"><b>🔎 Check status</b><span>${open.length} broken${late ? ` · <em>${late} late</em>` : ''} · part arrived</span></button>
+        <button type="button" class="sh-b grn" data-sh="fixed"><b>✅ Mark fixed</b><span>It works again</span></button></div>`;
+  } else if (SH.scr === 'broken') {
+    const m = SH.m && d.equipment.find(x => x.id === SH.m);
+    const already = m && eqIsOpen(m);
+    h = `${back}<h1>🔴 Report broken</h1>
+      <div class="fld"><label>Name, number or serial # *</label><input name="text" value="${esc(SH.text || '')}" placeholder="e.g. Dehu #12" autocomplete="off"><div class="sh-sug" id="shSug"></div></div>
+      ${already ? `<div class="sh-already"><b>${esc(m.name)}</b> was already reported ${eqDay(m.brokeAt)}${m.brokeBy ? ' by ' + esc(m.brokeBy) : ''}:<br>“${esc(m.note)}”<br><button type="button" class="btn pri" data-sh="tonote">📝 Add a note to it instead</button></div>`
+        : `<div class="fld"><label>What’s wrong *</label><textarea name="wrong" placeholder="What is it doing or not doing?"></textarea></div>${shPicHtml()}
+      <div class="rq-err" id="rqErr"></div><button type="button" class="btn pri wide" data-sh="send-broken">Send</button>`}`;
+  } else if (SH.scr === 'note') {
+    const m = d.equipment.find(x => x.id === SH.m);
+    h = `${back}<h1>📝 Note on ${esc(m?.name || '')}</h1><div class="fld"><label>Note *</label><textarea name="text"></textarea></div>${shPicHtml()}<div class="rq-err" id="rqErr"></div><button type="button" class="btn pri wide" data-sh="send-note">Send</button>`;
+  } else if (SH.scr === 'part') {
+    const m = SH.m && d.equipment.find(x => x.id === SH.m);
+    h = `${back}<h1>📦 Request a part</h1>${!m ? shPicker(d, 'pickpart') : `<div class="sh-for">For <b>${esc(m.name)}</b>${m.serial ? ' · S/N ' + esc(m.serial) : ''} <a href="#" data-sh="part">change</a></div>
+      <div class="fld"><label>Which part *</label><input name="item" autocomplete="off"></div>
+      <div class="fld-2"><div class="fld"><label>How many</label><input name="qty" type="number" inputmode="numeric" value="1"></div><div></div></div>
+      <div class="fld"><label>Website link</label><input name="link" type="url" placeholder="Paste the page where it can be bought" autocomplete="off"></div>
+      <div class="fld"><label>Why / notes</label><textarea name="why"></textarea></div>${shPicHtml()}
+      <div class="rq-err" id="rqErr"></div><button type="button" class="btn pri wide" data-sh="send-part">Send to the office</button>`}`;
+  } else if (SH.scr === 'status') {
+    const open = shOpenList(d);
+    const fixed = d.equipment.filter(m => !eqIsOpen(m) && m.fixedAt && eqDaysOut(m.fixedAt) <= 14).sort((a, b) => b.fixedAt.localeCompare(a.fixedAt));
+    h = `${back}<h1>🔎 Status</h1>${SH.msg ? `<div class="sh-ok">${SH.msg}</div>` : ''}${open.map(m => shMachineCard(d, m)).join('') || '<div class="empty">Nothing broken right now. 👍</div>'}
+      ${fixed.length ? `<div class="sh-lbl">Fixed lately</div>${fixed.map(m => `<div class="sh-m"><div class="sh-m-n">✓ ${esc(m.name)}</div><div class="muted small">Fixed ${eqDay(m.fixedAt)}${m.fixedBy ? ' by ' + esc(m.fixedBy) : ''} · ${esc(m.fixedWhat)}</div></div>`).join('')}` : ''}
+      <div class="sh-lbl">Look up a machine</div><div class="fld"><input name="look" placeholder="Name, number or serial #" autocomplete="off"><div class="sh-sug" id="shSug"></div></div><div id="shLook"></div>`;
+  } else if (SH.scr === 'fixed') {
+    const m = SH.m && d.equipment.find(x => x.id === SH.m);
+    h = `${back}<h1>✅ Mark fixed</h1>${!m ? shPicker(d, 'pickfixed') : `<div class="sh-for"><b>${esc(m.name)}</b> <a href="#" data-sh="fixed">change</a></div>
+      ${eqBoardParts(d, m).filter(p => p.status !== 'received').length ? '<div class="sh-already">Some parts aren’t marked here yet. That’s OK if you didn’t need them.</div>' : ''}
+      <div class="fld"><label>What did you fix? *</label><textarea name="what" placeholder="e.g. Replaced the pump and cleaned the coils"></textarea></div>
+      <label class="sh-tick"><input type="checkbox" name="tested"> I tested it and it works *</label>
+      <div class="rq-err" id="rqErr"></div><button type="button" class="btn ok wide" data-sh="send-fixed">Mark fixed</button>`}`;
+  }
+  rqBox().innerHTML = `<form class="rq sh" autocomplete="off" onsubmit="return false">${top}${h}</form>`;
+  shWire();
+}
+function shSugWire(inp, d, onPick) {
+  const box = document.getElementById('shSug'); if (!inp || !box) return;
+  const draw = () => {
+    if (SH.m && SH.scr === 'broken') { box.innerHTML = ''; return; }
+    const k = norm(inp.value).replace(/[^a-z0-9]/g, '');
+    const list = k ? d.equipment.filter(m => [m.name, m.serial].some(x => norm(x).replace(/[^a-z0-9]/g, '').includes(k))).slice(0, 6) : [];
+    box.innerHTML = list.map(m => `<button type="button" data-pick="${m.id}"><b>${esc(m.name)}</b> <span class="muted">${esc(eqIdLine(m))}${eqIsOpen(m) ? ' · broken' : ''}</span></button>`).join('');
+  };
+  inp.addEventListener('input', () => { SH.m = null; draw(); onPick(null, true); });
+  box.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b) return; const m = d.equipment.find(x => x.id === b.dataset.pick); inp.value = m.name; box.innerHTML = ''; onPick(m); });
+  draw();
+}
+function shWire() {
+  const fm = rqBox().querySelector('.rq'), d = SH.board ? shView() : null;
+  fm.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (b) { e.preventDefault(); shAct(b.dataset.sh, b.dataset.id, fm); } });
+  fm.querySelectorAll('[data-sh-pic]').forEach(inp => inp.addEventListener('change', async () => { const f = inp.files[0]; if (!f) return; SH.pic = await rqShrink(f); shKeep(fm); shDraw(); }));
+  if (SH.scr === 'broken') shSugWire(shEl(fm, "text"), d, (m, typing) => { SH.text = shEl(fm, "text").value; if (typing) { if (fm.querySelector('.sh-already')) { shKeep(fm); shDraw(); const i = rqBox().querySelector('[name=text]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } return; } SH.m = m?.id || null; shKeep(fm); shDraw(); });
+  if (SH.scr === 'status') shSugWire(shEl(fm, "look"), d, m => { const out = document.getElementById('shLook'); if (!m || !out) return;
+    out.innerHTML = `<div class="sh-m"><div class="sh-m-n">${esc(m.name)}</div><div class="muted small">${esc(eqIdLine(m))}</div><div>${eqIsOpen(m) ? '🔴 Broken: ' + esc(m.note) : '✓ Working'}</div>
+      ${(m.repairs || []).slice().reverse().map(r => `<div class="small">${eqDay(r.brokeAt)} → ${eqDay(r.fixedAt)}: ${esc(r.fixedWhat || r.note || '')}${r.fixedBy ? ' (' + esc(r.fixedBy) + ')' : ''}</div>`).join('') || '<div class="small muted">No repairs yet.</div>'}</div>`; });
+  if (SH.keep) { Object.entries(SH.keep).forEach(([k, v]) => { const el = shEl(fm, k); if (el && el.type !== 'checkbox') el.value = v; }); SH.keep = null; }
+}
+// Keep what was typed across a redraw (picking a picture, picking a machine)
+function shKeep(fm) { SH.keep = {}; ['wrong', 'text', 'item', 'qty', 'link', 'why', 'what'].forEach(k => { const el = shEl(fm, k); if (el && k !== 'text') SH.keep[k] = el.value; }); if (SH.scr === 'note' && shEl(fm, "text")) SH.keep.text = shEl(fm, "text").value; }
+function shEl(fm, n) { return fm.querySelector(`[name="${n}"]`); }
+function shGo(scr, m = null) { SH.scr = scr; SH.m = m; SH.pic = ''; SH.text = ''; SH.msg = ''; shDraw(); window.scrollTo(0, 0); }
+async function shSend(values, okMsg, fm) {
+  const err = document.getElementById('rqErr'); if (err) err.textContent = '';
+  const btn = fm.querySelector('.btn.wide'); if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  const r = await rqCall({ action: 'send', type: 'shop', k: RQ.k, name: shName(), values });
+  if (r.error) { if (btn) { btn.disabled = false; btn.textContent = 'Send'; } if (err) err.textContent = r.error; return; }
+  await shLoad(); SH.scr = 'home'; SH.m = null; SH.pic = ''; SH.text = ''; shDraw(); SH.msg = '';
+  rqBox().querySelector('.rq .rq-sub')?.insertAdjacentHTML('afterend', `<div class="sh-ok">✓ ${esc(okMsg)} The office will see it.</div>`);
+  window.scrollTo(0, 0);
+}
+async function shAct(k, id, fm) {
+  const v = n => (shEl(fm, n)?.value || '').trim();
+  const need = (n, msg) => { const el = shEl(fm, n); if (el && !el.value.trim()) { el.classList.add('need'); document.getElementById('rqErr').textContent = msg; el.focus(); return true; } };
+  const d = SH.board && shView();
+  if (k === 'retry') { await shLoad(); return shDraw(); }
+  if (k === 'savename') { const n = v('nm'); if (!n) return need('nm', 'Type your name.'); localStorage.setItem('office-req-name', n); return shGo('home'); }
+  if (k === 'rename') return shGo('name');
+  if (k === 'home') { await shLoad(); return shGo('home'); }
+  if (k === 'picdel') { shKeep(fm); SH.pic = ''; return shDraw(); }
+  if (['broken', 'part', 'status', 'fixed'].includes(k)) { if (k === 'status') await shLoad(); return shGo(k); }
+  if (k === 'pickpart') return shGo('part', id);
+  if (k === 'pickfixed') return shGo('fixed', id);
+  if (k === 'tonote') return shGo('note', SH.m);
+  if (k === 'arrived') {
+    const p = d.purchases.find(x => x.id === id); if (!p) return;
+    const a = await ask('Did the part come?', `<p>📦 <b>${esc(p.item)}</b></p>`, [{ label: 'Go back', value: null }, { label: '⚠ Wrong or damaged', cls: 'red', value: 'bad' }, { label: '✓ Yes, it’s here', cls: 'ok', value: 'here' }]);
+    if (!a) return;
+    let problem = '', note = '';
+    if (a === 'bad') {
+      const keep = ev => { if (ev.target.id === 'shBad') note = ev.target.value; };
+      document.addEventListener('input', keep);
+      const b = await ask('What happened?', '<textarea id="shBad" placeholder="What is wrong with it?" style="width:100%;min-height:80px"></textarea>', [{ label: 'Go back', value: null }, { label: 'Came damaged', cls: 'red', value: 'damaged' }, { label: 'Wrong part', cls: 'red', value: 'wrong' }]);
+      document.removeEventListener('input', keep);
+      if (!b) return; problem = b;
+    }
+    const r = await rqCall({ action: 'send', type: 'shop', k: RQ.k, name: shName(), values: { act: 'arrived', part: id, problem, note } });
+    if (r.error) return ask('Not sent', `<p>${esc(r.error)}</p>`, [{ label: 'OK', value: null }]);
+    await shLoad(); SH.msg = `${problem ? '⚠ Problem with ' : '✓ '}${esc(p.item)}${problem ? '' : ' marked here'}. The office will see it.`; SH.scr = 'status'; return shDraw();
+  }
+  if (k === 'send-broken') {
+    if (need('text', 'Type the name, number or serial #.') || need('wrong', 'Say what’s wrong.')) return;
+    const m = SH.m ? d.equipment.find(x => x.id === SH.m) : eqFind(v('text'), d.equipment);
+    if (m && eqIsOpen(m)) { SH.m = m.id; shKeep(fm); return shDraw(); }
+    if (!(await ask('Send this?', `<ul class="ask-list"><li>🔴 <b>${esc(m?.name || v('text'))}</b> is broken${m ? '' : ' <span class="muted">(new to the list)</span>'}</li><li>${esc(v('wrong'))}</li>${SH.pic ? '<li>📷 With a picture</li>' : ''}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
+    return shSend({ act: 'broken', equip: m?.id || '', text: m?.name || v('text'), wrong: v('wrong'), photo: SH.pic }, 'Reported.', fm);
+  }
+  if (k === 'send-note') {
+    if (need('text', 'Type the note.')) return;
+    return shSend({ act: 'note', equip: SH.m, text: v('text'), photo: SH.pic }, 'Note sent.', fm);
+  }
+  if (k === 'send-part') {
+    if (need('item', 'Type the part.')) return;
+    const m = d.equipment.find(x => x.id === SH.m);
+    if (!(await ask('Send this part request?', `<ul class="ask-list"><li>📦 <b>${esc(v('item'))}</b>${Number(v('qty')) > 1 ? ' × ' + esc(v('qty')) : ''}</li><li>For ${esc(m?.name || '')}</li>${v('link') ? '<li>With a website link</li>' : ''}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
+    return shSend({ act: 'part', equip: SH.m, item: v('item'), qty: v('qty') || '1', link: v('link'), why: v('why'), photo: SH.pic }, 'Part request sent.', fm);
+  }
+  if (k === 'send-fixed') {
+    if (need('what', 'Say what you fixed.')) return;
+    if (!shEl(fm, "tested").checked) { document.getElementById('rqErr').textContent = 'Tick “I tested it and it works” first.'; return; }
+    const m = d.equipment.find(x => x.id === SH.m);
+    if (!(await ask('Mark it fixed?', `<ul class="ask-list"><li>✅ <b>${esc(m?.name || '')}</b></li><li>${esc(v('what'))}</li><li>Tested and working</li></ul>`, [{ label: 'Go back', value: false }, { label: 'Mark fixed', cls: 'ok', value: true }]))) return;
+    return shSend({ act: 'fixed', equip: SH.m, what: v('what'), tested: true }, 'Marked fixed.', fm);
+  }
+}
+
+// ---------- Older data moves over (nothing is lost) ----------
+const _eqMigrate = migrate;
+migrate = function () {
+  _eqMigrate();
+  if (window.OFFICE_REQ_PAGE) return;
+  db.equipment.forEach(e => {
+    if (e.status === 'schedule' || e.status === 'shop') e.status = 'repair';
+    if (e.status === 'service') e.status = 'working';
+    if (eqIsOpen(e) && !e.repairId) { e.repairId = uid(); e.brokeAt ||= e.at ? ymd(e.at) : today(); }
+    e.notes ||= [];
+    // "Part ordered" typed on the machine (before 2026-11-30 evening) becomes a Purchasing part
+    if (e.partName && eqIsOpen(e)) {
+      db.purchases.push({ id: 'eqp_' + e.id + '_' + e.repairId, item: e.partName, qty: 1, price: Number(e.partCost) || '', link: e.partSite || '', supplierEmail: e.partEmail || '', eta: e.partEta || '', docId: e.partDocId || '',
+        by: 'Office Manager', equipment: e.name, equipId: e.id, repairId: e.repairId, status: 'ordered', at: Date.now(), orderedAt: Date.now() });
+    }
+    if (e.parts && eqIsOpen(e)) e.notes.push({ at: Date.now(), by: '', text: 'Parts: ' + e.parts });
+    ['partName', 'partSite', 'partCost', 'partEta', 'partEmail', 'partDocId', 'parts', 'fixStart'].forEach(k => delete e[k]);
+  });
+  // Purchasing requests typed "for" a machine get tied to its open repair
+  db.purchases.forEach(p => {
+    if (p.equipId || !p.equipment || ['received', 'declined'].includes(p.status)) return;
+    const e = eqFind(p.equipment); if (e && eqIsOpen(e)) { p.equipId = e.id; p.repairId = e.repairId; }
+  });
+};
+
+// The shop QR code
+QR_TYPES.shop = { ico: '🔧', label: 'Shop equipment', list: 'equipment', page: 'shop', fields: () => [], staff: [], prefill: null, words: 'Scan to report broken equipment, ask for a part or mark it fixed' };
+
+Object.assign(actions, {
+  eqNeeds: () => eqNeedsWin(),
+  eqFind: () => eqFindWin(),
+  eqQr: () => qrPrintCodes([{ type: 'shop', fill: '', words: QR_TYPES.shop.words }]),
+  purOpenEq: async el => { await purOpen(el.dataset.id); eqRedrawAll(); }
+});

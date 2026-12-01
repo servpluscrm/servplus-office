@@ -87,6 +87,7 @@ function qrUrl(type, fill) { return `${QR_SITE}/?req=${type}&k=${qrKey()}${fill 
 
 // ---------- Filing what staff sent ----------
 function qrSummary(type, v) {
+  if (type === 'shop') return v.summary || '';
   if (type === 'supplies') return `${v.item || ''}${Number(v.qty) > 1 ? ' × ' + num(v.qty) : ''}`;
   if (type === 'equipment') return `${v.name || ''}${v.note ? ': ' + v.note : ''}`;
   if (type === 'truck') return `Truck ${v.truck || ''}${v.mileage ? ' · ' + num(v.mileage) + ' mi' : ''}: ${v.request || ''}`;
@@ -94,6 +95,7 @@ function qrSummary(type, v) {
   return '';
 }
 function qrFile(r) {
+  if (r.type === 'shop') return qrShopFile(r);                          // equipment.js
   const T = QR_TYPES[r.type]; if (!T) return;
   if (db.staffReqs.some(x => x.id === r.id)) return;                  // already filed (the other computer did it)
   const names = new Set(T.fields().map(f => f.name)), v = {};
@@ -142,6 +144,7 @@ let srTab = 'new';
 function srOpenRec(r) {
   if (r.type === 'supplies') return purOpen(r.recId);
   if (r.type === 'equipment') return eqOpen(r.recId);
+  if (r.type === 'shop') return r.recId ? eqOpen(r.recId) : (location.hash = '#/shop');
   if (r.type === 'truck') return trOpen(r.recId);
   location.hash = '#/calendar';
 }
@@ -379,6 +382,7 @@ async function rqCall(body) {
 async function rqLocalCall(body) {
   const d = await loadDb();
   if (!d?.settings?.qrKey || d.settings.qrKey !== body.k) return { error: 'This QR code is no longer active. Ask the office for a new one.' };
+  if (body.action === 'shop') return { board: shopBoard(d) };
   const form = d.qrForms?.[body.type]; if (!form) return { error: 'This request form isn’t set up yet. Ask the office.' };
   if (body.action === 'form') return { form };
   (d.qrIn ||= []).push({ id: uid(), type: body.type, name: body.name, values: body.values, at: Date.now() });
@@ -398,6 +402,7 @@ async function reqPageStart() {
   document.title = 'SERVPLUS request';
   const q = new URLSearchParams(location.search);
   Object.assign(RQ, { type: q.get('req') || '', k: q.get('k') || '', f: q.get('f') || '' });
+  if (RQ.type === 'shop') return shopPageStart();                     // equipment.js
   rqBox().innerHTML = '<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">Opening the form…</div></div>';
   const r = await rqCall({ action: 'form', type: RQ.type, k: RQ.k });
   if (r.error) { rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">${esc(r.error)}</div>${r.offline ? '<button class="btn pri wide" onclick="location.reload()">Try again</button>' : ''}</div>`; return; }
