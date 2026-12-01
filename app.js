@@ -528,7 +528,7 @@ async function purNew(pre) {
   db.purchases.push({ id: uid(), ...v, status: 'pending', at: Date.now() });
   await saveDb(); render(); toast('✓ Request added');
 }
-async function purOpen(id) {
+async function purOpen(id, pick) {   // pick = do that action straight away (the machine file's part buttons)
   const p = byId(db.purchases, id); if (!p) return;
   const st = PUR_STATUS[p.status];
   const rep = repeatCount(p.item, p.id);
@@ -548,7 +548,7 @@ async function purOpen(id) {
     <div class="small muted">Asked by ${esc(p.by || '—')} on ${fmtWhen(p.at)}${p.orderedAt ? ' · ordered ' + fmtWhen(p.orderedAt) : ''}${p.receivedAt ? ' · received ' + fmtWhen(p.receivedAt) : ''}</div>
     ${p.note ? `<div style="margin-top:6px">${esc(p.note)}</div>` : ''}
     ${rep ? `<div class="alert amb" style="margin:8px 0 0">🔁 Ordered ${rep}× in the last 30 days.</div>` : ''}</div></div>`;
-  const a = await ask('Purchase request', html, btns.concat([{ label: 'Close', value: null }]));
+  const a = pick || await ask('Purchase request', html, btns.concat([{ label: 'Close', value: null }]));
   if (!a) return;
   if (a === 'edit') {
     const v = await form('Edit purchase request', purFields(), p, { onDelete: async () => { if (await sure('Delete this request?', [esc(p.item)], 'Delete')) { db.purchases = db.purchases.filter(x => x !== p); await saveDb(); render(); return true; } } });

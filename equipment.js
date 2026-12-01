@@ -126,9 +126,9 @@ views.shop = {
 };
 
 // A plain window that redraws itself (the machine file, lists)
-function eqWin(title, draw) {
+function eqWin(title, draw, cls = '') {
   const bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal eq-win" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>${esc(title)}</h3><button class="modal-x" data-x>✕ Close</button></div><div class="modal-body"></div></div>`;
+  bg.innerHTML = `<div class="modal eq-win ${cls}" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>${esc(title)}</h3><button class="modal-x" data-x>✕ Close</button></div><div class="modal-body"></div></div>`;
   const body = bg.querySelector('.modal-body');
   const close = () => { bg.remove(); document.removeEventListener('keydown', key); };
   const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) close(); };
@@ -152,42 +152,126 @@ function eqNeedsWin(watch) {
 // ---------- The machine file ----------
 const eqWins = new Set();
 function eqRedrawAll() { eqWins.forEach(w => w.bg.isConnected ? w.redraw() : eqWins.delete(w)); }
+// The machine file, laid out as cards (owner 2026-12-01, from their mock-up: "this looks like data entry"):
+// left = the machine, its status, the repair timeline; right = parts (each with its own buttons), notes, history.
+const eqMenus = new Set();   // part cards with their ⋯ menu open
+function eqWhen(t) { return t ? (typeof t === 'number' ? fmtWhen(t) : eqDay(t)) : ''; }
+// The repair as steps, worked out from what happened (nothing typed)
+function eqSteps(src) {
+  const ps = src.parts.filter(p => !p.sent && p.status !== 'declined');
+  const has = ps.length > 0, fixed = !!src.fixedAt;
+  const all = f => has && ps.every(f);
+  const by = (when, who) => [when, who].filter(Boolean).join(' · ');
+  const first = (k) => ps.map(p => p[k]).filter(Boolean).sort()[0];
+  const orderedAll = all(p => ['ordered', 'received'].includes(p.status));
+  const hereAll = all(p => p.status === 'received' && !p.problem);
+  const owner = ps.some(p => p.status === 'owner');
+  const late = ps.some(p => eqPartState(p).k === 'late'), bad = ps.some(p => p.problem);
+  const eta = ps.filter(p => p.status === 'ordered' && p.eta).map(p => p.eta).sort().pop();
+  const steps = [
+    { t: 'Broken equipment reported', s: 'Someone scans the QR code and says what’s wrong.', done: true, who: by(eqDay(src.brokeAt), src.brokeBy) },
+    { t: 'Part requested', s: 'The shop asks for the part it needs.', done: has, skip: !has && fixed, who: has ? by(eqWhen(first('at')), ps[0].by) : '' },
+    { t: 'Waiting for purchase', s: owner ? 'Waiting on the owner to say yes.' : 'The office manager approves and buys the part.', done: orderedAll, skip: !has && fixed, who: orderedAll ? by(eqWhen(first('orderedAt')), '') : '' },
+    { t: 'Part ordered · waiting for delivery', s: bad ? '⚠ A part came wrong or damaged.' : late ? '⚠ The delivery is late.' : eta ? 'Coming ' + fmtDay(eta) + '.' : 'Tracking the order and the delivery date.', done: hereAll, skip: !has && fixed, warn: bad || late, who: hereAll ? by(eqWhen(first('receivedAt')), ps.find(p => p.receivedBy)?.receivedBy) : '' },
+    { t: 'Part arrived · ready to fix', s: 'The shop is told the part is here.', done: fixed && has, skip: !has && fixed, who: '' },
+    { t: 'Fixed · back in service', s: 'The shop fixes it, tests it and marks it fixed.', done: fixed, who: fixed ? by(eqDay(src.fixedAt), src.fixedBy) + (src.tested ? ' · tested ✓' : '') : '' }
+  ];
+  if (!has && !fixed) steps[1].s = 'The shop fixes it, or asks for a part it needs.';
+  const cur = steps.findIndex(x => !x.done && !x.skip);
+  steps.forEach((x, i) => { x.cur = i === cur; });
+  return steps;
+}
+function eqTimelineHtml(src) {
+  return `<div class="eqt">${eqSteps(src).map((x, i) => `<div class="eqt-step ${x.done ? 'done' : x.cur ? 'cur' : x.skip ? 'skip' : ''}${x.warn ? ' warn' : ''}">
+    <div class="eqt-dot">${x.done ? '✓' : i + 1}</div>
+    <div class="eqt-txt"><div class="eqt-t">${i + 1}. ${esc(x.t)}${x.cur ? ' <span class="eqt-now">Current step</span>' : ''}</div>
+      <div class="eqt-s">${x.skip ? 'No part needed.' : esc(x.s)}</div>${x.who ? `<div class="eqt-who">${esc(x.who)}</div>` : ''}</div></div>`).join('')}</div>`;
+}
+function eqPartCard(e, p) {
+  const st = eqPartState(p);
+  const toOrder = ['pending', 'approved'].includes(p.status) && !p.sent;
+  const pill = p.sent ? st.label : toOrder ? 'Needs ordering' : st.label;
+  const cls = toOrder ? 'amb' : st.cls || 'blu';
+  let main = '';
+  if (toOrder) main = `<button class="btn pri" data-eqf="p-order" data-id="${p.id}">🛒 Order part</button>`;
+  else if (p.status === 'ordered' && p.problem) main = `<button class="btn pri" data-eqf="p-order" data-id="${p.id}">🛒 Ordered a new one</button>`;
+  else if (p.status === 'ordered') main = `<button class="btn pri" data-eqf="arrived" data-id="${p.id}">📦 Part arrived</button>`;
+  const link = p.link ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">↗ Open purchase link</a>` : '';
+  const menu = [['p-see', '📄 See the full request'], ['p-edit', '✏️ Edit the request']];
+  if (p.status === 'ordered' && !p.problem) menu.push(['p-order', '📅 Change delivery date']);
+  if (['ordered', 'received'].includes(p.status)) menu.push(['p-bad', '⚠ Wrong or damaged']);
+  if (p.status === 'pending') menu.push(['p-owner', '👤 Send to owner']);
+  if (toOrder) menu.push(['p-decline', '✗ Decline']);
+  const cost = purTotal(p);
+  const extra = [p.partNo ? 'Part # ' + esc(p.partNo) : '', p.supplier ? 'From ' + esc(p.supplier) : '', p.eta && p.status === 'ordered' ? '📅 Coming ' + fmtDay(p.eta, true) : '',
+    p.status === 'received' ? '✓ Here ' + eqWhen(p.receivedAt) + (p.receivedBy ? ' · ' + esc(p.receivedBy) : '') : ''].filter(Boolean).join(' · ');
+  return `<div class="eqpc st-${st.k}${eqMenus.has(p.id) ? ' menu-on' : ''}${toOrder ? ' st-order' : ''}">
+    <div class="eqpc-top">${p.photo ? `<img class="eqpc-pic" ${picAttr(p.photo)}>` : '<div class="eqpc-pic eqpc-ico">📦</div>'}
+      <div class="eqpc-main"><div class="eqpc-name">${esc(p.item)}</div><div class="eqpc-for">🔧 For: ${esc(e.name)}</div>${p.note ? `<div class="eqpc-note">${esc(p.note)}</div>` : ''}</div>
+      <span class="pill ${cls}">${esc(pill)}</span></div>
+    ${p.problem ? `<div class="eqpc-warn">⚠ ${p.problem === 'damaged' ? 'Came damaged' : 'Wrong part'}${p.problemBy ? ' · ' + esc(p.problemBy) : ''}${p.problemNote ? ': ' + esc(p.problemNote) : ''}</div>` : ''}
+    <div class="eqpc-grid"><div><span>Quantity</span><b>${num(p.qty || 1)}</b></div>
+      <div><span>Requested</span><b>📅 ${eqWhen(p.at) || '—'}</b>${p.by ? `<small>by ${esc(p.by)}</small>` : ''}</div>
+      <div><span>${['ordered', 'received'].includes(p.status) ? 'Cost' : 'Estimated cost'}</span><b>${cost ? money(cost) : '—'}</b>${Number(p.qty) > 1 && p.price ? `<small>${money(p.price)} each</small>` : ''}</div></div>
+    ${extra ? `<div class="eqpc-extra">${extra}</div>` : ''}
+    <div class="eqpc-btns">${main}${link}<button class="btn eqpc-more" data-eqf="p-menu" data-id="${p.id}" title="More">⋯</button></div>
+    <div class="eqpc-menu">${menu.map(([k, l]) => `<button data-eqf="${k}" data-id="${p.id}">${l}</button>`).join('')}</div>
+  </div>`;
+}
 function eqFileHtml(e) {
   const open = eqIsOpen(e), ps = open ? eqBoardParts(db, e) : [];
-  const hist = (e.repairs || []).slice().reverse();
+  const hist = (e.repairs || []).slice().reverse(), last = hist[0];
   const tot = hist.reduce((a, r) => a + (Number(r.cost) || 0), 0), days = hist.reduce((a, r) => a + (Number(r.days) || 0), 0);
-  let state;
-  if (!open) state = `<span class="pill grn">Working${e.fixedAt ? ' · fixed ' + eqDay(e.fixedAt) : ''}</span>`;
-  else if (eqReady(db, e)) state = '<span class="eq-ready">All parts here · Ready to fix</span>';
-  else state = `<span class="pill red">Broken · ${eqDaysTxt(eqDaysOut(e.brokeAt))} out</span>`;
-  const note = n => `<div class="eq-note"><div>${esc(n.text)}</div>${n.photo ? `<img class="thumb" ${picAttr(n.photo)}>` : ''}<div class="muted small">${esc(n.by || '')}${n.at ? ' · ' + fmtWhen(n.at) : ''}</div></div>`;
-  return `<div class="eq-file-top">${e.photo ? `<img class="eq-file-pic" ${picAttr(e.photo)}>` : ''}<div>
-      <div class="eq-file-name">${esc(e.name)}</div><div class="muted">${esc([eqIdLine(e), e.brand, e.model].filter(Boolean).join(' · ') || 'No type or serial # yet')}</div>
-      <div style="margin-top:6px">${state}</div></div></div>
+  const out = eqDaysOut(e.brokeAt), ready = open && eqReady(db, e), waiting = open && eqCol(db, e) === 'waiting';
+  const status = !open ? `<div class="eqf-status ok"><b>✓ Working</b>${e.fixedAt ? `<span>Fixed ${eqDay(e.fixedAt)}</span>` : '<span>In service</span>'}</div>`
+    : ready ? `<div class="eqf-status ready"><b>✓ Ready to fix</b><span>All parts are here</span><span>📅 ${eqDaysTxt(out)} out of service</span></div>`
+    : `<div class="eqf-status ${waiting ? 'wait' : 'bad'}"><b>${waiting ? '📦 Waiting on parts' : '🔧 Broken'}</b><span>📅 ${eqDaysTxt(out)} out of service</span></div>`;
+  const facts = open
+    ? [['📅', 'Reported', eqDay(e.brokeAt) + (e.brokeBy ? ' by ' + esc(e.brokeBy) : '')], ['⚠', 'Problem', esc(e.note || '—')], ['🏷', 'Repair cost (est.)', money(eqCost(db, e))]]
+    : [['🔁', 'Repairs', String(hist.length)], ['⏱', 'Days out in all', String(days)], ['🏷', 'Spent on parts', money(tot)]];
+  const src = open ? { brokeAt: e.brokeAt, brokeBy: e.brokeBy, parts: ps }
+    : last ? { brokeAt: last.brokeAt, brokeBy: last.brokeBy, parts: (last.partIds || []).map(id => byId(db.purchases, id)).filter(Boolean), fixedAt: last.fixedAt, fixedBy: last.fixedBy, tested: last.tested } : null;
+  const notes = (open ? e.notes || [] : []).slice().reverse();
+  const ini = s => esc(String(s || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase());
+  const card = (ico, title, btn, body) => `<div class="eqf-card"><div class="eqf-h"><span>${ico} ${title}</span>${btn || ''}</div>${body}</div>`;
+  const left = `<div class="eqf-card eqf-top">
+      <div class="eqf-head">${e.photo ? `<img class="eqf-pic" ${picAttr(e.photo)}>` : '<div class="eqf-pic eqf-ico">🔧</div>'}
+        <div class="eqf-id"><div class="eqf-name">${esc(e.name)}</div><div class="eqf-kind">${esc(e.kind || 'Type not set')}</div>
+          <div class="eqf-serial">Serial #: <span class="eqf-chip${e.serial ? ' has' : ''}">${esc(e.serial || 'Not on file')}</span></div>
+          ${e.brand || e.model ? `<div class="eqf-kind">${esc([e.brand, e.model].filter(Boolean).join(' · '))}</div>` : ''}</div>
+        ${status}</div>
+      <div class="eqf-facts">${facts.map(([i, l, v]) => `<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div>
+      <div class="eqf-acts">${open ? `<button class="btn ok" data-eqf="fixed">✓ Mark fixed</button>` : '<button class="btn red" data-eqf="broken">🔴 Report broken</button>'}<button class="btn" data-eqf="details">✏️ Edit details</button></div></div>
     ${e.review ? `<div class="alert amb">Reported from the shop as “${esc(e.name)}”. Check the name and serial #, then <button class="btn sm" data-eqf="details">✏️ Fix the details</button> or <button class="btn sm" data-eqf="reviewed">✓ It's right</button></div>` : ''}
-    ${open ? `<div class="eq-sec"><div class="eq-lbl">What's wrong</div><div>${esc(e.note || '—')}</div><div class="muted small">Reported ${eqDay(e.brokeAt)}${e.brokeBy ? ' by ' + esc(e.brokeBy) : ''}</div>
-      ${(e.notes || []).map(note).join('')}</div>
-      <div class="eq-sec"><div class="eq-lbl">Parts</div>${ps.map(p => `<div class="eqf-part click" data-eqf="part" data-id="${p.id}">${eqPartLine(p, true)}${p.status === 'ordered' && !p.problem ? `<button class="btn sm" data-eqf="arrived" data-id="${p.id}">📦 Part arrived</button>` : ''}</div>`).join('') || '<div class="muted">No parts asked for.</div>'}</div>` : ''}
-    <div class="btn-row eq-file-btns">${open ? `<button class="btn" data-eqf="part-new">📦 Request a part</button><button class="btn" data-eqf="note">📝 Add a note</button><button class="btn ok" data-eqf="fixed">✓ Mark fixed</button>`
-      : '<button class="btn red" data-eqf="broken">🔴 Report broken</button>'}<button class="btn" data-eqf="details">✏️ Edit details</button></div>
-    <div class="eq-sec"><div class="eq-lbl">Repair history</div>
-      ${hist.length ? `<div class="muted small" style="margin-bottom:6px">${hist.length} repair${hist.length > 1 ? 's' : ''} · ${money(tot)} in parts · ${days} days out in all</div>` + hist.map(r => `<div class="eq-hist">
-        <div><b>${eqDay(r.brokeAt)} → ${eqDay(r.fixedAt)}</b> <span class="muted">· ${eqDaysTxt(r.days || 0)} out${r.cost ? ' · ' + money(r.cost) : ''}</span></div>
+    ${card('🛠', open ? 'Repair timeline' : last ? 'Last repair' : 'Repair timeline', '', src ? eqTimelineHtml(src) : '<div class="eqf-empty">No repairs yet.</div>')}`;
+  const right = (open ? card('📦', 'Parts requested', '<button class="btn pri sm" data-eqf="part-new">+ Request a part</button>', ps.map(p => eqPartCard(e, p)).join('') || '<div class="eqf-empty">No parts asked for.</div>')
+      + card('💬', 'Notes', '<button class="btn sm" data-eqf="note">+ Add note</button>', notes.map(n => `<div class="eqf-note"><div class="eqf-av">${ini(n.by)}</div><div><div class="eqf-note-h"><b>${esc(n.by || '—')}</b> <span>${n.at ? fmtWhen(n.at) : ''}</span></div><div>${esc(n.text)}</div>${n.photo ? `<img class="thumb" ${picAttr(n.photo)}>` : ''}</div></div>`).join('') || '<div class="eqf-empty">No notes yet.</div>') : '')
+    + card('🕘', 'Repair history', '', hist.length ? `<div class="eqf-sum">${hist.length} repair${hist.length > 1 ? 's' : ''} · ${money(tot)} in parts · ${days} days out in all</div>` + hist.map(r => `<div class="eqf-hist">
+        <div class="eqf-hist-h"><b>${eqDay(r.brokeAt)} → ${eqDay(r.fixedAt)}</b><span>${eqDaysTxt(r.days || 0)} out${r.cost ? ' · ' + money(r.cost) : ''}</span></div>
         <div>❌ ${esc(r.note || '—')}${r.brokeBy ? ` <span class="muted small">(${esc(r.brokeBy)})</span>` : ''}</div>
         <div>✓ ${esc(r.fixedWhat || '—')}${r.fixedBy ? ` <span class="muted small">(fixed by ${esc(r.fixedBy)}${r.tested ? ', tested' : ''})</span>` : ''}</div>
         ${(r.partIds || []).map(id => byId(db.purchases, id)).filter(Boolean).map(p => `<div class="small muted">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}${purTotal(p) ? ' · ' + money(purTotal(p)) : ''}</div>`).join('')}
-        ${(r.notes || []).map(n => `<div class="small muted">📝 ${esc(n.text)} · ${esc(n.by || '')}</div>`).join('')}</div>`).join('') : '<div class="muted">No repairs yet.</div>'}</div>`;
+        ${(r.notes || []).map(n => `<div class="small muted">📝 ${esc(n.text)} · ${esc(n.by || '')}</div>`).join('')}</div>`).join('') : '<div class="eqf-empty">📄 No repairs yet.</div>');
+  return `<div class="eqf"><div class="eqf-col">${left}</div><div class="eqf-col">${right}</div></div>`;
 }
 async function eqOpen(id) {
   const e = byId(db.equipment, id); if (!e) return;
-  const w = eqWin('🔧 ' + e.name, () => byId(db.equipment, id) ? eqFileHtml(e) : '<div class="empty">This machine was deleted.</div>');
+  const w = eqWin('🔧 ' + e.name, () => byId(db.equipment, id) ? eqFileHtml(e) : '<div class="empty">This machine was deleted.</div>', 'eq-win-file');
   eqWins.add(w);
   w.bg.addEventListener('click', async ev => {
-    const b = ev.target.closest('[data-eqf]'); if (!b) return;
+    const b = ev.target.closest('[data-eqf]');
+    if (!b) { if (eqMenus.size && !ev.target.closest('.eqpc-menu')) { eqMenus.clear(); w.redraw(); } return; }
     ev.stopPropagation();
     const k = b.dataset.eqf, p = b.dataset.id && byId(db.purchases, b.dataset.id);
-    if (k === 'part' && p && !ev.target.closest('[data-eqf="arrived"]')) await purOpen(p.id);
+    if (k === 'p-menu') { const on = eqMenus.has(p.id); eqMenus.clear(); if (!on) eqMenus.add(p.id); return w.redraw(); }
+    eqMenus.clear(); w.redraw();
     if (k === 'arrived' && p) await eqArrived(p);
+    if (k === 'p-bad' && p) await eqArrived(p);
+    if (k === 'p-order' && p) await purOpen(p.id, 'order');
+    if (k === 'p-see' && p) await purOpen(p.id);
+    if (k === 'p-edit' && p) await purOpen(p.id, 'edit');
+    if (k === 'p-owner' && p) await purOpen(p.id, 'owner');
+    if (k === 'p-decline' && p) await purOpen(p.id, 'decline');
     if (k === 'part-new') await eqPartNew(e);
     if (k === 'note') await eqNote(e);
     if (k === 'fixed') await eqFixed(e.id);
