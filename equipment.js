@@ -267,7 +267,7 @@ function eqFileHtml(e) {
           ${e.brand || e.model ? `<div class="eqf-kind">${esc([e.brand, e.model].filter(Boolean).join(' · '))}</div>` : ''}</div>
         ${status}</div>
       <div class="eqf-facts">${facts.map(([i, l, v]) => `<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div>
-      <div class="eqf-acts">${open ? `<button class="btn ok" data-eqf="fixed">✓ Mark fixed</button>` : '<button class="btn red" data-eqf="broken">🔴 Report broken</button>'}<button class="btn" data-eqf="details">✏️ Edit details</button></div></div>
+      <div class="eqf-acts">${open ? `<button class="btn ok" data-eqf="fixed">✓ Mark fixed / Serviced</button>` : '<button class="btn red" data-eqf="broken">🔴 Report broken</button>'}<button class="btn" data-eqf="details">✏️ Edit details</button></div></div>
     ${e.review ? `<div class="alert amb">Reported from the shop as “${esc(e.name)}”. Check the name and serial #, then <button class="btn sm" data-eqf="details">✏️ Fix the details</button> or <button class="btn sm" data-eqf="reviewed">✓ It's right</button></div>` : ''}
     ${card('🛠', open ? 'Repair timeline' : last ? 'Last repair' : 'Repair timeline', '', src ? eqTimelineHtml(src) : '<div class="eqf-empty">No repairs yet.</div>')}`;
   const right = (open ? card('📦', 'Parts requested', '<button class="btn pri sm" data-eqf="part-new">+ Request a part</button>', ps.map(p => eqPartCard(e, p)).join('') || '<div class="eqf-empty">No parts asked for.</div>')
@@ -408,12 +408,12 @@ function eqCloseRepair(e, v) {
 }
 async function eqFixed(id) {
   const e = byId(db.equipment, id); if (!e) return;
-  const v = await form('Mark fixed · ' + e.name, [
+  const v = await form('Mark fixed / Serviced · ' + e.name, [
     { name: 'fixedWhat', label: 'What was fixed', type: 'textarea', required: true, placeholder: 'e.g. Replaced the pump and cleaned the coils' },
     { name: 'fixedBy', label: 'Fixed by', half: true, required: true, list: [...new Set(db.equipment.flatMap(x => [x.fixedBy, ...(x.repairs || []).map(r => r.fixedBy)]).filter(Boolean))] },
     { name: 'fixedAt', label: 'Fixed on', type: 'date', required: true, half: true },
     { name: 'tested', label: 'Tested', type: 'check', text: 'It was tested and it works' }
-  ], { fixedAt: today() }, { saveLabel: 'Mark fixed', check: o => o.tested ? '' : 'Tick “It was tested and it works” first' });
+  ], { fixedAt: today() }, { saveLabel: 'Mark fixed / Serviced', check: o => o.tested ? '' : 'Tick “It was tested and it works” first' });
   if (!v) return;
   const open = eqBoardParts(db, e).filter(p => p.status !== 'received');
   const lines = [esc(e.name), 'Fixed ' + eqDay(v.fixedAt) + ' by ' + esc(v.fixedBy), esc(v.fixedWhat)];
@@ -633,7 +633,7 @@ function shDraw() {
         <button type="button" class="sh-b red" data-sh="broken"><b>🔴 Report broken</b><span>Something isn’t working</span></button>
         <button type="button" class="sh-b" data-sh="part"><b>📦 Request a part</b><span>Ask the office to order one</span></button>
         <button type="button" class="sh-b" data-sh="status"><b>🔎 Check status</b><span>${open.length} broken${late ? ` · <em>${late} late</em>` : ''} · part arrived</span></button>
-        <button type="button" class="sh-b grn" data-sh="fixed"><b>✅ Mark fixed</b><span>It works again</span></button></div>`;
+        <button type="button" class="sh-b grn" data-sh="fixed"><b>✅ Mark fixed / Serviced</b><span>It works again</span></button></div>`;
   } else if (SH.scr === 'broken') {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
     const already = m && eqIsOpen(m);
@@ -662,12 +662,12 @@ function shDraw() {
       <div class="sh-lbl">Look up a machine</div><div class="fld"><input name="look" placeholder="Name, number or serial #" autocomplete="off"><div class="sh-sug" id="shSug"></div></div><div id="shLook"></div>`;
   } else if (SH.scr === 'fixed') {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
-    h = `${back}<h1>✅ Mark fixed</h1>${!m ? shPicker(d, 'pickfixed') : `<div class="sh-for"><b>${esc(m.name)}</b> <a href="#" data-sh="fixed">change</a></div>
+    h = `${back}<h1>✅ Mark fixed / Serviced</h1>${!m ? shPicker(d, 'pickfixed') : `<div class="sh-for"><b>${esc(m.name)}</b> <a href="#" data-sh="fixed">change</a></div>
       ${shWhoHtml()}
       ${eqBoardParts(d, m).filter(p => p.status !== 'received').length ? '<div class="sh-already">Some parts aren’t marked here yet. That’s OK if you didn’t need them.</div>' : ''}
       <div class="fld"><label>What did you fix? *</label><textarea name="what" placeholder="e.g. Replaced the pump and cleaned the coils"></textarea></div>
       <label class="sh-tick"><input type="checkbox" name="tested"> I tested it and it works *</label>
-      <div class="rq-err" id="rqErr"></div><button type="button" class="btn ok wide" data-sh="send-fixed">Mark fixed</button>`}`;
+      <div class="rq-err" id="rqErr"></div><button type="button" class="btn ok wide" data-sh="send-fixed">Mark fixed / Serviced</button>`}`;
   }
   rqBox().innerHTML = `<form class="rq sh" autocomplete="off" onsubmit="return false">${top}${h}</form>`;
   shWire();
