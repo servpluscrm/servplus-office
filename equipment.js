@@ -631,7 +631,6 @@ async function shAct(k, id, fm) {
     if (needWho() || need('text', 'Type the name, number or serial #.') || need('wrong', 'Say what’s wrong.')) return;
     const m = SH.m ? d.equipment.find(x => x.id === SH.m) : eqFind(v('text'), d.equipment);
     if (m && eqIsOpen(m)) { SH.m = m.id; shKeep(fm); return shDraw(); }
-    if (!(await ask('Send this?', `<ul class="ask-list"><li>🔴 <b>${esc(m?.name || v('text'))}</b> is broken${m ? '' : ' <span class="muted">(new to the list)</span>'}</li><li>${esc(v('wrong'))}</li>${SH.pic ? '<li>📷 With a picture</li>' : ''}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
     return shSend({ act: 'broken', equip: m?.id || '', text: m?.name || v('text'), wrong: v('wrong'), photo: SH.pic }, 'Reported.', fm);
   }
   if (k === 'send-note') {
