@@ -84,24 +84,42 @@ function eqPartLine(p, office) {
   return `<div class="eqp ${st.k === 'late' || st.k === 'problem' ? 'eqp-bad' : ''}"><span class="eqp-t">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</span>
     <span class="pill ${st.cls}">${esc(st.label)}</span>${office && purTotal(p) ? ` <span class="muted small">${money(purTotal(p))}</span>` : ''}</div>`;
 }
+// A tile on the Equipment page (owner 2026-12-01, from their mock-up: small picture, status, problem, stage box)
+const EQ_KIND_ICO = { 'Air mover': '🌀', 'Dehumidifier': '💧', 'Air scrubber': '🌬', 'Extractor': '🧽', 'Generator': '⚡', 'Pressure washer': '🚿', 'Trailer': '🚚' };
+function eqPicHtml(e, cls) { return e.photo ? `<img class="${cls}" ${picAttr(e.photo)} alt="">` : `<div class="${cls} eqk-ico">${EQ_KIND_ICO[e.kind] || '🔧'}</div>`; }
+// Where the repair stands, in words: { k, stage, title, sub }
+function eqStage(e) {
+  const ps = eqBoardParts(db, e).filter(p => !p.sent), names = l => l.map(p => p.item).join(', ');
+  const n = (l, w) => `${l.length} part${l.length > 1 ? 's' : ''} ${w} (${names(l)})`;
+  const bad = ps.filter(p => p.problem), late = ps.filter(p => !p.problem && eqPartState(p).k === 'late');
+  const own = ps.filter(p => p.status === 'owner'), ask = ps.filter(p => ['pending', 'approved'].includes(p.status));
+  const ord = ps.filter(p => p.status === 'ordered' && !p.problem);
+  if (!ps.length) return { k: 'gry', stage: 'Waiting on the shop', title: 'No parts asked for', sub: 'The shop fixes it or asks for a part' };
+  if (bad.length) return { k: 'red', stage: 'Part came wrong or damaged', title: 'Wrong or damaged part', sub: n(bad, 'to replace') };
+  if (late.length) return { k: 'red', stage: 'Waiting for delivery', title: 'Delivery late', sub: n(late, 'late') };
+  if (ask.length) return { k: 'amb', stage: 'Needs part ordered', title: 'Needs ordering', sub: n(ask, 'requested') };
+  if (own.length) return { k: 'amb', stage: 'Waiting on the owner', title: 'Waiting on the owner', sub: n(own, 'to approve') };
+  if (ord.length) { const eta = ord.map(p => p.eta).filter(Boolean).sort().pop(); return { k: 'blu', stage: 'Waiting for delivery', title: eta ? 'Coming ' + fmtDay(eta) : 'Ordered · no date yet', sub: n(ord, 'ordered') }; }
+  return { k: 'grn', stage: 'Ready to fix', title: 'All parts here', sub: 'Ready for the shop to fix' };
+}
+const EQ_STAGE_ICO = { gry: '🔍', red: '⚠', amb: '🛒', blu: '🚚', grn: '✓' };
 function eqTile(e, col) {
-  const ps = eqBoardParts(db, e), id = eqIdLine(e);
-  const head = `<div class="eq-name">${esc(e.name)}${e.review ? ' <span class="pill amb">Check name</span>' : ''}</div>`;
+  const id = e.serial ? `<div class="eqk-sn">▥ Serial #: ${esc(e.serial)}</div>` : `<div class="eqk-sn">${esc(e.kind || '')}</div>`;
+  const top = (badge) => `<div class="eqk-top">${eqPicHtml(e, 'eqk-pic')}<div class="eqk-main"><div class="eqk-name">${esc(e.name)}</div>${id}${e.review ? '<span class="pill amb">Check name</span>' : ''}</div>${badge}</div>`;
   if (col === 'fixed') {
     const reps = e.repairs || [], r = reps[reps.length - 1] || {}, n = reps.length;
-    return `<div class="eq-tile eq-fixed click" data-action="eqOpen" data-id="${e.id}">${head}<div class="eq-id">${esc(id)}</div>
-      <div class="eq-line">✓ Fixed ${eqDay(e.fixedAt)}${e.fixedBy ? ' by <b>' + esc(e.fixedBy) + '</b>' : ''}</div>
-      <div class="eq-line">${esc(e.fixedWhat || '—')}</div>
-      <div class="eq-line muted small">${r.cost ? money(r.cost) + ' · ' : ''}${eqDaysTxt(r.days || 0)} out${n >= 2 ? ` · <b>${n === 2 ? '2nd' : n === 3 ? '3rd' : n + 'th'} repair</b>` : ''}</div></div>`;
+    return `<div class="eqk eqk-fixed click" data-action="eqOpen" data-id="${e.id}">${top(`<div class="eqk-badge grn"><b>✓ Fixed</b><span>${eqDay(e.fixedAt)}</span></div>`)}
+      <div class="eqk-line"><b>Fixed:</b> ${esc(e.fixedWhat || '—')}</div>
+      <div class="eqk-line"><b>By:</b> ${esc(e.fixedBy || '—')}${r.tested || e.tested ? ' · tested ✓' : ''}</div>
+      <div class="eqk-line muted">${r.cost ? money(r.cost) + ' · ' : ''}${eqDaysTxt(r.days || 0)} out${n >= 2 ? ` · <b>${n === 2 ? '2nd' : n === 3 ? '3rd' : n + 'th'} repair</b>` : ''}</div>
+      <button class="eqk-btn">📄 View file</button></div>`;
   }
-  const days = eqDaysOut(e.brokeAt), here = ps.filter(p => p.status === 'received' && !p.problem).length, cost = eqCost(db, e);
-  return `<div class="eq-tile eq-${col === 'broken' ? 'broken' : 'fixing'} click" data-action="eqOpen" data-id="${e.id}">${head}
-    <div class="eq-id">${esc(id)}${id ? ' · ' : ''}<b>${eqDaysTxt(days)}</b> out</div>
-    <div class="eq-line">${esc(e.note || '—')}</div>
-    <div class="eq-line muted small">Reported ${eqDay(e.brokeAt)}${e.brokeBy ? ' by ' + esc(e.brokeBy) : ''}</div>
-    ${ps.map(p => eqPartLine(p)).join('')}
-    ${ps.length > 1 || cost ? `<div class="eq-line small muted">${ps.length > 1 ? `${here} of ${ps.length} parts here` : ''}${ps.length > 1 && cost ? ' · ' : ''}${cost ? money(cost) : ''}</div>` : ''}
-    ${eqReady(db, e) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}</div>`;
+  const s = eqStage(e), days = eqDaysOut(e.brokeAt);
+  return `<div class="eqk eqk-${col} click" data-action="eqOpen" data-id="${e.id}">${top(`<div class="eqk-badge ${col === 'broken' ? 'red' : 'amb'}"><b>${col === 'broken' ? '🔧 Broken' : '📦 Parts'}</b><span>${eqDaysTxt(days)} out</span></div>`)}
+    <div class="eqk-line"><b>Problem:</b> ${esc(e.note || '—')}</div>
+    <div class="eqk-line"><b>Repair stage:</b> ${esc(s.stage)}</div>
+    <div class="eqk-stage ${s.k}"><span class="eqk-si">${EQ_STAGE_ICO[s.k]}</span><div><b>${esc(s.title)}</b><span>${esc(s.sub)}</span></div><span class="eqk-ar">›</span></div>
+    <button class="eqk-btn">📄 ${eqBoardParts(db, e).length ? 'View request' : 'View file'}</button></div>`;
 }
 views.shop = {
   html() {
