@@ -64,6 +64,21 @@ function eqNeeds() {
   add(rev.length, rev.length === 1 ? 'new machine to check' : 'new machines to check', rev.map(e => [e, null]));
   return out;
 }
+// 👀 Watching: good to know, nothing to do (owner 2026-11-30: "act" vs "just know")
+function eqWatching() {
+  const ps = db.purchases.filter(p => p.equipId && p.status !== 'declined' && !p.problem);
+  const mOf = p => byId(db.equipment, p.equipId);
+  const out = [];
+  const add = (n, txt, list) => n && out.push({ txt: `${n} ${txt}`, list });
+  const own = ps.filter(p => p.status === 'owner');
+  add(own.length, own.length === 1 ? 'part waiting on the owner' : 'parts waiting on the owner', own.map(p => [mOf(p), p]));
+  const week = addDays(today(), 7);
+  const soon = ps.filter(p => p.status === 'ordered' && p.eta && p.eta >= today() && p.eta <= week).sort((a, b) => a.eta.localeCompare(b.eta));
+  add(soon.length, soon.length === 1 ? 'part arriving this week' : 'parts arriving this week', soon.map(p => [mOf(p), p]));
+  const ready = db.equipment.filter(e => eqIsOpen(e) && eqReady(db, e));
+  add(ready.length, ready.length === 1 ? 'machine ready for the shop to fix' : 'machines ready for the shop to fix', ready.map(e => [e, null]));
+  return out;
+}
 function eqPartLine(p, office) {
   const st = eqPartState(p);
   return `<div class="eqp ${st.k === 'late' || st.k === 'problem' ? 'eqp-bad' : ''}"><span class="eqp-t">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</span>
@@ -99,10 +114,12 @@ views.shop = {
     const needs = eqNeeds();
     const bar = needs.length ? `<button class="eq-needs" data-action="eqNeeds">⚠ <b>Needs you:</b> ${needs.map(n => esc(n.txt)).join(' · ')} <span>›</span></button>`
       : '<div class="eq-needs ok">✓ Nothing waiting on you</div>';
+    const watch = eqWatching();
+    const wline = watch.length ? `<button class="eq-watch" data-action="eqWatch">👀 <b>Watching</b> (nothing to do): ${watch.map(n => esc(n.txt)).join(' · ')} <span>›</span></button>` : '';
     const col = (k, ico, name, cls, empty) => `<div class="card eq-col">${cardHead(ico, name, `<span class="pill ${cls}">${cols[k].length}</span>`)}
       ${cols[k].map(e => eqTile(e, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
     return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
-      ${bar}
+      ${bar}${wline}
       <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
       <div class="small muted" style="margin-top:8px">Parts are Purchasing requests: they count in the weekly shop budget and are approved and ordered there. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
   }
@@ -121,12 +138,14 @@ function eqWin(title, draw) {
   modalRoot().appendChild(bg); w.redraw();
   return w;
 }
-function eqNeedsWin() {
-  eqWin('Needs you', () => {
-    const needs = eqNeeds();
-    if (!needs.length) return '<div class="empty">✓ Nothing waiting on you.</div>';
+function eqNeedsWin(watch) {
+  eqWin(watch ? '👀 Watching (nothing to do)' : 'Needs you', () => {
+    const needs = watch ? eqWatching() : eqNeeds();
+    if (!needs.length) return `<div class="empty">${watch ? 'Nothing to watch right now.' : '✓ Nothing waiting on you.'}</div>`;
+    const sub = (e, p) => p ? esc(eqPartState(p).label) + (purTotal(p) ? ' · ' + money(purTotal(p)) : '')
+      : watch ? 'All parts are here. The shop fixes it and marks it fixed.' : 'Reported from the shop as “' + esc(e.name) + '”: check the name and serial';
     return needs.map(n => `<div class="eq-nh">${esc(n.txt)}</div>${n.list.map(([e, p]) => `<div class="row click" data-action="${p ? 'purOpenEq' : 'eqOpen'}" data-id="${p ? p.id : e.id}">
-      <div class="row-main"><div class="row-t">${esc(e?.name || p?.equipment || '')}${p ? ' · 📦 ' + esc(p.item) : ''}</div><div class="row-s">${p ? esc(eqPartState(p).label) + (purTotal(p) ? ' · ' + money(purTotal(p)) : '') : 'Reported from the shop as “' + esc(e.name) + '”: check the name and serial'}</div></div><span class="muted">›</span></div>`).join('')}`).join('');
+      <div class="row-main"><div class="row-t">${esc(e?.name || p?.equipment || '')}${p ? ' · 📦 ' + esc(p.item) : ''}</div><div class="row-s">${sub(e, p)}</div></div><span class="muted">›</span></div>`).join('')}`).join('');
   });
 }
 
@@ -651,6 +670,7 @@ migrate = function () {
   });
   // Purchasing requests typed "for" a machine get tied to its open repair
   db.purchases.forEach(p => {
+    if (p.delivery && !p.eta) p.eta = p.delivery;                  // Smart Scan used to keep the date as "delivery"
     if (p.equipId || !p.equipment || ['received', 'declined'].includes(p.status)) return;
     const e = eqFind(p.equipment); if (e && eqIsOpen(e)) { p.equipId = e.id; p.repairId = e.repairId; }
   });
@@ -661,6 +681,7 @@ QR_TYPES.shop = { ico: '🔧', label: 'Shop equipment', list: 'equipment', page:
 
 Object.assign(actions, {
   eqNeeds: () => eqNeedsWin(),
+  eqWatch: () => eqNeedsWin(true),
   eqFind: () => eqFindWin(),
   eqQr: () => qrPrintCodes([{ type: 'shop', fill: '', words: QR_TYPES.shop.words }]),
   purOpenEq: async el => { await purOpen(el.dataset.id); eqRedrawAll(); }

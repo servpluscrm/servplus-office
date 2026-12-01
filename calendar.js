@@ -26,7 +26,7 @@ function dayItems(day) {
   db.bills.filter(b => b.due === day).forEach(b => out.push({ ico: '🧾', text: `${b.vendor} ${money(b.amount)}`, cls: b.paidAt ? 'done' : daysUntil(day) < 0 ? 'late' : 'bill', act: `billOpen" data-id="${b.id}` }));
   db.renewals.filter(r => r.expires === day).forEach(r => out.push({ ico: '🛡️', text: `${r.name} expires`, cls: 'late', act: `rnOpen" data-id="${r.id}` }));
   db.approvals.filter(a => a.status === 'later' && a.laterDate === day).forEach(a => out.push({ ico: '🕒', text: `Owner: ${a.title}`, cls: 'bill', act: `apReview" data-id="${a.id}` }));
-  db.purchases.filter(p => p.delivery === day && p.status === 'ordered').forEach(p => out.push({ ico: '📦', text: `Delivery: ${p.item}`, cls: '', act: `purOpen" data-id="${p.id}` }));
+  db.purchases.filter(p => !p.equipId && (p.eta || p.delivery) === day && p.status === 'ordered').forEach(p => out.push({ ico: '📦', text: `Delivery: ${p.item}`, cls: '', act: `purOpen" data-id="${p.id}` }));
   if (dow === 5) out.push({ ico: '🛒', text: 'Purchasing day', cls: 'rule', act: `calRule" data-k="shop" data-day="${day}` }, { ico: '🥐', text: 'Friday meeting breakfast', cls: 'rule', act: `calRule" data-k="breakfast" data-day="${day}` });
   if (dow === 4) out.push({ ico: '🥤', text: 'Red Bulls for Friday', cls: 'rule', act: `calRule" data-k="redbull" data-day="${day}` });
   if (dow === 0) out.push({ ico: '🌙', text: 'After-hours dispatch', cls: 'rule', act: `calRule" data-k="dispatch" data-day="${day}` });

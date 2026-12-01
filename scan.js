@@ -165,7 +165,15 @@ function scanConfirm(file, ai, n, of) {
       if (k === 'shop_receipt' || k === 'jobsite_receipt') h += pair(fld('amount', 'Total ($)'), fld('doc_date', 'Date', 'date'));
       if (k === 'shop_receipt') h += `<div class="fld"><label>Items (each goes into the shop purchase history)</label>${st.items.map((it, i) => `<div class="scan-item"><input data-it="${i}|name" value="${esc(it.name)}" placeholder="Item"><input data-it="${i}|qty" value="${esc(it.qty || 1)}" placeholder="Qty"><input data-it="${i}|price" value="${esc(it.price || '')}" placeholder="$ each"><button class="btn sm" data-itdel="${i}">✕</button></div>`).join('')}<button class="btn sm" data-itadd>+ Item</button></div>`;
       if (k === 'renewal' || k === 'coi' || k === 'dmv') h += pair(fld('expires', 'Expires', 'date'), fld('amount', 'Cost ($)'));
-      if (k === 'order') h += pair(fld('amount', 'Amount ($)'), fld('due_date', 'Expected delivery', 'date'));
+      if (k === 'order') {
+        // Which request this order is for (owner 2026-11-30: no second, unlinked part when the names don't match)
+        if (st.pur === undefined) st.pur = scanMatchPurchase()?.id || '';
+        const open = db.purchases.filter(p => ['pending', 'approved', 'owner'].includes(p.status) || (p.status === 'ordered' && !p.eta)).sort((a, b) => b.at - a.at);
+        const lbl = p => `📦 ${p.item}${p.equipment ? ' · for ' + p.equipment : ''} · ${PUR_STATUS[p.status].label}${p.status === 'ordered' ? ', no date' : ''}`;
+        h += pair(fld('amount', 'Amount ($)'), fld('due_date', 'Expected delivery', 'date'));
+        h += `<div class="fld"><label>Which request is this for?</label><select data-sc="pur"><option value="">➕ Not on the list: a new order</option>${open.map(p => `<option value="${p.id}" ${p.id === st.pur ? 'selected' : ''}>${esc(lbl(p))}</option>`).join('')}</select><div class="hint">The CRM picks the closest one. Change it if it’s wrong.</div></div>`;
+        if (!st.pur && typeof eqOpenMachines === 'function' && eqOpenMachines().length) h += `<div class="fld"><label>For a broken machine? (optional)</label><select data-sc="equip"><option value="">No</option>${eqOpenMachines().map(e => `<option value="${e.id}" ${e.id === st.equip ? 'selected' : ''}>🔧 ${esc(e.name)}${e.serial ? ' · S/N ' + esc(e.serial) : ''}</option>`).join('')}</select></div>`;
+      }
       if (k === 'payment') h += pair(fld('amount', 'Amount ($)'), fld('doc_date', 'Paid on', 'date'));
       box('[data-sc-fields]').innerHTML = h;
       drawActs();
@@ -180,7 +188,7 @@ function scanConfirm(file, ai, n, of) {
       if (k === 'shop_receipt') out.push(['shop', `Add to this week's shop budget (${money(a)})`, true]);
       if (k === 'jobsite_receipt') out.push(['jobsite', 'Record as jobsite supply spending (for the daily stats)', true]);
       if (k === 'renewal' || k === 'coi' || k === 'dmv') out.push(['renew', 'Track the expiration date with reminders', true]);
-      if (k === 'order') { const p = scanMatchPurchase(); out.push(['order', p ? `Mark "${p.item}" as ordered${v('due_date') ? ', arriving ' + fmtDay(v('due_date')) : ''}` : 'Add it to purchasing as ordered', true]); }
+      if (k === 'order') { const p = byId(db.purchases, st.pur); out.push(['order', p ? `Mark "${p.item}" as ordered${v('due_date') ? ', arriving ' + fmtDay(v('due_date')) : ''}` : 'Add it to purchasing as ordered', true]); }
       if (k === 'payment') { const b = scanMatchBill(); out.push(b ? ['paid', `Mark ${b.vendor} ${money(b.amount)} (due ${fmtDay(b.due)}) as paid`, true] : ['none', 'No unpaid bill matches; it will just be filed', true]); }
       out.push(['save', 'Save the original document', true]);
       return out;
@@ -194,7 +202,23 @@ function scanConfirm(file, ai, n, of) {
       box('[data-sc-warn]').innerHTML = dup ? `<div class="alert red small">⚠️ Possible duplicate: ${esc(dup)}</div>` : '';
     };
     const scanMatchBill = () => { const vn = norm(v('vendor')), a = amount(); return db.bills.find(b => !b.paidAt && vn && (norm(b.vendor).includes(vn) || vn.includes(norm(b.vendor))) && (!a || Math.abs(b.amount - a) < 1)); };
-    const scanMatchPurchase = () => { const it = norm(v('title')), sup = norm(v('vendor')); return db.purchases.find(p => ['pending', 'approved', 'owner'].includes(p.status) && it && (norm(p.item).includes(it) || it.includes(norm(p.item))) && (!sup || !p.supplier || norm(p.supplier) === sup)); };
+    // The closest open request: the item's words, or a broken machine named on the document
+    const scanMatchPurchase = () => {
+      const it = norm(st.title), sup = norm(st.vendor), all = norm([st.title, st.summary, st.vendor].join(' '));
+      const open = db.purchases.filter(p => ['pending', 'approved', 'owner'].includes(p.status) || (p.status === 'ordered' && !p.eta));
+      const words = s => norm(s).split(/[^a-z0-9#]+/).filter(w => w.length > 2);
+      let best = null, top = 0;
+      open.forEach(p => {
+        let sc = 0;
+        if (it && (norm(p.item).includes(it) || it.includes(norm(p.item)))) sc += 5;
+        sc += words(p.item).filter(w => all.includes(w)).length;
+        if (p.equipment && all.includes(norm(p.equipment))) sc += 3;
+        if (sup && p.supplier && norm(p.supplier) === sup) sc += 1;
+        if (p.status === 'ordered') sc -= 1;
+        if (sc > top) { top = sc; best = p; }
+      });
+      return top >= 2 ? best : null;
+    };
     const scanDuplicate = () => {
       const k = st.kind, vn = norm(v('vendor')), inv = norm(v('invoice_no')), a = amount();
       if (k === 'bill') { const b = db.bills.find(b => norm(b.vendor) === vn && ((inv && norm(b.invoiceNo) === inv) || (a && Math.abs(b.amount - a) < 0.01 && b.due === v('due_date')))); if (b) return `${b.vendor} ${money(b.amount)} due ${fmtDay(b.due)} is already in Bills.`; }
@@ -208,7 +232,12 @@ function scanConfirm(file, ai, n, of) {
       if (t.dataset.it) { const [i, f] = t.dataset.it.split('|'); st.items[+i][f] = t.value; const tot = st.items.reduce((s, x) => s + (moneyParse(x.price) || 0) * (Number(x.qty) || 1), 0); if (tot) { st.amount = tot.toFixed(2); const am = bg.querySelector('[data-sc="amount"]'); if (am) am.value = st.amount; } }
       if (t.dataset.sc === 'amount' || t.dataset.sc === 'vendor' || t.dataset.sc === 'title' || t.dataset.sc === 'invoice_no' || t.dataset.sc === 'due_date' || t.dataset.it) drawActs();
     });
-    bg.addEventListener('change', e => { if (e.target.dataset.sc === 'kind') draw(); });
+    bg.addEventListener('change', e => {
+      const k = e.target.dataset.sc;
+      if (k === 'pur') st.pur = e.target.value;
+      if (k === 'equip') st.equip = e.target.value;
+      if (k === 'kind' || k === 'pur') draw();
+    });
     const finish = v2 => { URL.revokeObjectURL(url); bg.remove(); document.removeEventListener('keydown', key); res(v2); };
     const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) finish(n < of ? 'skip' : 'stop'); };
     document.addEventListener('keydown', key);
@@ -223,7 +252,7 @@ function scanConfirm(file, ai, n, of) {
         bg.querySelectorAll('[data-sc]').forEach(i => i.classList.toggle('need', miss.includes(i.dataset.sc)));
         if (miss.length) return toast('Fill in the red boxes first');
         const acts = {}; bg.querySelectorAll('[data-act]').forEach(c => { acts[c.dataset.act] = c.checked; });
-        const out = await scanFile(file, st.kind, Object.fromEntries(['vendor', 'title', 'invoice_no', 'amount', 'due_date', 'doc_date', 'expires'].map(k => [k, v(k)])), st.items, acts, scanMatchBill(), scanMatchPurchase(), ai);
+        const out = await scanFile(file, st.kind, Object.fromEntries(['vendor', 'title', 'invoice_no', 'amount', 'due_date', 'doc_date', 'expires'].map(k => [k, v(k)])), st.items, acts, scanMatchBill(), byId(db.purchases, st.pur), { ...ai, equip: st.pur ? '' : st.equip || '' });
         if (out) { finish('ok'); toast('✓ Filed: ' + out); }
       }
     });
@@ -256,8 +285,16 @@ async function scanFile(file, kind, f, items, acts, bill, pur, ai) {
     db.renewals.push(r); done.push('renewal tracked');
   }
   if (kind === 'order' && acts.order) {
-    if (pur) { pur.status = 'ordered'; pur.orderedAt ||= now; if (f.due_date) pur.delivery = f.due_date; pur.docId = docId; done.push(`"${pur.item}" marked ordered`); }
-    else { db.purchases.push({ id: uid(), item: f.title, qty: 1, price: amt, supplier: f.vendor, by: 'Order email', status: 'ordered', at: now, orderedAt: now, delivery: f.due_date, docId, via: 'scan' }); done.push('order added'); }
+    if (pur) {
+      pur.status = 'ordered'; pur.orderedAt ||= now; if (f.due_date) pur.eta = f.due_date; pur.docId = docId;
+      if (amt && !pur.price) pur.price = amt / (Number(pur.qty) || 1);
+      if (f.vendor && !pur.supplier) pur.supplier = f.vendor;
+      done.push(`"${pur.item}" marked ordered${f.due_date ? ', coming ' + fmtDay(f.due_date) : ''}`);
+    } else if (ai.equip && typeof eqSetPart === 'function') {
+      eqSetPart({ equip: ai.equip, text: f.title, amount: amt || '', date: f.due_date }, docId);
+      const p = db.purchases.find(x => x.docId === docId); if (p && f.vendor && !p.supplier) p.supplier = f.vendor;
+      done.push('part added to the machine');
+    } else { db.purchases.push({ id: uid(), item: f.title, qty: 1, price: amt, supplier: f.vendor, by: 'Order email', status: 'ordered', at: now, orderedAt: now, eta: f.due_date, docId, via: 'scan' }); done.push('order added'); }
   }
   if (kind === 'payment' && acts.paid && bill) { bill.paidAt = now; bill.paidHow = 'Payment confirmation'; bill.paidDocId = docId; done.push(`${bill.vendor} marked paid`); }
   // the original
