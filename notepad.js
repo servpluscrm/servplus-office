@@ -11,8 +11,21 @@ const SP_DEST = {
   bill:    { ico: '🧾', label: 'Bill to pay' },
   shop:    { ico: '🛒', label: 'Shop purchase request' },
   owner:   { ico: '👤', label: 'Ask the owner' },
-  renewal: { ico: '🛡️', label: 'Renewal / expiring' }
+  renewal: { ico: '🛡️', label: 'Renewal / expiring' },
+  part:    { ico: '📦', label: 'Part for broken equipment' }
 };
+// 📦 a part for a broken machine (owner 2026-11-30): pick the machine + cost / delivery day / website / email
+function spMachineSel(x, attr) {
+  return `<select ${attr}="equip" title="Which machine"><option value="">Which machine?</option>${eqOpenMachines().map(e => `<option value="${e.id}" ${e.id === x.equip ? 'selected' : ''}>${esc(e.name)}${e.serial ? ' · S/N ' + esc(e.serial) : ''}</option>`).join('')}</select>`;
+}
+function spPartExtras(x, attr, labels) {
+  const L = (t, h) => labels ? `<label>${t}${h}</label>` : h;
+  return [L('Machine', spMachineSel(x, attr)),
+    L('Expected delivery', `<input type="date" ${attr}="date" value="${esc(x.date || '')}" title="Expected delivery">`),
+    L('Cost', `<input ${attr}="amount" inputmode="decimal" value="${x.amount === '' || x.amount == null ? '' : esc(String(x.amount))}" placeholder="$ cost">`),
+    L('Website', `<input ${attr}="website" value="${esc(x.website || '')}" placeholder="Website">`),
+    L('Email', `<input ${attr}="email" value="${esc(x.email || '')}" placeholder="Email">`)];
+}
 const SP_MONEY_RE = /\$\s?(\d[\d,]*(\.\d{1,2})?)|\b(\d[\d,]*(\.\d{2})?)\s?(dollars|bucks)\b/i;
 
 // Cut a brain dump into separate items: lines, bullets, ";", sentences, "also".
@@ -79,7 +92,7 @@ async function spSort(text) {
 }
 
 // Checks, asks once ("File N items?"), then puts each ticked item in its place. Returns the filed list, or null.
-function spLine(x) { return `${SP_DEST[x.dest].ico} <b>${esc(x.text)}</b> → ${SP_DEST[x.dest].label}${x.date && x.dest !== 'today' && x.dest !== 'shop' && x.dest !== 'owner' && x.dest !== 'park' ? ' · ' + fmtDay(x.date, true) : ''}${x.amount !== '' && x.amount != null ? ' · ' + money(+x.amount) : ''}`; }
+function spLine(x) { return `${SP_DEST[x.dest].ico} <b>${esc(x.text)}</b> → ${x.dest === 'part' ? 'Part for ' + esc(byId(db.equipment, x.equip)?.name || 'a machine') : SP_DEST[x.dest].label}${x.date && x.dest !== 'today' && x.dest !== 'shop' && x.dest !== 'owner' && x.dest !== 'park' ? ' · ' + fmtDay(x.date, true) : ''}${x.amount !== '' && x.amount != null ? ' · ' + money(+x.amount) : ''}`; }
 async function spFileItems(items, parkedIds = [], via = 'scratch pad', stamp = {}) {
   const list = items.filter(x => x.on);
   if (!list.length) { toast('Nothing is ticked'); return null; }
@@ -88,6 +101,7 @@ async function spFileItems(items, parkedIds = [], via = 'scratch pad', stamp = {
     if (!x.dest) { toast(`Pick where “${x.text}” goes, or untick it`); return null; }
     if (['cal', 'renewal'].includes(x.dest) && !x.date) { toast(`Pick the day for “${x.text}”`); return null; }
     if (x.dest === 'bill' && (!x.date || x.amount === '' || !x.vendor)) { toast(`“${x.text}” needs who, how much and the due date to be a bill`); return null; }
+    if (x.dest === 'part' && !byId(db.equipment, x.equip)) { toast(`Pick which machine “${x.text}” is for`); return null; }
   }
   if (!(await sure(`File ${list.length} item${list.length === 1 ? '' : 's'}?`, list.map(spLine), 'Yes, file them'))) return null;
   const now = Date.now(), wd = workdayToday().d;
@@ -100,6 +114,7 @@ async function spFileItems(items, parkedIds = [], via = 'scratch pad', stamp = {
     if (x.dest === 'shop') db.purchases.push({ id: uid(), item: x.text, qty: 1, price: amt, by: 'Office Manager', note: `From the ${via}`, status: 'pending', at: now, ...stamp });
     if (x.dest === 'owner') db.approvals.push({ id: uid(), title: x.text, kind: 'Other', amount: amt, detail: `From the ${via}`, purchaseId: '', billId: '', status: 'pending', askedAt: now, ...stamp });
     if (x.dest === 'renewal') db.renewals.push({ id: uid(), name: x.text, expires: x.date, note: `From the ${via}`, ...stamp });
+    if (x.dest === 'part') eqSetPart(x, stamp.docId);
     if (x.dest === 'park') hp().parked.push({ id: uid(), text: x.text, at: now });
   }
   // Parked thoughts that were sorted leave the parked list (only when every piece of them was filed)
@@ -124,6 +139,7 @@ function spChatHtml(m, mi) {
       const d = x.dest, extra = [];
       if (['cal', 'bill', 'renewal'].includes(d)) extra.push(`<input type="date" data-spc-f="date" value="${esc(x.date)}" title="${d === 'bill' ? 'Due' : d === 'renewal' ? 'Expires' : 'Day'}">`);
       if (d === 'bill') extra.push(`<input data-spc-f="vendor" value="${esc(x.vendor)}" placeholder="Who to pay">`);
+      if (d === 'part') extra.push(...spPartExtras(x, 'data-spc-f'));
       if (['bill', 'shop', 'owner'].includes(d)) extra.push(`<input data-spc-f="amount" inputmode="decimal" value="${x.amount === '' || x.amount == null ? '' : esc(String(x.amount))}" placeholder="$ amount">`);
       return `<div class="spc-row ${x.on ? '' : 'off'} ${x.on && (!d || !x.sure) ? 'ask' : ''}" data-i="${i}">
         <label class="spc-top"><input type="checkbox" data-spc-on ${x.on ? 'checked' : ''}><input class="spc-t" data-spc-f="text" value="${esc(x.text)}"></label>
@@ -156,7 +172,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const m = spChatMsg(e.target), row = e.target.closest('.spc-row'); if (!m?.sp || !row) return;
-  const f = e.target.dataset.spcF; if (f === 'text' || f === 'vendor') m.sp.items[+row.dataset.i][f] = e.target.value;
+  const f = e.target.dataset.spcF; if (['text', 'vendor', 'website', 'email'].includes(f)) m.sp.items[+row.dataset.i][f] = e.target.value;
 });
 document.addEventListener('click', async e => {
   const m = spChatMsg(e.target); if (!m?.sp) return;
@@ -197,6 +213,7 @@ function spOpen(opts = {}) {
     const extra = [];
     if (['cal', 'bill', 'renewal'].includes(d)) extra.push(`<label>${d === 'bill' ? 'Due' : d === 'renewal' ? 'Expires' : 'Day'}<input type="date" data-sp-f="date" value="${esc(x.date)}"></label>`);
     if (d === 'bill') extra.push(`<label>Vendor<input data-sp-f="vendor" value="${esc(x.vendor)}" placeholder="Who"></label>`);
+    if (d === 'part') extra.push(...spPartExtras(x, 'data-sp-f', true));
     if (['bill', 'shop', 'owner'].includes(d)) extra.push(`<label>${d === 'shop' ? 'Price each' : 'Amount'}<input data-sp-f="amount" inputmode="decimal" value="${x.amount === '' ? '' : esc(String(x.amount))}" placeholder="$"></label>`);
     return `<div class="sp-row ${x.on ? '' : 'off'} ${need || (!x.sure && x.on) ? 'ask' : ''}" data-i="${i}">
       <input type="checkbox" data-sp-on ${x.on ? 'checked' : ''} title="File this one">
@@ -258,7 +275,7 @@ function spOpen(opts = {}) {
   });
   bg.addEventListener('input', e => {
     const row = e.target.closest('.sp-row'); if (!row || !st.items) return;
-    const f = e.target.dataset.spF; if (f === 'text' || f === 'vendor') st.items[+row.dataset.i][f] = e.target.value;
+    const f = e.target.dataset.spF; if (['text', 'vendor', 'website', 'email'].includes(f)) st.items[+row.dataset.i][f] = e.target.value;
   });
   bg.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
   if (opts.items) { st.items = opts.items.map(x => ({ ...x, on: !x.off })); review(); }
@@ -388,6 +405,12 @@ async function padMove(id) {
   } else if (dest === 'renewal') {
     v = await form('🛡️ Renewal', rnFields(), { name: x.text, expires: x.date });
     if (v) { line = `🛡️ ${esc(v.name)} · expires ${fmtDay(v.expires, true)}`; add = () => db.renewals.push({ id: uid(), ...v }); }
+  } else if (dest === 'part') {
+    const ms = eqOpenMachines();
+    if (!ms.length) { toast('Nothing is on the Broken or Being fixed list'); return; }
+    v = await form('📦 Part for broken equipment', [{ name: 'equip', label: 'Which machine', type: 'select', options: ms.map(e => [e.id, e.name + (e.serial ? ' · S/N ' + e.serial : '')]) }, ...eqPartFields()],
+      { equip: x.equip || ms[0].id, partName: x.text, partCost: amt, partEta: x.date, partSite: x.website || '', partEmail: x.email || '' }, { check: o => o.partName ? '' : 'Type the part that was ordered' });
+    if (v) { line = `📦 ${esc(v.partName)} → ${esc(byId(db.equipment, v.equip).name)}`; add = () => eqSetPart({ equip: v.equip, text: v.partName, amount: v.partCost, date: v.partEta, website: v.partSite, email: v.partEmail }); }
   }
   if (!v) return;
   if (!(await sure('Put it here?', [line], 'Yes, put it there'))) return;

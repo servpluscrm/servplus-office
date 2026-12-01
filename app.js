@@ -693,16 +693,27 @@ function eqPartFields() {
     { name: 'partName', label: 'Part ordered', placeholder: 'e.g. Condensate pump' },
     { name: 'partSite', label: 'Website', placeholder: 'Paste the link where it was ordered' },
     { name: 'partCost', label: 'Cost', type: 'money', half: true },
-    { name: 'partEta', label: 'Expected delivery date', type: 'date', half: true }
+    { name: 'partEta', label: 'Expected delivery date', type: 'date', half: true },
+    { name: 'partEmail', label: 'Email', placeholder: 'Who to write about the order (e.g. orders@grainger.com)' }
   ];
+}
+// Machines that can still get a part (broken or being fixed): the email sorter and scratch pad offer these
+function eqOpenMachines() { return db.equipment.filter(e => ['repair', 'schedule', 'shop'].includes(e.status)); }
+// A part found in an email / the scratch pad → onto that machine (x = { equip, text, website, amount, date, email }, docId = the email kept)
+function eqSetPart(x, docId) {
+  const e = byId(db.equipment, x.equip); if (!e) return false;
+  Object.assign(e, { partName: x.text, partSite: x.website || e.partSite || '', partCost: x.amount === '' || x.amount == null ? (e.partCost ?? '') : +x.amount,
+    partEta: x.date || e.partEta || '', partEmail: x.email || e.partEmail || '' });
+  if (docId) e.partDocId = docId;
+  return true;
 }
 function eqSiteHref(s) { s = String(s || '').trim(); return !s ? '' : /^https?:\/\//i.test(s) ? s : 'https://' + s; }
 function eqHasCost(v) { return v.partCost !== '' && v.partCost != null; }
 function eqPartHtml(e, line) {
-  if (!e.partName && !e.partSite && !eqHasCost(e) && !e.partEta) return '';
+  if (!e.partName && !e.partSite && !eqHasCost(e) && !e.partEta && !e.partEmail) return '';
   const site = e.partSite ? `<a href="${esc(eqSiteHref(e.partSite))}" target="_blank" rel="noopener" data-stop>${esc(e.partSite.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0])} ↗</a>` : '';
   const eta = e.partEta ? eqDay(e.partEta) + (e.partEta < today() ? ' <span class="pill red">late</span>' : e.partEta === today() ? ' <span class="pill grn">today</span>' : '') : '';
-  return `<div class="eq-part">${line('📦 Part ordered', esc(e.partName || '—'))}${site ? line('Website', site) : ''}${eqHasCost(e) ? line('Cost', money(e.partCost)) : ''}${eta ? line('Expected delivery', eta) : ''}</div>`;
+  return `<div class="eq-part">${line('📦 Part ordered', esc(e.partName || '—'))}${site ? line('Website', site) : ''}${eqHasCost(e) ? line('Cost', money(e.partCost)) : ''}${eta ? line('Expected delivery', eta) : ''}${e.partEmail ? line('Email', `<a href="mailto:${esc(e.partEmail)}" data-stop>${esc(e.partEmail)}</a>`) : ''}${e.partDocId ? `<button class="eq-doc" data-action="docOpen" data-id="${e.partDocId}">📧 Open the order email</button>` : ''}</div>`;
 }
 function eqPartLines(v) { return v.partName ? ['📦 ' + esc(v.partName) + (eqHasCost(v) ? ' · ' + money(v.partCost) : '') + (v.partEta ? ' · expected ' + eqDay(v.partEta) : '')] : ['No part ordered yet']; }
 async function eqPart(id) {
@@ -770,8 +781,8 @@ function eqFields() {
 }
 // A machine that breaks (again): its last finished repair goes into its history first
 function eqMarkBroken(e, note, day, by) {
-  if (e.fixedAt) (e.repairs ||= []).push({ brokeAt: e.brokeAt || '', note: e.note || '', fixStart: e.fixStart || '', parts: e.parts || '', partName: e.partName || '', partSite: e.partSite || '', partCost: e.partCost ?? '', partEta: e.partEta || '', fixedAt: e.fixedAt, fixedWhat: e.fixedWhat || '' });
-  Object.assign(e, { status: 'repair', brokeAt: day || today(), note: note || '', brokeBy: by || '', fixStart: '', parts: '', partName: '', partSite: '', partCost: '', partEta: '', fixedAt: '', fixedWhat: '' });
+  if (e.fixedAt) (e.repairs ||= []).push({ brokeAt: e.brokeAt || '', note: e.note || '', fixStart: e.fixStart || '', parts: e.parts || '', partName: e.partName || '', partSite: e.partSite || '', partCost: e.partCost ?? '', partEta: e.partEta || '', partEmail: e.partEmail || '', partDocId: e.partDocId || '', fixedAt: e.fixedAt, fixedWhat: e.fixedWhat || '' });
+  Object.assign(e, { status: 'repair', brokeAt: day || today(), note: note || '', brokeBy: by || '', fixStart: '', parts: '', partName: '', partSite: '', partCost: '', partEta: '', partEmail: '', partDocId: '', fixedAt: '', fixedWhat: '' });
 }
 async function eqNew(pre = {}) {
   const v = await form('Broken equipment', [

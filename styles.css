@@ -966,3 +966,4 @@ body.req-page { background: #f1f5f9; display: block; }
 @media (max-width: 1000px) { .eq-cols { grid-template-columns: 1fr; } }
 .eq-part { margin-top: 6px; padding: 6px 8px; background: #f1f7fd; border-radius: 8px; }
 .eq-btns { gap: 6px; flex-wrap: wrap; }
+.eq-doc { margin-top: 6px; border: 1px solid #bcd6ee; background: #fff; color: var(--brand-dark); border-radius: 8px; font-size: 12px; font-weight: 600; padding: 4px 10px; cursor: pointer; }

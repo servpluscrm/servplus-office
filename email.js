@@ -153,6 +153,26 @@ function emDateNear(text, re) {
   const m = text.match(re); if (!m) return '';
   return calParse(' ' + text.slice(m.index + m[0].length, m.index + m[0].length + 40).replace(/[,:]/g, ' ') + ' ')?.date || '';
 }
+// 📦 An order / shipping email for a part of a broken machine (owner 2026-11-30: "the AI pulls this info from emails"):
+// which machine (its name or serial # in the email, else its type: dehu, air mover…), the part, cost, expected delivery,
+// the store's website and email. Only offered while something is on the Broken / Being fixed list.
+const EM_KIND_WORDS = { dehumidifier: /\b(dehu|dehus|dehumidifiers?|lgr)\b/, 'air mover': /\b(air movers?|blowers?)\b/, 'air scrubber': /\b(air scrubbers?|scrubbers?|hepa)\b/,
+  'pressure washer': /\bpressure washers?\b/, generator: /\bgenerators?\b/, extractor: /\bextractors?\b/, trailer: /\btrailers?\b/ };
+const EM_FREE_MAIL = /^(gmail|yahoo|hotmail|outlook|live|icloud|aol|msn|comcast|proton|protonmail)\./i;
+function emPartGuess(mail, all, n, subj, who) {
+  const ms = typeof eqOpenMachines === 'function' ? eqOpenMachines() : [];
+  if (!ms.length || !/\b(order\w*|shipped|shipping|tracking|delivery|deliver\w*|parts?|purchase\w*|receipt)\b/.test(n)) return null;
+  const hit = ms.find(e => n.includes(norm(e.name)) || (e.serial && n.includes(norm(e.serial))))
+    || ms.find(e => EM_KIND_WORDS[norm(e.kind)]?.test(n) || EM_KIND_WORDS[norm(e.kind).replace(/s$/, '')]?.test(n));
+  const pm = all.match(/\b(?:item|product|part(?:\s*(?:name|description))?|description)\s*(?:#|no\.?)?\s*[:\-]\s*([^\n]{3,70})/i);
+  const text = (pm ? pm[1] : subj.replace(/^(your\s+)?(order|shipment)\s*(confirm\w*|#?\s*[\w-]+)?\s*[:\-–]?\s*/i, '') || subj || 'Part').trim();
+  const am = all.match(/(?:order total|grand total|total|subtotal|amount charged|price)[^$\d\n]{0,25}\$\s?([\d,]+(?:\.\d{2})?)/i) || all.match(/\$\s?([\d,]+\.\d{2})/);
+  const email = typeof ctEmailOf === 'function' ? ctEmailOf(mail.from) : ((String(mail.from).match(/[\w.+-]+@[\w.-]+\.\w+/) || [])[0] || '');
+  const dom = (email.split('@')[1] || '').replace(/^(mail|email|e|info|orders?|shop|store|noreply|no-reply|notifications?)\./i, '');
+  const site = (all.match(/\bhttps?:\/\/(?:www\.)?[\w.-]+\.[a-z]{2,}(?:\/[^\s<>"')]*)?/i) || [])[0] || (dom && !EM_FREE_MAIL.test(dom) ? 'www.' + dom : '');
+  return { text: spCap(text), dest: 'part', equip: hit ? hit.id : '', date: emDateNear(all, /\b(estimated delivery|expected delivery|arriving|arrives|delivery( date)?|expected|deliver(ed|s)? (by|on))\b[:\s]*/i),
+    amount: am ? moneyParse(am[1]) : '', vendor: who, website: site, email, sure: !!hit };
+}
 function emGuess(mail) {
   const who = emSender(mail), subj = (mail.subject || '').replace(/^\s*((re|fw|fwd)\s*:\s*)+/i, '').trim();
   const all = `${subj}\n${mail.body}`, n = norm(all), items = [];
@@ -169,7 +189,9 @@ function emGuess(mail) {
     const exp = emDateNear(all, /\b(expires?( on)?|expiration( date)?|renewal date|renews?( on)?|due for renewal( on)?)\b[:\s]*/i);
     items.push({ text: subj || `${who} renewal`, dest: 'renewal', date: exp, amount: '', vendor: '', sure: !!exp });
   }
-  if (/\b(shipped|has shipped|out for delivery|tracking number|order (confirm\w*|#|number)|estimated delivery|arriving|delivered)\b/.test(n)) {
+  const part = emPartGuess(mail, all, n, subj, who);
+  if (part) items.push(part);
+  if (!part?.equip && /\b(shipped|has shipped|out for delivery|tracking number|order (confirm\w*|#|number)|estimated delivery|arriving|delivered)\b/.test(n)) {
     const d = emDateNear(all, /\b(estimated delivery|arriving|arrives|delivery( date)?|expected)\b[:\s]*/i);
     items.push(d ? { text: `Delivery: ${subj || who}`, dest: 'cal', date: d, amount: '', vendor: '', sure: true }
       : { text: `Check the order: ${subj || who}`, dest: 'today', date: '', amount: '', vendor: '', sure: false });
@@ -203,14 +225,22 @@ function emGuess(mail) {
 async function emSort(mail) {
   if (window.officeCloud?.invoke) {
     try {
-      const r = await window.officeCloud.invoke('office-assistant', { mode: 'email', from: mail.from, subject: mail.subject, date: mail.date, text: mail.body, today: today() });
+      const equipment = (typeof eqOpenMachines === 'function' ? eqOpenMachines() : []).map(e => ({ id: e.id, name: e.name, kind: e.kind || '', serial: e.serial || '', wrong: e.note || '' }));
+      const r = await window.officeCloud.invoke('office-assistant', { mode: 'email', from: mail.from, subject: mail.subject, date: mail.date, text: mail.body, today: today(), equipment });
       const items = r?.data?.items || r?.items;
-      if (Array.isArray(items)) return { items: items.map(x => ({ text: x.text || '', dest: SP_DEST[x.dest] ? x.dest : '', date: x.date || '', amount: x.amount ?? '', vendor: x.vendor || '', sure: x.sure !== false })), ai: true, summary: r?.summary || r?.data?.summary || '', next: r?.next || r?.data?.next || '' };
+      if (Array.isArray(items)) {
+        const list = items.map(x => ({ text: x.text || '', dest: SP_DEST[x.dest] ? x.dest : '', date: x.date || '', amount: x.amount ?? '', vendor: x.vendor || '', sure: x.sure !== false,
+          equip: equipment.some(e => e.id === x.equip) ? x.equip : '', website: x.website || '', email: x.email || '' }));
+        list.filter(x => x.dest === 'part' && !x.equip).forEach(x => { x.sure = false; });
+        // An older server that doesn't know parts yet: the CRM's own part check still offers it
+        if (!list.some(x => x.dest === 'part')) { const subj = (mail.subject || '').replace(/^\s*((re|fw|fwd)\s*:\s*)+/i, '').trim(), all = `${subj}\n${mail.body}`; const p = emPartGuess(mail, all, norm(all), subj, emSender(mail)); if (p?.equip) list.unshift(p); }
+        return { items: list, ai: true, summary: r?.summary || r?.data?.summary || '', next: r?.next || r?.data?.next || '' };
+      }
     } catch (e) { console.warn('Email AI failed, using the CRM rules', e); }
   }
   await new Promise(r => setTimeout(r, 400));
   const items = emGuess(mail), first = items.find(x => !x.off);
-  return { items, ai: false, summary: emGist(mail), next: first ? first.text : 'Nothing to do. Just read it.' };
+  return { items, ai: false, summary: emGist(mail), next: first ? (first.dest === 'part' ? `Put the part on ${byId(db.equipment, first.equip)?.name || 'the broken machine'} (Equipment)` : first.text) : 'Nothing to do. Just read it.' };
 }
 
 // ---------- The check window + filing ----------
