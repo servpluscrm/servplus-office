@@ -223,7 +223,7 @@ function eqPartCard(e, p) {
   else if (p.status === 'ordered' && p.problem) main = `<button class="btn pri" data-eqf="p-order" data-id="${p.id}">🛒 Ordered a new one</button>`;
   else if (p.status === 'ordered') main = `<button class="btn pri" data-eqf="arrived" data-id="${p.id}">📦 Part arrived</button>`;
   const link = p.link ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">↗ Open purchase link</a>` : '';
-  const menu = [['p-see', '📄 See the full request'], ['p-edit', '✏️ Edit the request']];
+  const menu = [['p-edit', '✏️ Edit the request']];
   if (p.status === 'ordered' && !p.problem) menu.push(['p-order', '📅 Change delivery date']);
   if (['ordered', 'received'].includes(p.status)) menu.push(['p-bad', '⚠ Wrong or damaged']);
   if (p.status === 'pending') menu.push(['p-owner', '👤 Send to owner']);
@@ -294,7 +294,6 @@ async function eqOpen(id) {
     if (k === 'arrived' && p) await eqArrived(p);
     if (k === 'p-bad' && p) await eqArrived(p);
     if (k === 'p-order' && p) await purOpen(p.id, 'order');
-    if (k === 'p-see' && p) await purOpen(p.id);
     if (k === 'p-edit' && p) await purOpen(p.id, 'edit');
     if (k === 'p-owner' && p) await purOpen(p.id, 'owner');
     if (k === 'p-decline' && p) await purOpen(p.id, 'decline');
@@ -583,18 +582,18 @@ async function shLoad() {
   if (r.error) { SH.err = r.error; SH.offline = r.offline; return; }
   SH.err = ''; SH.board = r.board;
 }
-function shPartHtml(p) {
+function shPartHtml(p, look) {
   if (p.sentArrived) return `<div class="eqp"><span class="eqp-t">📦 ${esc(p.item)}</span><span class="pill gry">${p.sentArrived === 'here' ? 'Arrived · sent' : 'Problem · sent'}</span></div>`;
   const st = eqPartState(p);
   return `<div class="eqp ${st.k === 'late' || st.k === 'problem' ? 'eqp-bad' : ''}"><span class="eqp-t">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</span><span class="pill ${st.cls}">${esc(st.label)}</span>
-    ${p.status === 'ordered' && !p.problem ? `<button type="button" class="btn sm ok" data-sh="arrived" data-id="${p.id}">📦 Part arrived</button>` : ''}</div>`;
+    ${!look && p.status === 'ordered' && !p.problem ? `<button type="button" class="btn sm ok" data-sh="arrived" data-id="${p.id}">📦 Part arrived</button>` : ''}</div>`;
 }
 function shMachineCard(d, m, pick) {
   const ps = eqBoardParts(d, m);
   return `<div class="sh-m ${pick ? 'click' : ''}" ${pick ? `data-sh="${pick}" data-id="${m.id}"` : ''}>
     <div class="sh-m-n">${esc(m.name)}${m.sent ? ' <span class="pill gry">Sent · the office will see it</span>' : ''}${m.sentFixed ? ' <span class="pill grn">Fixed · sent</span>' : ''}</div>
     <div class="muted small">${esc(eqIdLine(m))}${eqIdLine(m) ? ' · ' : ''}${eqDaysTxt(eqDaysOut(m.brokeAt))} out · reported ${eqDay(m.brokeAt)}${m.brokeBy ? ' by ' + esc(m.brokeBy) : ''}</div>
-    <div>${esc(m.note || '')}</div>${pick ? '' : ps.map(shPartHtml).join('')}${!pick && eqReady(d, m) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}</div>`;
+    <div>${esc(m.note || '')}</div>${pick && pick !== 'pickfixed' ? '' : ps.map(p => shPartHtml(p, !!pick)).join('')}${(!pick || pick === 'pickfixed') && eqReady(d, m) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}</div>`;
 }
 // What changed since this phone last looked (parts ordered / here, machines fixed)
 function shNews(d) {
@@ -610,7 +609,13 @@ function shNews(d) {
 }
 function shOpenList(d) { return d.equipment.filter(eqIsOpen).sort((a, b) => (a.brokeAt || '').localeCompare(b.brokeAt || '')); }
 function shPicker(d, k) {
-  const list = shOpenList(d);
+  let list = shOpenList(d);
+  // Mark fixed: machines whose parts are here first, then ones that only need servicing, then ones still waiting on parts (owner 2026-12-01)
+  if (k === 'pickfixed') {
+    const here = p => p.status === 'received' && !p.problem || p.sentArrived === 'here';
+    const rank = m => { const ps = eqBoardParts(d, m).filter(p => !p.sent); return !ps.length ? 2 : ps.every(here) ? 0 : ps.some(here) ? 1 : 3; };
+    list = list.map((m, i) => [rank(m), i, m]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  }
   return list.length ? `<div class="sh-lbl">Which machine?</div>${list.map(m => shMachineCard(d, m, k)).join('')}` : '<div class="empty">Nothing is on the broken list. Report it broken first.</div>';
 }
 function shPicHtml() {
