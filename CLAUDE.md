@@ -18,7 +18,7 @@ The office manager's CRM (bills, shop purchasing, equipment, owner approvals, re
 - Purchasing: requests → Approve / Send to owner / Decline → Mark ordered → Mark received; repeat-order warning (same item ordered in the last 30 days).
 - Owner Approvals: Approve / Pay later (date) / Decline, history kept.
 - Bills: add, due / late states, Mark paid (monthly bills add next month's), near-30-days-late warning.
-- Shop & Equipment: machines with condition, counts per type, parts ordered per machine.
+- **🔧 Equipment** (menu item was "Shop & Equipment"; owner 2026-11-30: counts per type removed, three lists instead): **🔴 Broken** (type, serial #, labeled broken date + days ago + who, what's wrong; 🔧 Start fixing) → **🟡 Being fixed** (started date, parts ordered = typed + Purchasing items "for this machine" since it broke; ✓ Mark fixed) → **🟢 Fixed** (fixed date, what was fixed; Broken again). Each step asks first. List = `e.status` (repair / schedule = Broken, shop = Being fixed, working / service with `fixedAt` = Fixed; never-broken machines show on no list). Fields `brokeAt`, `brokeBy`, `note`, `fixStart`, `parts`, `fixedAt`, `fixedWhat`; breaking again moves the last repair into `e.repairs` (`eqMarkBroken`, also used by QR "Equipment broken" reports). "+ Broken equipment" reuses a machine with the same name. Tile click = full edit window.
 - Insurance & Licenses renewals, Time Off (time off + backups; was Calendar & Coverage, renamed 2026-11-27; menu order: Dashboard, Calendar (My Workday), …, Contacts, Vault (Passwords + Employees), Management), Management (budget, everyday workday list, backup download).
 - Not built yet ("Coming next" pages): Employee Requests, Employees, Company Stats (spending stat formula), Vehicles, Resources, Meetings, Help.
 

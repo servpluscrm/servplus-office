@@ -50,8 +50,8 @@ const EQUIP_STATUS = {
   working: { label: 'Working', cls: 'grn' },
   service: { label: 'Service due', cls: 'grn' },
   schedule: { label: 'Schedule repair', cls: 'amb' },
-  repair: { label: 'Repair needed', cls: 'red' },
-  shop: { label: 'In the shop', cls: 'amb' }
+  repair: { label: 'Broken', cls: 'red' },
+  shop: { label: 'Being fixed', cls: 'amb' }
 };
 const PUR_STATUS = {
   pending: { label: 'Pending', cls: 'amb' },
@@ -263,7 +263,7 @@ const PAGES = [
   ['purchasing', '🛒', 'Purchasing'],
   ['approvals', '✅', 'Owner Approvals'],
   ['bills', '🧾', 'Bills & Payments'],
-  ['shop', '🔧', 'Shop & Equipment'],
+  ['shop', '🔧', 'Equipment'],
   ['dispatch', '🌙', 'Dispatch Updates'],
   ['stats', '📊', 'Company Stats'],
   ['insurance', '🛡️', 'Insurance & Licenses'],
@@ -282,7 +282,7 @@ function navCount(page) {
   if (page === 'approvals') return pendingApprovals().length;
   if (page === 'purchasing') return db.purchases.filter(p => p.status === 'pending').length;
   if (page === 'bills') return db.bills.filter(b => !b.paidAt && daysUntil(b.due) <= 7).length;
-  if (page === 'shop') return db.equipment.filter(e => e.status === 'repair').length;
+  if (page === 'shop') return db.equipment.filter(e => ['repair', 'schedule'].includes(e.status)).length;
   if (page === 'requests') return (db.staffReqs || []).filter(r => !r.seen).length;
   if (page === 'vehicles') return (db.truckReqs || []).filter(t => t.status !== 'done').length;
   return 0;
@@ -426,7 +426,7 @@ function billsCard() {
 function shopCard() {
   const list = db.equipment.filter(e => e.status !== 'working').sort((a, b) => (a.status === 'repair' ? -1 : 0) - (b.status === 'repair' ? -1 : 0));
   const rep = db.equipment.filter(e => e.status === 'repair').length;
-  return `<div class="card">${cardHead('🔧', 'Shop & Equipment', rep ? `<span class="pill red">${rep} repair alert${rep > 1 ? 's' : ''}</span>` : '', '#/shop')}
+  return `<div class="card">${cardHead('🔧', 'Equipment', rep ? `<span class="pill red">${rep} repair alert${rep > 1 ? 's' : ''}</span>` : '', '#/shop')}
     <div class="rows">${list.slice(0, 3).map(e => `<div class="row click" data-action="eqOpen" data-id="${e.id}">
       ${e.photo ? `<img class="thumb thumb-lg" ${picAttr(e.photo)}>` : '<span class="thumb thumb-lg">🛠️</span>'}
       <div class="row-main"><div class="row-t">${esc(e.name)}</div><div class="row-s">${esc(e.note || '')}</div>
@@ -673,41 +673,122 @@ async function billPay(id) {
 }
 function nextMonth(s) { const d = dayOf(s); const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); }
 
-// ---------- Shop & equipment ----------
+// ---------- Equipment (owner 2026-11-30: three lists Broken → Being fixed → Fixed, no counts on top) ----------
+// One machine = one record in db.equipment. Which list it is on comes from e.status:
+//   repair / schedule = 🔴 Broken (brokeAt, note = what's wrong), shop = 🟡 Being fixed (fixStart, parts),
+//   working / service with a fixedAt = 🟢 Fixed (fixedAt, fixedWhat). Earlier repairs are kept in e.repairs.
+const EQ_COLS = [
+  ['broken', '🔴', 'Broken', e => ['repair', 'schedule'].includes(e.status)],
+  ['fixing', '🟡', 'Being fixed', e => e.status === 'shop'],
+  ['fixed', '🟢', 'Fixed', e => ['working', 'service'].includes(e.status) && e.fixedAt]
+];
+function eqBrokeDay(e) { return e.brokeAt || (e.qrLog?.length ? ymd(e.qrLog[e.qrLog.length - 1].at) : e.at ? ymd(e.at) : ''); }
+function eqDay(s) { return s ? fmtDay(s, dayOf(s).getFullYear() !== new Date().getFullYear()) : '—'; }
+function eqAgo(s) { if (!s) return ''; const n = Math.round((dayOf(today()) - dayOf(s)) / 864e5); return n <= 0 ? 'today' : n === 1 ? '1 day ago' : n + ' days ago'; }
+// Parts: what was typed + shop purchases "for this machine" since it broke
+function eqPartsBought(e) { const from = eqBrokeDay(e); return db.purchases.filter(p => norm(p.equipment) === norm(e.name) && p.orderedAt && (!from || ymd(p.orderedAt) >= from)); }
+function eqTile(e, col) {
+  const id = [e.kind, e.serial ? 'S/N ' + e.serial : 'No serial # yet'].filter(Boolean).join(' · ');
+  const line = (lbl, v) => `<div class="eq-line"><span class="eq-lbl">${lbl}</span><span>${v}</span></div>`;
+  let body = '', btn = '';
+  if (col === 'broken') {
+    const who = e.brokeBy || (e.qrLog?.length ? e.qrLog[e.qrLog.length - 1].by : '');
+    const d = eqBrokeDay(e);
+    const extra = [eqAgo(d), who ? "by " + esc(who) : ""].filter(Boolean).join(" · ");
+    body = line("Broken", `${eqDay(d)}${extra ? ` <span class="muted">· ${extra}</span>` : ""}`) + line('What’s wrong', esc(e.note || '—'));
+    btn = `<button class="btn sm pri" data-action="eqStartFix" data-id="${e.id}">🔧 Start fixing</button>`;
+  } else if (col === 'fixing') {
+    const parts = [e.parts ? esc(e.parts).replace(/\n/g, '<br>') : '', ...eqPartsBought(e).map(p => `🛒 ${esc(p.item)}${p.qty > 1 ? ' × ' + p.qty : ''} <span class="muted">· ordered ${fmtWhen(p.orderedAt)}${p.receivedAt ? ' · received' : ''}</span>`)].filter(Boolean);
+    body = line('Started', `${eqDay(e.fixStart)} <span class="muted">· ${eqAgo(e.fixStart)}</span>`) + line('What’s wrong', esc(e.note || '—')) + line('Parts ordered', parts.join('<br>') || '<span class="muted">None yet</span>');
+    btn = `<button class="btn sm ok" data-action="eqFixed" data-id="${e.id}">✓ Mark fixed</button>`;
+  } else {
+    body = line('Fixed', eqDay(e.fixedAt)) + line('What was fixed', esc(e.fixedWhat || '—'));
+    btn = `<button class="btn sm" data-action="eqBrokeAgain" data-id="${e.id}">Broken again</button>`;
+  }
+  return `<div class="eq-tile eq-${col} click" data-action="eqOpen" data-id="${e.id}">
+    <div class="eq-name">${esc(e.name)}</div><div class="eq-id">${esc(id)}</div>${body}<div class="eq-btns">${btn}</div></div>`;
+}
 views.shop = {
   html() {
-    const kinds = {};
-    db.equipment.forEach(e => { const k = kinds[e.kind || 'Other'] ||= { total: 0, ok: 0 }; k.total++; if (['working', 'service'].includes(e.status)) k.ok++; });
-    const list = db.equipment.slice().sort((a, b) => Object.keys(EQUIP_STATUS).indexOf(b.status) - Object.keys(EQUIP_STATUS).indexOf(a.status));
-    return `<div class="page-head"><h1>🔧 Shop & Equipment</h1><button class="btn pri" data-action="eqNew">+ Add equipment</button></div>
-      <div class="grid g-bot">${Object.entries(kinds).map(([k, c]) => `<div class="card"><div class="muted small">${esc(k)}</div><div style="font-size:24px;font-weight:800">${c.ok} <span class="muted" style="font-size:14px">of ${c.total} working</span></div>${c.total - c.ok ? `<span class="pill red">${c.total - c.ok} not working</span>` : '<span class="pill grn">All working</span>'}</div>`).join('') || '<div class="card empty">Add your equipment to see counts.</div>'}</div>
-      <div class="card">${cardHead('🛠️', 'All equipment')}<div class="rows">${list.map(e => `<div class="row click" data-action="eqOpen" data-id="${e.id}">${e.photo ? `<img class="thumb" ${picAttr(e.photo)}>` : '<span class="thumb">🛠️</span>'}<div class="row-main"><div class="row-t">${esc(e.name)}</div><div class="row-s">${esc([e.kind, e.brand, e.model, e.serial && 'S/N ' + e.serial].filter(Boolean).join(' · '))}${e.note ? ' — ' + esc(e.note) : ''}</div></div><span class="pill ${EQUIP_STATUS[e.status].cls}">${EQUIP_STATUS[e.status].label}</span></div>`).join('') || '<div class="empty">No equipment yet.</div>'}</div></div>
-      <div class="small muted" style="margin-top:8px">Coming next: how many machines are out on jobs (read from the restoration CRM) and a minimum count per type.</div>`;
+    const key = { broken: eqBrokeDay, fixing: e => e.fixStart || '', fixed: e => e.fixedAt || '' };
+    return `<div class="page-head"><h1>🔧 Equipment</h1><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
+      <div class="eq-cols">${EQ_COLS.map(([k, ico, name, test]) => {
+        const list = db.equipment.filter(test).sort((a, b) => k === 'fixed' ? key[k](b).localeCompare(key[k](a)) : key[k](a).localeCompare(key[k](b)));
+        return `<div class="card eq-col">${cardHead(ico, name, `<span class="pill ${k === 'broken' ? 'red' : k === 'fixing' ? 'amb' : 'grn'}">${list.length}</span>`)}
+          ${list.map(e => eqTile(e, k)).join('') || `<div class="empty">${k === 'broken' ? 'Nothing broken.' : k === 'fixing' ? 'Nothing being fixed.' : 'Nothing fixed yet.'}</div>`}</div>`;
+      }).join('')}</div>`;
   }
 };
+const EQ_KINDS = ['Air mover', 'Dehumidifier', 'Air scrubber', 'Extractor', 'Generator', 'Pressure washer', 'Trailer', 'Other'];
 function eqFields() {
   return [
     { name: 'name', label: 'Name', required: true, hint: 'e.g. Dehu #12 or Pressure washer #3' },
-    { name: 'kind', label: 'Type', list: ['Air mover', 'Dehumidifier', 'Air scrubber', 'Extractor', 'Generator', 'Pressure washer', 'Trailer', 'Other'], half: true },
-    { name: 'status', label: 'Condition', type: 'select', options: Object.entries(EQUIP_STATUS).map(([k, s]) => [k, s.label]), half: true },
+    { name: 'kind', label: 'Type of equipment', list: EQ_KINDS, half: true },
+    { name: 'serial', label: 'Serial number', half: true },
     { name: 'brand', label: 'Brand', half: true },
     { name: 'model', label: 'Model', half: true },
-    { name: 'serial', label: 'Serial number' },
-    { name: 'note', label: 'What is wrong / notes' },
+    { name: 'status', label: 'Which list', type: 'select', options: [['repair', '🔴 Broken'], ['shop', '🟡 Being fixed'], ['working', '🟢 Fixed']] },
+    { name: 'brokeAt', label: 'Labeled broken on', type: 'date', half: true },
+    { name: 'note', label: 'What’s wrong with it', half: true },
+    { name: 'fixStart', label: 'Started being fixed', type: 'date', half: true },
+    { name: 'parts', label: 'Parts ordered', half: true },
+    { name: 'fixedAt', label: 'Fixed on', type: 'date', half: true },
+    { name: 'fixedWhat', label: 'What was fixed', half: true },
     { name: 'photo', label: 'Picture (the label helps when ordering parts)', type: 'photo' }
   ];
 }
-async function eqNew() {
-  const v = await form('Add equipment', eqFields(), { status: 'working' });
-  if (!v) return;
-  if (!(await sure('Add this equipment?', [esc(v.name) + ' · ' + EQUIP_STATUS[v.status].label]))) return;
-  db.equipment.push({ id: uid(), ...v, at: Date.now() }); await saveDb(); render(); toast('✓ Added');
+// A machine that breaks (again): its last finished repair goes into its history first
+function eqMarkBroken(e, note, day, by) {
+  if (e.fixedAt) (e.repairs ||= []).push({ brokeAt: e.brokeAt || '', note: e.note || '', fixStart: e.fixStart || '', parts: e.parts || '', fixedAt: e.fixedAt, fixedWhat: e.fixedWhat || '' });
+  Object.assign(e, { status: 'repair', brokeAt: day || today(), note: note || '', brokeBy: by || '', fixStart: '', parts: '', fixedAt: '', fixedWhat: '' });
 }
+async function eqNew(pre = {}) {
+  const v = await form('Broken equipment', [
+    { name: 'name', label: 'Which machine', required: true, hint: 'e.g. Dehu #12', list: db.equipment.map(e => e.name) },
+    { name: 'kind', label: 'Type of equipment', list: EQ_KINDS, half: true },
+    { name: 'serial', label: 'Serial number', half: true },
+    { name: 'brokeAt', label: 'Labeled broken on', type: 'date', required: true, half: true },
+    { name: 'note', label: 'What’s wrong with it', required: true, half: true },
+    { name: 'photo', label: 'Picture (the label helps when ordering parts)', type: 'photo' }
+  ], { brokeAt: today(), ...pre }, { saveLabel: 'Put on Broken' });
+  if (!v) return;
+  const old = db.equipment.find(x => norm(x.name) === norm(v.name));
+  if (!(await sure('Put this on the Broken list?', [esc(v.name) + (v.serial ? ' · S/N ' + esc(v.serial) : ''), esc(v.note), 'Broken ' + eqDay(v.brokeAt)]))) return;
+  const e = old || { id: uid(), name: v.name, at: Date.now() };
+  if (!old) db.equipment.push(e);
+  if (v.kind) e.kind = v.kind;
+  if (v.serial) e.serial = v.serial;
+  if (v.photo) e.photo = v.photo;
+  eqMarkBroken(e, v.note, v.brokeAt);
+  await saveDb(); render(); toast('✓ On the Broken list');
+}
+async function eqStartFix(id) {
+  const e = byId(db.equipment, id); if (!e) return;
+  const v = await form('Start fixing · ' + e.name, [
+    { name: 'fixStart', label: 'Started being fixed', type: 'date', required: true },
+    { name: 'parts', label: 'Parts ordered', type: 'textarea', placeholder: 'e.g. New pump from Grainger', hint: 'Parts ordered in Purchasing “for this machine” show up by themselves.' }
+  ], { fixStart: today(), parts: e.parts || '' }, { saveLabel: 'Move to Being fixed' });
+  if (!v) return;
+  if (!(await sure('Move to Being fixed?', [esc(e.name), 'Started ' + eqDay(v.fixStart), v.parts ? 'Parts: ' + esc(v.parts) : 'No parts typed yet']))) return;
+  Object.assign(e, v, { status: 'shop' }); await saveDb(); render(); toast('✓ Being fixed');
+}
+async function eqFixed(id) {
+  const e = byId(db.equipment, id); if (!e) return;
+  const v = await form('Mark fixed · ' + e.name, [
+    { name: 'fixedAt', label: 'Fixed on', type: 'date', required: true },
+    { name: 'fixedWhat', label: 'What was fixed on it', type: 'textarea', required: true, placeholder: 'e.g. Replaced the pump and cleaned the coils' }
+  ], { fixedAt: today() }, { saveLabel: 'Move to Fixed' });
+  if (!v) return;
+  if (!(await sure('Move to Fixed?', [esc(e.name), 'Fixed ' + eqDay(v.fixedAt), esc(v.fixedWhat)]))) return;
+  Object.assign(e, v, { status: 'working' }); await saveDb(); render(); toast('✓ Fixed');
+}
+function eqBrokeAgain(id) { const e = byId(db.equipment, id); if (e) eqNew({ name: e.name, kind: e.kind || '', serial: e.serial || '' }); }
 async function eqOpen(id) {
   const e = byId(db.equipment, id); if (!e) return;
-  const repairs = db.purchases.filter(p => norm(p.equipment) === norm(e.name) && p.orderedAt);
-  const top = repairs.length ? `<div class="alert amb">Parts ordered for this machine: ${repairs.length} · ${money(repairs.reduce((a, p) => a + purTotal(p), 0))}</div>` : '';
-  const v = await form(e.name, eqFields(), e, { top, onDelete: async () => { if (await sure('Delete this equipment?', [esc(e.name)], 'Delete')) { db.equipment = db.equipment.filter(x => x !== e); await saveDb(); render(); return true; } } });
+  const past = (e.repairs || []).slice().reverse();
+  const top = past.length ? `<div class="alert">Earlier repairs: ${past.map(r => `${eqDay(r.fixedAt)}: ${esc(r.fixedWhat || r.note || '—')}`).join(' · ')}</div>` : '';
+  const vals = { ...e, status: ['repair', 'schedule'].includes(e.status) ? 'repair' : e.status === 'shop' ? 'shop' : 'working', brokeAt: eqBrokeDay(e) };
+  const v = await form(e.name, eqFields(), vals, { top, onDelete: async () => { if (await sure('Delete this equipment?', [esc(e.name)], 'Delete')) { db.equipment = db.equipment.filter(x => x !== e); await saveDb(); render(); return true; } } });
   if (!v) return;
   if (!(await sure('Save these changes?', [esc(v.name) + ' · ' + EQUIP_STATUS[v.status].label]))) return;
   Object.assign(e, v); await saveDb(); render(); toast('✓ Saved');
@@ -933,7 +1014,7 @@ function searchAll(q) {
   PAGES.forEach(([id, ico, name]) => hit(name) && out.push({ t: ico + ' ' + name, w: 'Page', go: '#/' + id }));
   db.purchases.forEach(p => hit(p.item, p.supplier, p.partNo, p.equipment) && out.push({ t: p.item, w: 'Purchasing · ' + PUR_STATUS[p.status].label, act: () => purOpen(p.id) }));
   db.bills.forEach(b => hit(b.vendor, b.what) && out.push({ t: b.vendor + ' · ' + money(b.amount), w: 'Bills · ' + billState(b).label, act: () => billOpen(b.id) }));
-  db.equipment.forEach(e => hit(e.name, e.kind, e.brand, e.model, e.serial) && out.push({ t: e.name, w: 'Shop & Equipment · ' + EQUIP_STATUS[e.status].label, act: () => eqOpen(e.id) }));
+  db.equipment.forEach(e => hit(e.name, e.kind, e.brand, e.model, e.serial) && out.push({ t: e.name, w: 'Equipment · ' + EQUIP_STATUS[e.status].label, act: () => eqOpen(e.id) }));
   db.approvals.forEach(a => hit(a.title, a.detail) && out.push({ t: a.title, w: 'Owner Approvals', go: '#/approvals' }));
   (db.contacts || []).forEach(c => hit(c.name, c.company, c.email, c.phone, c.website, c.notes) && out.push({ t: (c.important ? '⭐ ' : '') + ctTitle(c) + (c.company && c.name && c.name !== c.company ? ' · ' + c.name : ''), w: 'Contacts', act: () => ctOpen(c.id) }));
   db.renewals.forEach(r => hit(r.name, r.contact) && out.push({ t: r.name, w: 'Insurance & Licenses · expires ' + fmtDay(r.expires, true), act: () => rnOpen(r.id) }));
@@ -957,7 +1038,7 @@ function wireSearch() {
 // ---------- Clicks ----------
 const actions = {
   toggleMenu: () => document.body.classList.toggle('menu-open'),
-  purNew, apNew: () => apNew(), billNew, eqNew, dpNew, rnNew, toNew, backups: editBackups,
+  purNew, apNew: () => apNew(), billNew, eqNew: () => eqNew(), dpNew, rnNew, toNew, backups: editBackups,
   toTab: el => { TO.tab = el.dataset.k; render(); }, toView: el => toView(el.dataset.id), toEdit: el => toEdit(el.dataset.id), toMore: el => toMore(el.dataset.id),
   purOpen: el => purOpen(el.dataset.id),
   purTab: el => { purTab = el.dataset.k; render(); },
@@ -966,6 +1047,9 @@ const actions = {
   billOpen: el => billOpen(el.dataset.id),
   billPay: el => billPay(el.dataset.id),
   eqOpen: el => eqOpen(el.dataset.id),
+  eqStartFix: el => eqStartFix(el.dataset.id),
+  eqFixed: el => eqFixed(el.dataset.id),
+  eqBrokeAgain: el => eqBrokeAgain(el.dataset.id),
   rnOpen: el => rnOpen(el.dataset.id),
   dpHandoff: async el => {
     const d = byId(db.dispatch, el.dataset.id); if (!d) return;
