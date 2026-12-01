@@ -94,7 +94,7 @@ function eqStage(e) {
   const bad = ps.filter(p => p.problem), late = ps.filter(p => !p.problem && eqPartState(p).k === 'late');
   const own = ps.filter(p => p.status === 'owner'), ask = ps.filter(p => ['pending', 'approved'].includes(p.status));
   const ord = ps.filter(p => p.status === 'ordered' && !p.problem);
-  if (!ps.length) return { k: 'gry', stage: 'Waiting on the shop', title: 'No parts asked for', sub: 'The shop fixes it or asks for a part' };
+  if (!ps.length) return { k: 'gry', stage: 'Waiting for inspection', title: 'Waiting for inspection', sub: 'The shop services it or asks for a part' };
   if (bad.length) return { k: 'red', stage: 'Part came wrong or damaged', title: 'Wrong or damaged part', sub: n(bad, 'to replace') };
   if (late.length) return { k: 'red', stage: 'Waiting for delivery', title: 'Delivery late', sub: n(late, 'late') };
   if (ask.length) return { k: 'amb', stage: 'Needs part ordered', title: 'Needs ordering', sub: n(ask, 'requested') };
@@ -186,24 +186,32 @@ function eqSteps(src) {
   const owner = ps.some(p => p.status === 'owner');
   const late = ps.some(p => eqPartState(p).k === 'late'), bad = ps.some(p => p.problem);
   const eta = ps.filter(p => p.status === 'ordered' && p.eta).map(p => p.eta).sort().pop();
-  const steps = [
-    { t: 'Broken equipment reported', s: 'Someone scans the QR code and says what’s wrong.', done: true, who: by(eqDay(src.brokeAt), src.brokeBy) },
-    { t: 'Part requested', s: 'The shop asks for the part it needs.', done: has, skip: !has && fixed, who: has ? by(eqWhen(first('at')), ps[0].by) : '' },
-    { t: 'Waiting for purchase', s: owner ? 'Waiting on the owner to say yes.' : 'The office manager approves and buys the part.', done: orderedAll, skip: !has && fixed, who: orderedAll ? by(eqWhen(first('orderedAt')), '') : '' },
-    { t: 'Part ordered · waiting for delivery', s: bad ? '⚠ A part came wrong or damaged.' : late ? '⚠ The delivery is late.' : eta ? 'Coming ' + fmtDay(eta) + '.' : 'Tracking the order and the delivery date.', done: hereAll, skip: !has && fixed, warn: bad || late, who: hereAll ? by(eqWhen(first('receivedAt')), ps.find(p => p.receivedBy)?.receivedBy) : '' },
-    { t: 'Part arrived · ready to fix', s: 'The shop is told the part is here.', done: fixed && has, skip: !has && fixed, who: '' },
-    { t: 'Fixed · back in service', s: 'The shop fixes it, tests it and marks it fixed.', done: fixed, who: fixed ? by(eqDay(src.fixedAt), src.fixedBy) + (src.tested ? ' · tested ✓' : '') : '' }
-  ];
-  if (!has && !fixed) steps[1].s = 'The shop fixes it, or asks for a part it needs.';
-  const cur = steps.findIndex(x => !x.done && !x.skip);
+  // Two paths (owner 2026-12-01): reported → waiting for inspection → either just serviced → fixed,
+  // or it needs a part → part requested → purchase → ordered → arrived → fixed.
+  const rep = { t: 'Broken equipment reported', s: 'Someone scans the QR code and says what’s wrong.', done: true, who: by(eqDay(src.brokeAt), src.brokeBy) };
+  const insp = { t: has || fixed ? 'Inspected' : 'Waiting for inspection', s: has ? 'The shop looked at it: it needs a part.' : fixed ? 'The shop looked at it: no part needed.' : 'The shop looks at it, then services it or asks for a part.', done: has || fixed };
+  const fix = { t: 'Fixed · back in service', s: has ? 'The shop fixes it, tests it and marks it fixed.' : 'Serviced, tested and marked fixed.', done: fixed, who: fixed ? by(eqDay(src.fixedAt), src.fixedBy) + (src.tested ? ' · tested ✓' : '') : '' };
+  const steps = has ? [rep, insp,
+    { t: 'Part requested', s: 'The shop asks for the part it needs.', done: true, who: by(eqWhen(first('at')), ps[0].by) },
+    { t: 'Waiting for purchase', s: owner ? 'Waiting on the owner to say yes.' : 'The office manager approves and buys the part.', done: orderedAll, who: orderedAll ? by(eqWhen(first('orderedAt')), '') : '' },
+    { t: 'Part ordered · waiting for delivery', s: bad ? '⚠ A part came wrong or damaged.' : late ? '⚠ The delivery is late.' : eta ? 'Coming ' + fmtDay(eta) + '.' : 'Tracking the order and the delivery date.', done: hereAll, warn: bad || late, who: hereAll ? by(eqWhen(first('receivedAt')), ps.find(p => p.receivedBy)?.receivedBy) : '' },
+    { t: 'Part arrived · ready to fix', s: 'The shop is told the part is here.', done: fixed, who: '' },
+    fix]
+    : [rep, insp, { fork: true, done: fixed, t: fixed ? 'Serviced · no parts needed' : 'No part needed? It goes straight to fixed.', s: fixed ? '' : 'Needs a part? Request one and the part steps show up here.' }, fix];
+  const cur = steps.findIndex(x => !x.done && !x.fork);
   steps.forEach((x, i) => { x.cur = i === cur; });
   return steps;
 }
 function eqTimelineHtml(src) {
-  return `<div class="eqt">${eqSteps(src).map((x, i) => `<div class="eqt-step ${x.done ? 'done' : x.cur ? 'cur' : x.skip ? 'skip' : ''}${x.warn ? ' warn' : ''}">
-    <div class="eqt-dot">${x.done ? '✓' : i + 1}</div>
-    <div class="eqt-txt"><div class="eqt-t">${i + 1}. ${esc(x.t)}${x.cur ? ' <span class="eqt-now">Current step</span>' : ''}</div>
-      <div class="eqt-s">${x.skip ? 'No part needed.' : esc(x.s)}</div>${x.who ? `<div class="eqt-who">${esc(x.who)}</div>` : ''}</div></div>`).join('')}</div>`;
+  let n = 0;
+  return `<div class="eqt">${eqSteps(src).map(x => {
+    if (x.fork) return `<div class="eqt-step eqt-fork${x.done ? ' done' : ''}"><div class="eqt-dot">↓</div><div class="eqt-txt"><div class="eqt-t">${esc(x.t)}</div>${x.s ? `<div class="eqt-s">${esc(x.s)}</div>` : ''}</div></div>`;
+    n++;
+    return `<div class="eqt-step ${x.done ? 'done' : x.cur ? 'cur' : ''}${x.warn ? ' warn' : ''}">
+    <div class="eqt-dot">${x.done ? '✓' : n}</div>
+    <div class="eqt-txt"><div class="eqt-t">${n}. ${esc(x.t)}${x.cur ? ' <span class="eqt-now">Current step</span>' : ''}</div>
+      <div class="eqt-s">${esc(x.s)}</div>${x.who ? `<div class="eqt-who">${esc(x.who)}</div>` : ''}</div></div>`;
+  }).join('')}</div>`;
 }
 function eqPartCard(e, p) {
   const st = eqPartState(p);

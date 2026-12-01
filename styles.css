@@ -1131,3 +1131,6 @@ body.req-page { background: #f1f5f9; display: block; }
 .eqk-btn { width: 100%; margin-top: 10px; background: var(--brand); color: #fff; border: 0; border-radius: 10px; padding: 9px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
 .eqk-btn:hover { background: var(--brand-dark); }
 .eqk-fixed .eqk-btn { background: #fff; color: var(--brand-dark); border: 1px solid #cfe0f0; }
+.eqt-fork .eqt-dot { background: #fff; border: 2px dashed #cbd5e1; color: #94a3b8; font-size: 14px; }
+.eqt-fork .eqt-t { font-weight: 600; font-style: italic; color: #64748b !important; }
+.eqt-fork.done .eqt-dot { border-color: #9fd8b4; color: var(--ok); }
