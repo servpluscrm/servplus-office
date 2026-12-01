@@ -213,6 +213,16 @@ function eqTimelineHtml(src) {
       <div class="eqt-s">${esc(x.s)}</div>${x.who ? `<div class="eqt-who">${esc(x.who)}</div>` : ''}</div></div>`;
   }).join('')}</div>`;
 }
+// A tracking number as a tap-to-track link (owner 2026-12-01: "the shop guy can track it himself from the QR code")
+function trackUrl(n) {
+  const t = String(n || '').replace(/s+/g, '');
+  if (/^1Z[0-9A-Z]{16}$/i.test(t)) return 'https://www.ups.com/track?tracknum=' + t;
+  if (/^TBA/i.test(t)) return 'https://track.amazon.com/tracking/' + t;
+  if (/^9d{19,21}$/.test(t)) return 'https://tools.usps.com/go/TrackConfirmAction?tLabels=' + t;
+  if (/^(d{12}|d{15})$/.test(t)) return 'https://www.fedex.com/fedextrack/?trknbr=' + t;
+  return 'https://www.google.com/search?q=' + encodeURIComponent('track package ' + t);
+}
+function trackLink(n) { return n ? `<a href="${esc(trackUrl(n))}" target="_blank" rel="noopener">${esc(n)} ↗</a>` : ''; }
 function eqPartCard(e, p) {
   const st = eqPartState(p);
   const toOrder = ['pending', 'approved'].includes(p.status) && !p.sent;
@@ -224,12 +234,12 @@ function eqPartCard(e, p) {
   else if (p.status === 'ordered') main = `<button class="btn pri" data-eqf="arrived" data-id="${p.id}">📦 Part arrived</button>`;
   const link = p.link ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">↗ Open purchase link</a>` : '';
   const menu = [['p-edit', '✏️ Edit the request']];
-  if (p.status === 'ordered' && !p.problem) menu.push(['p-order', '📅 Change delivery date']);
+  if (p.status === 'ordered' && !p.problem) menu.push(['p-order', '📅 Change date / tracking #']);
   if (['ordered', 'received'].includes(p.status)) menu.push(['p-bad', '⚠ Wrong or damaged']);
   if (p.status === 'pending') menu.push(['p-owner', '👤 Send to owner']);
   if (toOrder) menu.push(['p-decline', '✗ Decline']);
   const cost = purTotal(p);
-  const extra = [p.partNo ? 'Part # ' + esc(p.partNo) : '', p.supplier ? 'From ' + esc(p.supplier) : '', p.eta && p.status === 'ordered' ? '📅 Coming ' + fmtDay(p.eta, true) : '',
+  const extra = [p.partNo ? 'Part # ' + esc(p.partNo) : '', p.supplier ? 'From ' + esc(p.supplier) : '', p.eta && p.status === 'ordered' ? '📅 Coming ' + fmtDay(p.eta, true) : '', p.tracking && p.status === 'ordered' ? '🚚 Tracking ' + trackLink(p.tracking) : '',
     p.status === 'received' ? '✓ Here ' + eqWhen(p.receivedAt) + (p.receivedBy ? ' · ' + esc(p.receivedBy) : '') : ''].filter(Boolean).join(' · ');
   return `<div class="eqpc st-${st.k}${eqMenus.has(p.id) ? ' menu-on' : ''}${toOrder ? ' st-order' : ''}">
     <div class="eqpc-top">${p.photo ? `<img class="eqpc-pic" ${picAttr(p.photo)}>` : '<div class="eqpc-pic eqpc-ico">📦</div>'}
@@ -520,7 +530,7 @@ function shopBoard(d) {
       repairs: (e.repairs || []).map(r => ({ brokeAt: r.brokeAt, fixedAt: r.fixedAt, note: r.note, fixedWhat: r.fixedWhat, fixedBy: r.fixedBy })) };
   });
   const parts = (d.purchases || []).filter(p => p.equipId).map(p => ({ id: p.id, equipId: p.equipId, repairId: p.repairId || '', item: p.item, qty: p.qty, status: p.status, at: p.at, by: p.by || '',
-    orderedAt: p.orderedAt || 0, eta: p.eta || '', receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || '', problem: p.problem || '' }));
+    orderedAt: p.orderedAt || 0, eta: p.eta || '', receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || '', problem: p.problem || '', tracking: p.tracking || '' }));
   const pending = (d.qrIn || []).filter(r => r.type === 'shop').map(r => ({ id: r.id, name: r.name, at: r.at, values: r.values }));
   const names = [...new Set((d.staffReqs || []).map(r => r.name).filter(Boolean))];
   return { machines, parts, pending, names, today: ymd(Date.now()) };
@@ -586,7 +596,7 @@ function shPartHtml(p, look) {
   if (p.sentArrived) return `<div class="eqp"><span class="eqp-t">📦 ${esc(p.item)}</span><span class="pill gry">${p.sentArrived === 'here' ? 'Arrived · sent' : 'Problem · sent'}</span></div>`;
   const st = eqPartState(p);
   return `<div class="eqp ${st.k === 'late' || st.k === 'problem' ? 'eqp-bad' : ''}"><span class="eqp-t">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</span><span class="pill ${st.cls}">${esc(st.label)}</span>
-    ${!look && p.status === 'ordered' && !p.problem ? `<button type="button" class="btn sm ok" data-sh="arrived" data-id="${p.id}">📦 Part arrived</button>` : ''}</div>`;
+    ${!look && p.status === 'ordered' && !p.problem ? `<button type="button" class="btn sm ok" data-sh="arrived" data-id="${p.id}">📦 Part arrived</button>` : ''}${p.tracking && p.status === 'ordered' ? `<div class="sh-track">🚚 Track it: ${trackLink(p.tracking)}</div>` : ''}</div>`;
 }
 function shMachineCard(d, m, pick) {
   const ps = eqBoardParts(d, m);

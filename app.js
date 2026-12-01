@@ -544,6 +544,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
     ${p.link ? `<div><a href="${esc(p.link)}" target="_blank" rel="noopener">Open the website ↗</a></div>` : ''}
     ${p.equipId && typeof eqPurNote === 'function' ? eqPurNote(p) : p.equipment ? `<div>For: ${esc(p.equipment)}</div>` : ''}
     ${p.eta ? `<div>📅 Expected delivery: <b>${fmtDay(p.eta, true)}</b></div>` : p.status === 'ordered' ? '<div class="muted">📅 No delivery date yet</div>' : ''}
+    ${p.tracking ? `<div>🚚 Tracking: ${trackLink(p.tracking)}</div>` : ''}
     ${p.problem ? `<div class="alert red" style="margin:6px 0 0">⚠ ${p.problem === 'damaged' ? 'Came damaged' : 'Wrong part'}${p.problemBy ? ' · ' + esc(p.problemBy) : ''}${p.problemNote ? ': ' + esc(p.problemNote) : ''}</div>` : ''}
     <div class="small muted">Asked by ${esc(p.by || '—')} on ${fmtWhen(p.at)}${p.orderedAt ? ' · ordered ' + fmtWhen(p.orderedAt) : ''}${p.receivedAt ? ' · received ' + fmtWhen(p.receivedAt) : ''}</div>
     ${p.note ? `<div style="margin-top:6px">${esc(p.note)}</div>` : ''}
@@ -564,8 +565,9 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
       { name: 'eta', label: 'Expected delivery date', type: 'date', hint: 'Leave it empty if you don’t know yet. The part shows as “no date yet” until it’s filled in.' },
       { name: 'price', label: 'Price each', type: 'money', half: true },
       { name: 'supplier', label: 'Supplier', half: true, list: [...new Set(db.purchases.map(x => x.supplier).filter(Boolean))] },
+      { name: 'tracking', label: 'Tracking number', hint: 'Optional. The shop can tap it on the QR page to track the package.' },
       { name: 'link', label: 'Website / order link' }
-    ], { eta: p.problem ? '' : p.eta || '', price: p.price, supplier: p.supplier || '', link: p.link || '' }, { saveLabel: 'Next' });
+    ], { eta: p.problem ? '' : p.eta || '', price: p.price, supplier: p.supplier || '', tracking: p.problem ? '' : p.tracking || '', link: p.link || '' }, { saveLabel: 'Next' });
     if (!when) return;
   }
   if (a === 'owner') return apNew({ title: p.item + (p.qty > 1 ? ' × ' + p.qty : ''), kind: 'Purchase', detail: [p.supplier, p.equipment].filter(Boolean).join(' · '), amount: purTotal(p), purchaseId: p.id });
@@ -575,7 +577,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   if (!(await sure(words[0], [`${esc(p.item)} · ${money(when && when.price !== '' ? when.price * (Number(p.qty) || 1) : purTotal(p))}`, ...extra, ...(when ? [when.eta ? '📅 Coming ' + fmtDay(when.eta, true) : '📅 No delivery date yet'] : [])], words[1]))) return;
   if (a === 'approve') p.status = 'approved';
   if (a === 'decline') p.status = 'declined';
-  if (a === 'order') { Object.assign(p, { status: 'ordered', orderedAt: p.problem ? Date.now() : p.orderedAt || Date.now(), eta: when.eta || '', price: when.price === '' ? p.price : when.price, supplier: when.supplier, link: when.link }); if (p.problem) { (p.problems ||= []).push({ problem: p.problem, note: p.problemNote || '', by: p.problemBy || '', at: p.problemAt || 0 }); delete p.problem; delete p.problemNote; } }
+  if (a === 'order') { Object.assign(p, { status: 'ordered', orderedAt: p.problem ? Date.now() : p.orderedAt || Date.now(), eta: when.eta || '', price: when.price === '' ? p.price : when.price, supplier: when.supplier, link: when.link, tracking: (when.tracking || '').trim() }); if (p.problem) { (p.problems ||= []).push({ problem: p.problem, note: p.problemNote || '', by: p.problemBy || '', at: p.problemAt || 0 }); delete p.problem; delete p.problemNote; } }
   if (a === 'receive') { p.status = 'received'; p.receivedAt = Date.now(); }
   await saveDb(); render(); toast('✓ Saved');
 }

@@ -106,7 +106,7 @@ async function shopDoor(sb: any, body: any) {
     // Parts without prices: the shop sees what and when, not what it cost
     const parts = pur.filter((p: any) => p.equipId).map((p: any) => ({
       id: p.id, equipId: p.equipId, repairId: p.repairId || "", item: p.item, qty: p.qty, status: p.status, at: p.at, by: p.by || "",
-      orderedAt: p.orderedAt || 0, eta: p.eta || "", receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || "", problem: p.problem || "",
+      orderedAt: p.orderedAt || 0, eta: p.eta || "", receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || "", problem: p.problem || "", tracking: p.tracking || "",
     }));
     const pending = qin.filter((r: any) => r.type === "shop").map((r: any) => ({ id: r.id, name: r.name, at: r.at, values: { ...r.values, photo: "" } }));
     // Names typed before, so the name box can suggest them (nothing is remembered on the phone)

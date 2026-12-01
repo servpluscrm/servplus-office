@@ -1134,3 +1134,5 @@ body.req-page { background: #f1f5f9; display: block; }
 .eqt-fork .eqt-dot { background: #fff; border: 2px dashed #cbd5e1; color: #94a3b8; font-size: 14px; }
 .eqt-fork .eqt-t { font-weight: 600; font-style: italic; color: #64748b !important; }
 .eqt-fork.done .eqt-dot { border-color: #9fd8b4; color: var(--ok); }
+.sh-track { flex-basis: 100%; font-size: 13px; padding: 2px 0 0; }
+.sh-track a { font-weight: 700; }
