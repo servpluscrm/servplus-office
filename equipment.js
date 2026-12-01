@@ -394,12 +394,36 @@ function shopBoard(d) {
   const parts = (d.purchases || []).filter(p => p.equipId).map(p => ({ id: p.id, equipId: p.equipId, repairId: p.repairId || '', item: p.item, qty: p.qty, status: p.status, at: p.at, by: p.by || '',
     orderedAt: p.orderedAt || 0, eta: p.eta || '', receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || '', problem: p.problem || '' }));
   const pending = (d.qrIn || []).filter(r => r.type === 'shop').map(r => ({ id: r.id, name: r.name, at: r.at, values: r.values }));
-  return { machines, parts, pending, today: ymd(Date.now()) };
+  const names = [...new Set((d.staffReqs || []).map(r => r.name).filter(Boolean))];
+  return { machines, parts, pending, names, today: ymd(Date.now()) };
 }
 
 // ---------- The shop's page (QR code, no login) ----------
 const SH = { board: null, scr: 'home', m: null, pic: '', msg: '' };
-function shName() { return localStorage.getItem('office-req-name') || ''; }
+// No sign-in and nothing remembered on the phone (owner 2026-11-30: phones get passed around; the QR code is in a
+// locked employees-only area). Each screen has a "Your name" box that suggests names typed before (shNames).
+function shName() { return SH.who || ''; }
+function shNames() {
+  const b = SH.board || {}, s = new Set(b.names || []);
+  (b.pending || []).forEach(r => s.add(r.name));
+  (b.machines || []).forEach(m => { [m.brokeBy, m.fixedBy, ...(m.notes || []).map(n => n.by), ...(m.repairs || []).map(r => r.fixedBy)].forEach(x => s.add(x)); });
+  (b.parts || []).forEach(p => { s.add(p.by); s.add(p.receivedBy); });
+  ['', 'Email', 'Office', 'Office Manager', 'Owner', 'Shop'].forEach(x => s.delete(x));
+  return [...s].filter(Boolean).sort((a, b) => a.localeCompare(b));
+}
+function shWhoHtml(label = 'Your name *') {
+  return `<div class="fld"><label>${label}</label><input name="who" value="${esc(SH.who || '')}" placeholder="First and last name" autocomplete="off"><div class="sh-sug" id="shWho"></div></div>`;
+}
+function shWhoWire(fm) {
+  const inp = shEl(fm, 'who'), box = document.getElementById('shWho'); if (!inp || !box) return;
+  const draw = () => {
+    const k = norm(inp.value);
+    const list = k ? shNames().filter(n => norm(n).includes(k) && norm(n) !== k).slice(0, 5) : [];
+    box.innerHTML = list.map(n => `<button type="button" data-who="${esc(n)}">👤 ${esc(n)}</button>`).join('');
+  };
+  inp.addEventListener('input', () => { SH.who = inp.value.trim(); draw(); });
+  box.addEventListener('click', e => { const b = e.target.closest('[data-who]'); if (!b) return; inp.value = b.dataset.who; SH.who = b.dataset.who; box.innerHTML = ''; inp.classList.remove('need'); });
+}
 // The board as the shop should see it: what they sent but the office hasn't filed yet already shows ("Sent")
 function shView() {
   const b = SH.board, d = { equipment: b.machines.map(m => ({ ...m })), purchases: b.parts.map(p => ({ ...p })) };
@@ -464,17 +488,13 @@ function shPicHtml() {
 function shDraw() {
   const top = `<div class="rq-brand">SERVPLUS · SHOP</div>`;
   if (SH.err) { rqBox().innerHTML = `<div class="rq">${top}<div class="rq-msg">${esc(SH.err)}</div>${SH.offline ? '<button class="btn pri wide" data-sh="retry">Try again</button>' : ''}</div>`; return shWire(); }
-  const d = shView(), name = shName();
+  const d = shView();
   const back = '<button type="button" class="btn sh-back" data-sh="home">‹ Back</button>';
   let h = '';
-  if (!name || SH.scr === 'name') {
-    h = `<h1>Hi! What's your name?</h1><div class="rq-sub">Type it once. This phone remembers it.</div>
-      <div class="fld"><input name="nm" value="${esc(name)}" placeholder="First and last name" autocomplete="name"></div><div class="rq-err" id="rqErr"></div>
-      <button type="button" class="btn pri wide" data-sh="savename">Continue</button>`;
-  } else if (SH.scr === 'home') {
+  if (SH.scr === 'home') {
     const news = shNews(d), open = shOpenList(d);
     const late = d.purchases.filter(p => eqPartState(p).k === 'late').length;
-    h = `<h1>🔧 Shop equipment</h1><div class="rq-sub">Hi ${esc(name.split(' ')[0])} · <a href="#" data-sh="rename">not you?</a></div>
+    h = `<h1>🔧 Shop equipment</h1><div class="rq-sub">Report it, ask for a part, check on it, mark it fixed</div>
       ${SH.msg ? `<div class="sh-ok">${SH.msg}</div>` : ''}
       ${news.length ? `<div class="sh-news"><b>New since your last visit</b>${news.map(x => `<div>${esc(x)}</div>`).join('')}</div>` : ''}
       <div class="sh-big">
@@ -486,16 +506,17 @@ function shDraw() {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
     const already = m && eqIsOpen(m);
     h = `${back}<h1>🔴 Report broken</h1>
-      <div class="fld"><label>Name, number or serial # *</label><input name="text" value="${esc(SH.text || '')}" placeholder="e.g. Dehu #12" autocomplete="off"><div class="sh-sug" id="shSug"></div></div>
+      ${shWhoHtml()}<div class="fld"><label>Name, number or serial # *</label><input name="text" value="${esc(SH.text || '')}" placeholder="e.g. Dehu #12" autocomplete="off"><div class="sh-sug" id="shSug"></div></div>
       ${already ? `<div class="sh-already"><b>${esc(m.name)}</b> was already reported ${eqDay(m.brokeAt)}${m.brokeBy ? ' by ' + esc(m.brokeBy) : ''}:<br>“${esc(m.note)}”<br><button type="button" class="btn pri" data-sh="tonote">📝 Add a note to it instead</button></div>`
         : `<div class="fld"><label>What’s wrong *</label><textarea name="wrong" placeholder="What is it doing or not doing?"></textarea></div>${shPicHtml()}
       <div class="rq-err" id="rqErr"></div><button type="button" class="btn pri wide" data-sh="send-broken">Send</button>`}`;
   } else if (SH.scr === 'note') {
     const m = d.equipment.find(x => x.id === SH.m);
-    h = `${back}<h1>📝 Note on ${esc(m?.name || '')}</h1><div class="fld"><label>Note *</label><textarea name="text"></textarea></div>${shPicHtml()}<div class="rq-err" id="rqErr"></div><button type="button" class="btn pri wide" data-sh="send-note">Send</button>`;
+    h = `${back}<h1>📝 Note on ${esc(m?.name || '')}</h1>${shWhoHtml()}<div class="fld"><label>Note *</label><textarea name="text"></textarea></div>${shPicHtml()}<div class="rq-err" id="rqErr"></div><button type="button" class="btn pri wide" data-sh="send-note">Send</button>`;
   } else if (SH.scr === 'part') {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
     h = `${back}<h1>📦 Request a part</h1>${!m ? shPicker(d, 'pickpart') : `<div class="sh-for">For <b>${esc(m.name)}</b>${m.serial ? ' · S/N ' + esc(m.serial) : ''} <a href="#" data-sh="part">change</a></div>
+      ${shWhoHtml()}
       <div class="fld"><label>Which part *</label><input name="item" autocomplete="off"></div>
       <div class="fld-2"><div class="fld"><label>How many</label><input name="qty" type="number" inputmode="numeric" value="1"></div><div></div></div>
       <div class="fld"><label>Website link</label><input name="link" type="url" placeholder="Paste the page where it can be bought" autocomplete="off"></div>
@@ -504,12 +525,13 @@ function shDraw() {
   } else if (SH.scr === 'status') {
     const open = shOpenList(d);
     const fixed = d.equipment.filter(m => !eqIsOpen(m) && m.fixedAt && eqDaysOut(m.fixedAt) <= 14).sort((a, b) => b.fixedAt.localeCompare(a.fixedAt));
-    h = `${back}<h1>🔎 Status</h1>${SH.msg ? `<div class="sh-ok">${SH.msg}</div>` : ''}${open.map(m => shMachineCard(d, m)).join('') || '<div class="empty">Nothing broken right now. 👍</div>'}
+    h = `${back}<h1>🔎 Status</h1>${SH.msg ? `<div class="sh-ok">${SH.msg}</div>` : ''}${shWhoHtml('Your name (for “Part arrived”)')}<div class="rq-err" id="rqErr"></div>${open.map(m => shMachineCard(d, m)).join('') || '<div class="empty">Nothing broken right now. 👍</div>'}
       ${fixed.length ? `<div class="sh-lbl">Fixed lately</div>${fixed.map(m => `<div class="sh-m"><div class="sh-m-n">✓ ${esc(m.name)}</div><div class="muted small">Fixed ${eqDay(m.fixedAt)}${m.fixedBy ? ' by ' + esc(m.fixedBy) : ''} · ${esc(m.fixedWhat)}</div></div>`).join('')}` : ''}
       <div class="sh-lbl">Look up a machine</div><div class="fld"><input name="look" placeholder="Name, number or serial #" autocomplete="off"><div class="sh-sug" id="shSug"></div></div><div id="shLook"></div>`;
   } else if (SH.scr === 'fixed') {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
     h = `${back}<h1>✅ Mark fixed</h1>${!m ? shPicker(d, 'pickfixed') : `<div class="sh-for"><b>${esc(m.name)}</b> <a href="#" data-sh="fixed">change</a></div>
+      ${shWhoHtml()}
       ${eqBoardParts(d, m).filter(p => p.status !== 'received').length ? '<div class="sh-already">Some parts aren’t marked here yet. That’s OK if you didn’t need them.</div>' : ''}
       <div class="fld"><label>What did you fix? *</label><textarea name="what" placeholder="e.g. Replaced the pump and cleaned the coils"></textarea></div>
       <label class="sh-tick"><input type="checkbox" name="tested"> I tested it and it works *</label>
@@ -533,6 +555,7 @@ function shSugWire(inp, d, onPick) {
 function shWire() {
   const fm = rqBox().querySelector('.rq'), d = SH.board ? shView() : null;
   fm.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (b) { e.preventDefault(); shAct(b.dataset.sh, b.dataset.id, fm); } });
+  shWhoWire(fm);
   fm.querySelectorAll('[data-sh-pic]').forEach(inp => inp.addEventListener('change', async () => { const f = inp.files[0]; if (!f) return; SH.pic = await rqShrink(f); shKeep(fm); shDraw(); }));
   if (SH.scr === 'broken') shSugWire(shEl(fm, "text"), d, (m, typing) => { SH.text = shEl(fm, "text").value; if (typing) { if (fm.querySelector('.sh-already')) { shKeep(fm); shDraw(); const i = rqBox().querySelector('[name=text]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } return; } SH.m = m?.id || null; shKeep(fm); shDraw(); });
   if (SH.scr === 'status') shSugWire(shEl(fm, "look"), d, m => { const out = document.getElementById('shLook'); if (!m || !out) return;
@@ -541,7 +564,7 @@ function shWire() {
   if (SH.keep) { Object.entries(SH.keep).forEach(([k, v]) => { const el = shEl(fm, k); if (el && el.type !== 'checkbox') el.value = v; }); SH.keep = null; }
 }
 // Keep what was typed across a redraw (picking a picture, picking a machine)
-function shKeep(fm) { SH.keep = {}; ['wrong', 'text', 'item', 'qty', 'link', 'why', 'what'].forEach(k => { const el = shEl(fm, k); if (el && k !== 'text') SH.keep[k] = el.value; }); if (SH.scr === 'note' && shEl(fm, "text")) SH.keep.text = shEl(fm, "text").value; }
+function shKeep(fm) { SH.keep = {}; ['wrong', 'text', 'item', 'qty', 'link', 'why', 'what', 'who'].forEach(k => { const el = shEl(fm, k); if (el && k !== 'text') SH.keep[k] = el.value; }); if (SH.scr === 'note' && shEl(fm, "text")) SH.keep.text = shEl(fm, "text").value; }
 function shEl(fm, n) { return fm.querySelector(`[name="${n}"]`); }
 function shGo(scr, m = null) { SH.scr = scr; SH.m = m; SH.pic = ''; SH.text = ''; SH.msg = ''; shDraw(); window.scrollTo(0, 0); }
 async function shSend(values, okMsg, fm) {
@@ -557,9 +580,8 @@ async function shAct(k, id, fm) {
   const v = n => (shEl(fm, n)?.value || '').trim();
   const need = (n, msg) => { const el = shEl(fm, n); if (el && !el.value.trim()) { el.classList.add('need'); document.getElementById('rqErr').textContent = msg; el.focus(); return true; } };
   const d = SH.board && shView();
+  const needWho = () => need('who', 'Type your name.');
   if (k === 'retry') { await shLoad(); return shDraw(); }
-  if (k === 'savename') { const n = v('nm'); if (!n) return need('nm', 'Type your name.'); localStorage.setItem('office-req-name', n); return shGo('home'); }
-  if (k === 'rename') return shGo('name');
   if (k === 'home') { await shLoad(); return shGo('home'); }
   if (k === 'picdel') { shKeep(fm); SH.pic = ''; return shDraw(); }
   if (['broken', 'part', 'status', 'fixed'].includes(k)) { if (k === 'status') await shLoad(); return shGo(k); }
@@ -568,6 +590,7 @@ async function shAct(k, id, fm) {
   if (k === 'tonote') return shGo('note', SH.m);
   if (k === 'arrived') {
     const p = d.purchases.find(x => x.id === id); if (!p) return;
+    if (needWho()) return;
     const a = await ask('Did the part come?', `<p>📦 <b>${esc(p.item)}</b></p>`, [{ label: 'Go back', value: null }, { label: '⚠ Wrong or damaged', cls: 'red', value: 'bad' }, { label: '✓ Yes, it’s here', cls: 'ok', value: 'here' }]);
     if (!a) return;
     let problem = '', note = '';
@@ -583,24 +606,24 @@ async function shAct(k, id, fm) {
     await shLoad(); SH.msg = `${problem ? '⚠ Problem with ' : '✓ '}${esc(p.item)}${problem ? '' : ' marked here'}. The office will see it.`; SH.scr = 'status'; return shDraw();
   }
   if (k === 'send-broken') {
-    if (need('text', 'Type the name, number or serial #.') || need('wrong', 'Say what’s wrong.')) return;
+    if (needWho() || need('text', 'Type the name, number or serial #.') || need('wrong', 'Say what’s wrong.')) return;
     const m = SH.m ? d.equipment.find(x => x.id === SH.m) : eqFind(v('text'), d.equipment);
     if (m && eqIsOpen(m)) { SH.m = m.id; shKeep(fm); return shDraw(); }
     if (!(await ask('Send this?', `<ul class="ask-list"><li>🔴 <b>${esc(m?.name || v('text'))}</b> is broken${m ? '' : ' <span class="muted">(new to the list)</span>'}</li><li>${esc(v('wrong'))}</li>${SH.pic ? '<li>📷 With a picture</li>' : ''}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
     return shSend({ act: 'broken', equip: m?.id || '', text: m?.name || v('text'), wrong: v('wrong'), photo: SH.pic }, 'Reported.', fm);
   }
   if (k === 'send-note') {
-    if (need('text', 'Type the note.')) return;
+    if (needWho() || need('text', 'Type the note.')) return;
     return shSend({ act: 'note', equip: SH.m, text: v('text'), photo: SH.pic }, 'Note sent.', fm);
   }
   if (k === 'send-part') {
-    if (need('item', 'Type the part.')) return;
+    if (needWho() || need('item', 'Type the part.')) return;
     const m = d.equipment.find(x => x.id === SH.m);
     if (!(await ask('Send this part request?', `<ul class="ask-list"><li>📦 <b>${esc(v('item'))}</b>${Number(v('qty')) > 1 ? ' × ' + esc(v('qty')) : ''}</li><li>For ${esc(m?.name || '')}</li>${v('link') ? '<li>With a website link</li>' : ''}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
     return shSend({ act: 'part', equip: SH.m, item: v('item'), qty: v('qty') || '1', link: v('link'), why: v('why'), photo: SH.pic }, 'Part request sent.', fm);
   }
   if (k === 'send-fixed') {
-    if (need('what', 'Say what you fixed.')) return;
+    if (needWho() || need('what', 'Say what you fixed.')) return;
     if (!shEl(fm, "tested").checked) { document.getElementById('rqErr').textContent = 'Tick “I tested it and it works” first.'; return; }
     const m = d.equipment.find(x => x.id === SH.m);
     if (!(await ask('Mark it fixed?', `<ul class="ask-list"><li>✅ <b>${esc(m?.name || '')}</b></li><li>${esc(v('what'))}</li><li>Tested and working</li></ul>`, [{ label: 'Go back', value: false }, { label: 'Mark fixed', cls: 'ok', value: true }]))) return;

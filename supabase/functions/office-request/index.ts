@@ -93,8 +93,8 @@ async function rowsLike(sb: any, prefix: string) {
 }
 async function shopDoor(sb: any, body: any) {
   if (body.action === "shop") {
-    let eq: any[], pur: any[], qin: any[];
-    try { [eq, pur, qin] = await Promise.all([rowsLike(sb, "equipment"), rowsLike(sb, "purchases"), rowsLike(sb, "qrIn")]); }
+    let eq: any[], pur: any[], qin: any[], sr: any[];
+    try { [eq, pur, qin, sr] = await Promise.all([rowsLike(sb, "equipment"), rowsLike(sb, "purchases"), rowsLike(sb, "qrIn"), rowsLike(sb, "staffReqs")]); }
     catch { return reply({ error: "The office server had a problem. Try again in a minute." }, 500); }
     const open = (e: any) => ["repair", "schedule", "shop"].includes(e.status);
     const machines = eq.map((e: any) => ({
@@ -109,7 +109,9 @@ async function shopDoor(sb: any, body: any) {
       orderedAt: p.orderedAt || 0, eta: p.eta || "", receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || "", problem: p.problem || "",
     }));
     const pending = qin.filter((r: any) => r.type === "shop").map((r: any) => ({ id: r.id, name: r.name, at: r.at, values: { ...r.values, photo: "" } }));
-    return reply({ board: { machines, parts, pending } });
+    // Names typed before, so the name box can suggest them (nothing is remembered on the phone)
+    const names = [...new Set(sr.map((r: any) => r.name).filter(Boolean))];
+    return reply({ board: { machines, parts, pending, names } });
   }
   // send
   const name = String(body.name || "").trim().slice(0, 60);
