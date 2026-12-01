@@ -593,7 +593,7 @@ function shMachineCard(d, m, pick) {
   return `<div class="sh-m ${pick ? 'click' : ''}" ${pick ? `data-sh="${pick}" data-id="${m.id}"` : ''}>
     <div class="sh-m-n">${esc(m.name)}${m.sent ? ' <span class="pill gry">Sent · the office will see it</span>' : ''}${m.sentFixed ? ' <span class="pill grn">Fixed · sent</span>' : ''}</div>
     <div class="muted small">${esc(eqIdLine(m))}${eqIdLine(m) ? ' · ' : ''}${eqDaysTxt(eqDaysOut(m.brokeAt))} out · reported ${eqDay(m.brokeAt)}${m.brokeBy ? ' by ' + esc(m.brokeBy) : ''}</div>
-    <div>${esc(m.note || '')}</div>${pick && pick !== 'pickfixed' ? '' : ps.map(p => shPartHtml(p, !!pick)).join('')}${(!pick || pick === 'pickfixed') && eqReady(d, m) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}</div>`;
+    <div>${esc(m.note || '')}</div>${ps.map(p => shPartHtml(p, !!pick)).join('')}${eqReady(d, m) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}</div>`;
 }
 // What changed since this phone last looked (parts ordered / here, machines fixed)
 function shNews(d) {
@@ -652,7 +652,7 @@ function shDraw() {
     h = `${back}<h1>📝 Note on ${esc(m?.name || '')}</h1>${shWhoHtml()}<div class="fld"><label>Note *</label><textarea name="text"></textarea></div>${shPicHtml()}<div class="rq-err" id="rqErr"></div><button type="button" class="btn pri wide" data-sh="send-note">Send</button>`;
   } else if (SH.scr === 'part') {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
-    h = `${back}<h1>📦 Request a part</h1>${!m ? shPicker(d, 'pickpart') : `<div class="sh-for">For <b>${esc(m.name)}</b>${m.serial ? ' · S/N ' + esc(m.serial) : ''} <a href="#" data-sh="part">change</a></div>
+    h = `${back}<h1>📦 Request a part</h1>${!m ? shPicker(d, 'pickpart') : `<div class="sh-for">For <b>${esc(m.name)}</b>${m.serial ? ' · S/N ' + esc(m.serial) : ''} <a href="#" data-sh="part">change</a></div>${(() => { const ps = eqBoardParts(d, m); return ps.length ? `<div class="sh-lbl">Already asked for</div>${ps.map(p => shPartHtml(p, true)).join('')}` : ''; })()}
       ${shWhoHtml()}
       <div class="fld"><label>Part number / description of part *</label><input name="item" autocomplete="off" placeholder="e.g. 0410 condensate pump"></div>
       <div class="fld-2"><div class="fld"><label>Cost $</label><input name="cost" inputmode="decimal" placeholder="0.00" autocomplete="off"></div><div class="fld"><label>How many</label><input name="qty" type="number" inputmode="numeric" value="1"></div></div>
