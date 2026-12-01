@@ -383,7 +383,7 @@ function qrShopFile(r) {
     sum = `📝 Note on ${e?.name || 'a machine'}: ${v.text || ''}`;
   } else if (v.act === 'part') {
     const id = 'qr_' + r.id;
-    if (!db.purchases.some(p => p.id === id)) db.purchases.push({ id, item: v.item || 'Part', qty: Number(v.qty) || 1, link: v.link || '', note: v.why || '', photo: v.photo || '', by: who,
+    if (!db.purchases.some(p => p.id === id)) db.purchases.push({ id, item: v.item || 'Part', qty: Number(v.qty) || 1, price: moneyParse(v.cost) ?? '', link: v.link || '', note: v.why || '', photo: v.photo || '', by: who,
       equipment: e?.name || '', equipId: e?.id || '', repairId: e?.repairId || '', status: 'pending', at, viaQr: true });
     sum = `📦 Part for ${e?.name || 'a machine'}: ${v.item || ''}${Number(v.qty) > 1 ? ' × ' + v.qty : ''}`;
   } else if (v.act === 'arrived') {
@@ -539,10 +539,10 @@ function shDraw() {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
     h = `${back}<h1>📦 Request a part</h1>${!m ? shPicker(d, 'pickpart') : `<div class="sh-for">For <b>${esc(m.name)}</b>${m.serial ? ' · S/N ' + esc(m.serial) : ''} <a href="#" data-sh="part">change</a></div>
       ${shWhoHtml()}
-      <div class="fld"><label>Which part *</label><input name="item" autocomplete="off"></div>
-      <div class="fld-2"><div class="fld"><label>How many</label><input name="qty" type="number" inputmode="numeric" value="1"></div><div></div></div>
+      <div class="fld"><label>Part number / description of part *</label><input name="item" autocomplete="off" placeholder="e.g. 0410 condensate pump"></div>
+      <div class="fld-2"><div class="fld"><label>Cost $</label><input name="cost" inputmode="decimal" placeholder="0.00" autocomplete="off"></div><div class="fld"><label>How many</label><input name="qty" type="number" inputmode="numeric" value="1"></div></div>
       <div class="fld"><label>Website link</label><input name="link" type="url" placeholder="Paste the page where it can be bought" autocomplete="off"></div>
-      <div class="fld"><label>Why / notes</label><textarea name="why"></textarea></div>${shPicHtml()}
+      <div class="fld"><label>Notes</label><textarea name="why"></textarea></div>${shPicHtml()}
       <div class="rq-err" id="rqErr"></div><button type="button" class="btn pri wide" data-sh="send-part">Send to the office</button>`}`;
   } else if (SH.scr === 'status') {
     const open = shOpenList(d);
@@ -586,7 +586,7 @@ function shWire() {
   if (SH.keep) { Object.entries(SH.keep).forEach(([k, v]) => { const el = shEl(fm, k); if (el && el.type !== 'checkbox') el.value = v; }); SH.keep = null; }
 }
 // Keep what was typed across a redraw (picking a picture, picking a machine)
-function shKeep(fm) { SH.keep = {}; ['wrong', 'text', 'item', 'qty', 'link', 'why', 'what', 'who'].forEach(k => { const el = shEl(fm, k); if (el && k !== 'text') SH.keep[k] = el.value; }); if (SH.scr === 'note' && shEl(fm, "text")) SH.keep.text = shEl(fm, "text").value; }
+function shKeep(fm) { SH.keep = {}; ['wrong', 'text', 'item', 'cost', 'qty', 'link', 'why', 'what', 'who'].forEach(k => { const el = shEl(fm, k); if (el && k !== 'text') SH.keep[k] = el.value; }); if (SH.scr === 'note' && shEl(fm, "text")) SH.keep.text = shEl(fm, "text").value; }
 function shEl(fm, n) { return fm.querySelector(`[name="${n}"]`); }
 function shGo(scr, m = null) { SH.scr = scr; SH.m = m; SH.pic = ''; SH.text = ''; SH.msg = ''; shDraw(); window.scrollTo(0, 0); }
 async function shSend(values, okMsg, fm) {
@@ -641,8 +641,8 @@ async function shAct(k, id, fm) {
   if (k === 'send-part') {
     if (needWho() || need('item', 'Type the part.')) return;
     const m = d.equipment.find(x => x.id === SH.m);
-    if (!(await ask('Send this part request?', `<ul class="ask-list"><li>📦 <b>${esc(v('item'))}</b>${Number(v('qty')) > 1 ? ' × ' + esc(v('qty')) : ''}</li><li>For ${esc(m?.name || '')}</li>${v('link') ? '<li>With a website link</li>' : ''}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
-    return shSend({ act: 'part', equip: SH.m, item: v('item'), qty: v('qty') || '1', link: v('link'), why: v('why'), photo: SH.pic }, 'Part request sent.', fm);
+    if (!(await ask('Send this part request?', `<ul class="ask-list"><li>📦 <b>${esc(v('item'))}</b>${Number(v('qty')) > 1 ? ' × ' + esc(v('qty')) : ''}</li>${v('cost') ? `<li>Cost ${esc(money(moneyParse(v('cost')) || 0))}${Number(v('qty')) > 1 ? ' each' : ''}</li>` : ''}<li>For ${esc(m?.name || '')}</li>${v('link') ? '<li>With a website link</li>' : ''}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
+    return shSend({ act: 'part', equip: SH.m, item: v('item'), qty: v('qty') || '1', cost: v('cost'), link: v('link'), why: v('why'), photo: SH.pic }, 'Part request sent.', fm);
   }
   if (k === 'send-fixed') {
     if (needWho() || need('what', 'Say what you fixed.')) return;

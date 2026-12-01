@@ -21,7 +21,7 @@ const TYPES = ["supplies", "equipment", "truck", "timeoff", "shop"];
 const SHOP_ACTS: Record<string, { keys: string[]; need: string[] }> = {
   broken: { keys: ["equip", "text", "wrong", "photo"], need: ["text", "wrong"] },
   note: { keys: ["equip", "text", "photo"], need: ["equip", "text"] },
-  part: { keys: ["equip", "item", "qty", "link", "why", "photo"], need: ["equip", "item"] },
+  part: { keys: ["equip", "item", "cost", "qty", "link", "why", "photo"], need: ["equip", "item"] },
   arrived: { keys: ["part", "problem", "note"], need: ["part"] },
   fixed: { keys: ["equip", "what", "tested"], need: ["equip", "what", "tested"] },
 };
