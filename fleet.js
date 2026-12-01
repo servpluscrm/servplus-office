@@ -430,7 +430,7 @@ helperTasks = function () {
   const add = db.truckReqs.filter(r => r.status === 'repair' && r.mech?.shop && ((r.mech.followUp && daysUntil(r.mech.followUp) <= 0) || (r.mech.backDate && daysUntil(r.mech.backDate) < 0)))
     .map(r => ({ id: 'mech:' + r.id + ':' + (r.mech.followUp || r.mech.backDate), ico: '🔧', title: `Call ${r.mech.shop} about Truck ${trKey(r.truck)}`,
       sub: `${tfFirst(r.request)} · ${r.mech.backDate && daysUntil(r.mech.backDate) < 0 ? 'was due back ' + fmtDay(r.mech.backDate) : 'follow-up ' + fmtDay(r.mech.followUp)} · Trucks/Cars`,
-      act: () => { location.hash = '#/vehicles'; setTimeout(() => tfOpen(tfKeyOf(r.truck)), 50); }, help: 'Ask when it will be ready and what it will cost, then update the mechanic details.' }));
+      act: () => tfOpen(tfKeyOf(r.truck)), help: 'Ask when it will be ready and what it will cost, then update the mechanic details.' }));
   return t.filter(x => !x.later).concat(add.filter(x => !skip.includes(x.id)), t.filter(x => x.later), add.filter(x => skip.includes(x.id)).map(x => ({ ...x, later: true })));
 };
 // What was done + an optional follow-up (oil change → next oil change). Used by Mark done and Log work.
@@ -686,7 +686,7 @@ helperTasks = function () {
     if (o?.status !== 'repair' || !m?.shop || !m.backDate || daysUntil(m.backDate) >= 0) continue;
     const id = 'mechsv:' + d.key + ':' + m.backDate;
     const task = { id, ico: '🔧', title: `Call ${m.shop} about Truck ${trKey(t.num)}`, sub: `${d.svc} · was due back ${fmtDay(m.backDate)} · Trucks/Cars`,
-      act: () => { location.hash = '#/vehicles'; setTimeout(() => tfOpen(t.key), 50); }, help: 'Ask when it will be ready, then update At mechanic (or tap Done).' };
+      act: () => tfOpen(t.key), help: 'Ask when it will be ready, then update At mechanic (or tap Done).' };
     if (skip.includes(id)) out.push({ ...task, later: true }); else { const i = out.findIndex(x => x.later); out.splice(i < 0 ? out.length : i, 0, task); }
   }
   return out;

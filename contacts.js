@@ -36,6 +36,10 @@ function contacts() { return db.contacts ||= []; }
 function ctSections() { return (db.settings?.contactSections || CT_SECTIONS); }
 function ctSec(key) { return ctSections().find(s => s.key === key) || (key === 'email' ? CT_EMAIL : { key, label: key || 'Other', ico: '👤' }); }
 function ctTitle(c) { return c.company || c.name || c.email || 'Contact'; }
+// A name anywhere in the CRM (supplier, vendor, shop) opens that contact's whole file when there is one (owner 2026-12-01)
+function ctFind(name) { const k = norm(name); if (!k) return null; return contacts().find(c => norm(c.company) === k || norm(c.name) === k) || null; }
+function ctFileLink(name) { const c = ctFind(name); return c ? `<a href="#" class="ct-link" data-action="ctOpen" data-id="${c.id}" title="Open their file">${esc(name)} 📇</a>` : esc(name || ''); }
+function ctFileTop(name) { const c = ctFind(name); return c ? `<div class="ct-top"><a href="#" data-action="ctOpen" data-id="${c.id}">📇 Open ${esc(ctTitle(c))}’s file</a></div>` : ''; }
 const CT_FREE_MAIL = /^(gmail|yahoo|ymail|hotmail|outlook|live|msn|aol|icloud|me|mac|comcast|proton|protonmail|att|sbcglobal|verizon|frontier|centurylink)$/i;
 function ctEmailOf(s) { return ((String(s || '').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [])[0] || '').toLowerCase(); }
 function ctByEmail(email) { email = ctEmailOf(email); return email ? contacts().find(c => ctEmailOf(c.email) === email) : null; }

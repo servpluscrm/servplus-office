@@ -1136,3 +1136,7 @@ body.req-page { background: #f1f5f9; display: block; }
 .eqt-fork.done .eqt-dot { border-color: #9fd8b4; color: var(--ok); }
 .sh-track { flex-basis: 100%; font-size: 13px; padding: 2px 0 0; }
 .sh-track a { font-weight: 700; }
+.eqpc-flash { animation: eqpcFlash 1.6s ease-out; }
+@keyframes eqpcFlash { 0%, 40% { box-shadow: 0 0 0 4px rgba(11, 111, 184, .45); } 100% { box-shadow: 0 0 0 0 rgba(11, 111, 184, 0); } }
+.ct-link { font-weight: 700; }
+.ct-top { margin-bottom: 10px; font-weight: 700; }

@@ -5,6 +5,7 @@ The office manager's CRM (bills, shop purchasing, equipment, owner approvals, re
 ## Rules
 - **No Social Security numbers, ever** (owner's rule). Employees will only track which papers each person turned in.
 - Logins later: only the owner + the office manager.
+- **The file is the file (owner 2026-12-01: "anywhere the file sits opens the whole file… this stops someone from having to jump around"):** a link to a machine, truck or contact opens its WHOLE file as a window over the page you are on, never a small entry window and never a jump to another page. `purOpen(id)` on a part for a machine opens the machine file (`eqOpen(equipId, partId)`, the part card flashes); truck links (`trOpen`, helper actions, search) = `tfOpen` in place; a supplier / vendor / renewal contact that matches a contact = `ctFileLink` / `ctFileTop` (contacts.js `ctFind`) opens the contact file. New places that show one of these: use eqOpen / tfOpen / ctOpen, never location.hash.
 - Enter in any form() window = 💾 Save (2026-11-25: it used to submit the page and reload it, losing the typing).
 - Same habits as the restoration CRM: "are you sure?" pop-ups before saves (in-app `ask` / `sure`, never native confirm), ‹ back + ✕ Close on windows, the owner is not technical, show mock-ups before visual changes.
 - Look = the restoration CRM's blues (`--brand #0b6fb8`, Segoe UI), layout = the office manager's picture (left menu, dashboard cards).

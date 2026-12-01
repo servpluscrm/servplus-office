@@ -530,6 +530,8 @@ async function purNew(pre) {
 }
 async function purOpen(id, pick) {   // pick = do that action straight away (the machine file's part buttons)
   const p = byId(db.purchases, id); if (!p) return;
+  // A part for a machine opens the whole machine file, right where you are (owner 2026-12-01: "the file is the file")
+  if (!pick && p.equipId && typeof eqOpen === 'function' && byId(db.equipment, p.equipId)) return eqOpen(p.equipId, p.id);
   const st = PUR_STATUS[p.status];
   const rep = repeatCount(p.item, p.id);
   const btns = [{ label: '✏️ Edit', value: 'edit' }];
@@ -540,7 +542,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   const html = docPreviewHtml(p) + `<div style="display:flex;gap:12px">${p.photo ? `<img ${picAttr(p.photo)} style="width:120px;border-radius:10px">` : ''}<div>
     <div style="font-size:18px;font-weight:700">${esc(p.item)}${p.qty > 1 ? ' × ' + p.qty : ''}</div>
     <div>${money(purTotal(p))}${p.qty > 1 ? ` <span class="muted">(${money(p.price)} each)</span>` : ''} · <span class="pill ${st.cls}">${st.label}</span></div>
-    ${p.supplier ? `<div>Supplier: <b>${esc(p.supplier)}</b>${p.partNo ? ' · Part # ' + esc(p.partNo) : ''}</div>` : ''}
+    ${p.supplier ? `<div>Supplier: <b>${typeof ctFileLink === 'function' ? ctFileLink(p.supplier) : esc(p.supplier)}</b>${p.partNo ? ' · Part # ' + esc(p.partNo) : ''}</div>` : ''}
     ${p.link ? `<div><a href="${esc(p.link)}" target="_blank" rel="noopener">Open the website ↗</a></div>` : ''}
     ${p.equipId && typeof eqPurNote === 'function' ? eqPurNote(p) : p.equipment ? `<div>For: ${esc(p.equipment)}</div>` : ''}
     ${p.eta ? `<div>📅 Expected delivery: <b>${fmtDay(p.eta, true)}</b></div>` : p.status === 'ordered' ? '<div class="muted">📅 No delivery date yet</div>' : ''}
@@ -670,7 +672,7 @@ async function billNew() {
 }
 async function billOpen(id) {
   const b = byId(db.bills, id); if (!b) return;
-  const v = await form('Bill · ' + b.vendor, billFields(), b, { top: docPreviewHtml(b), onDelete: async () => { if (await sure('Delete this bill?', [esc(b.vendor) + ' · ' + money(b.amount)], 'Delete')) { db.bills = db.bills.filter(x => x !== b); await saveDb(); render(); return true; } } });
+  const v = await form('Bill · ' + b.vendor, billFields(), b, { top: (typeof ctFileTop === 'function' ? ctFileTop(b.vendor) : '') + docPreviewHtml(b), onDelete: async () => { if (await sure('Delete this bill?', [esc(b.vendor) + ' · ' + money(b.amount)], 'Delete')) { db.bills = db.bills.filter(x => x !== b); await saveDb(); render(); return true; } } });
   if (!v) return;
   if (!(await sure('Save these changes?', [`${esc(v.vendor)} · ${money(v.amount)} · due ${fmtDay(v.due, true)}`]))) return;
   Object.assign(b, v); await saveDb(); render(); toast('✓ Saved');
@@ -742,7 +744,7 @@ async function rnNew() {
 }
 async function rnOpen(id) {
   const r = byId(db.renewals, id); if (!r) return;
-  const v = await form(r.name, rnFields(), r, { top: docPreviewHtml(r), onDelete: async () => { if (await sure('Delete this?', [esc(r.name)], 'Delete')) { db.renewals = db.renewals.filter(x => x !== r); await saveDb(); render(); return true; } } });
+  const v = await form(r.name, rnFields(), r, { top: (typeof ctFileTop === 'function' ? ctFileTop(r.contact) : '') + docPreviewHtml(r), onDelete: async () => { if (await sure('Delete this?', [esc(r.name)], 'Delete')) { db.renewals = db.renewals.filter(x => x !== r); await saveDb(); render(); return true; } } });
   if (!v) return;
   if (!(await sure('Save these changes?', [esc(v.name) + ' · expires ' + fmtDay(v.expires, true)]))) return;
   Object.assign(r, v); await saveDb(); render(); toast('✓ Saved');
@@ -912,6 +914,7 @@ function searchAll(q) {
   db.purchases.forEach(p => hit(p.item, p.supplier, p.partNo, p.equipment) && out.push({ t: p.item, w: 'Purchasing · ' + PUR_STATUS[p.status].label, act: () => purOpen(p.id) }));
   db.bills.forEach(b => hit(b.vendor, b.what) && out.push({ t: b.vendor + ' · ' + money(b.amount), w: 'Bills · ' + billState(b).label, act: () => billOpen(b.id) }));
   db.equipment.forEach(e => hit(e.name, e.kind, e.brand, e.model, e.serial) && out.push({ t: e.name, w: 'Equipment · ' + EQUIP_STATUS[e.status].label, act: () => eqOpen(e.id) }));
+  if (typeof tfTrucks === 'function') tfTrucks().forEach(t => hit('truck', t.num, t.year, t.make, t.model, t.vin, t.plate) && out.push({ t: '🚚 Truck ' + trKey(t.num) + (tfName(t) ? ' · ' + tfName(t) : ''), w: 'Trucks/Cars', act: () => tfOpen(t.key) }));
   db.approvals.forEach(a => hit(a.title, a.detail) && out.push({ t: a.title, w: 'Owner Approvals', go: '#/approvals' }));
   (db.contacts || []).forEach(c => hit(c.name, c.company, c.email, c.phone, c.website, c.notes) && out.push({ t: (c.important ? '⭐ ' : '') + ctTitle(c) + (c.company && c.name && c.name !== c.company ? ' · ' + c.name : ''), w: 'Contacts', act: () => ctOpen(c.id) }));
   db.renewals.forEach(r => hit(r.name, r.contact) && out.push({ t: r.name, w: 'Insurance & Licenses · expires ' + fmtDay(r.expires, true), act: () => rnOpen(r.id) }));

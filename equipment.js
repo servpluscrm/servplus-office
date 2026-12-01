@@ -239,7 +239,7 @@ function eqPartCard(e, p) {
   if (p.status === 'pending') menu.push(['p-owner', '👤 Send to owner']);
   if (toOrder) menu.push(['p-decline', '✗ Decline']);
   const cost = purTotal(p);
-  const extra = [p.partNo ? 'Part # ' + esc(p.partNo) : '', p.supplier ? 'From ' + esc(p.supplier) : '', p.eta && p.status === 'ordered' ? '📅 Coming ' + fmtDay(p.eta, true) : '', p.tracking && p.status === 'ordered' ? '🚚 Tracking ' + trackLink(p.tracking) : '',
+  const extra = [p.partNo ? 'Part # ' + esc(p.partNo) : '', p.supplier ? 'From ' + ctFileLink(p.supplier) : '', p.eta && p.status === 'ordered' ? '📅 Coming ' + fmtDay(p.eta, true) : '', p.tracking && p.status === 'ordered' ? '🚚 Tracking ' + trackLink(p.tracking) : '',
     p.status === 'received' ? '✓ Here ' + eqWhen(p.receivedAt) + (p.receivedBy ? ' · ' + esc(p.receivedBy) : '') : ''].filter(Boolean).join(' · ');
   return `<div class="eqpc st-${st.k}${eqMenus.has(p.id) ? ' menu-on' : ''}${toOrder ? ' st-order' : ''}">
     <div class="eqpc-top">${p.photo ? `<img class="eqpc-pic" ${picAttr(p.photo)}>` : '<div class="eqpc-pic eqpc-ico">📦</div>'}
@@ -290,10 +290,11 @@ function eqFileHtml(e) {
         ${(r.notes || []).map(n => `<div class="small muted">📝 ${esc(n.text)} · ${esc(n.by || '')}</div>`).join('')}</div>`).join('') : '<div class="eqf-empty">📄 No repairs yet.</div>');
   return `<div class="eqf"><div class="eqf-col">${left}</div><div class="eqf-col">${right}</div></div>`;
 }
-async function eqOpen(id) {
+async function eqOpen(id, partId) {
   const e = byId(db.equipment, id); if (!e) return;
   const w = eqWin('🔧 ' + e.name, () => byId(db.equipment, id) ? eqFileHtml(e) : '<div class="empty">This machine was deleted.</div>', 'eq-win-file');
   eqWins.add(w);
+  if (partId) setTimeout(() => { const c = w.bg.querySelector(`[data-id="${partId}"]`)?.closest('.eqpc'); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('eqpc-flash'); } }, 30);
   w.bg.addEventListener('click', async ev => {
     const b = ev.target.closest('[data-eqf]');
     if (!b) { if (eqMenus.size && !ev.target.closest('.eqpc-menu')) { eqMenus.clear(); w.redraw(); } return; }
