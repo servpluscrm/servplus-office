@@ -847,7 +847,7 @@ async function psDel(id) {
   db.prices = db.prices.filter(y => y !== x); await saveDb(); toast('Removed'); return true;
 }
 function psRows() {
-  return (db.purchases || []).filter(p => !p.sample || location.hostname === 'localhost').filter(p => ['ordered', 'received'].includes(p.status) && Number(p.price) > 0 && p.supplier && p.item)   // only CONFIRMED prices (owner 2026-12-02: a request’s estimate isn’t a real price)
+  return (db.purchases || []).filter(p => ['ordered', 'received'].includes(p.status) && Number(p.price) > 0 && p.supplier && p.item)   // only CONFIRMED prices (owner 2026-12-02: a request’s estimate isn’t a real price)
     .map(p => ({ p, item: p.item, group: psGroupOf(p.item), sup: p.supplier, price: Number(p.price), at: p.receivedAt || p.orderedAt || p.at || 0, real: ['ordered', 'received'].includes(p.status) }))
     .concat((db.prices || []).map(x => ({ p: { link: x.link, item: x.item, partNo: '' }, saved: x, item: x.item, group: psGroupOf(x.item), sup: x.vendor, price: Number(x.price), at: x.at || 0, real: true })));
 }
@@ -878,7 +878,7 @@ function psContactHtml(c) {
 }
 // Request window: every vendor that sold this item (any name for it) and their price, cheapest marked
 function psRequestHtml(p) {
-  const rows = psLatest(psRows().filter(r => r.p !== p && psSame(r.item, p.item)), r => norm(r.sup));
+  const rows = psLatest(psRows().filter(r => psSame(r.item, p.item)), r => norm(r.sup));   // this request too, once it is ordered
   const names = [...new Set(psRows().filter(r => psSame(r.item, p.item)).map(r => r.item))].filter(x => norm(x) !== norm(p.item));
   const head = `<div class="ps-h"><span class="ps-hl">💲 Price sheet · ${esc(p.item)}${names.length ? ` <span class="muted small">(also “${names.map(esc).join('”, “')}”)</span>` : ''}</span><button class="btn sm ps-add" data-ps-add>➕ Add price</button></div>`;
   if (!rows.length) return `<div class="ps-card">${head}<div class="empty">No vendor prices for this yet. Press ➕ Add price to put one in, or it fills in by itself once it’s bought with a price and a supplier.</div></div>`;
@@ -894,7 +894,7 @@ async function purGroupSync(force) {
   if (!window.officeCloud?.invoke || psSyncing || (!force && Date.now() - psSyncAt < 60000)) return;
   db.itemGroups ||= [];
   const known = new Set(db.itemGroups.map(g => g.id));
-  const fresh = [...new Map((db.purchases || []).filter(p => p.item && !p.sample).concat(db.prices || []).map(p => [psKey(p.item), p.item])).entries()].filter(([k]) => !known.has(k));
+  const fresh = [...new Map((db.purchases || []).filter(p => p.item).concat(db.prices || []).map(p => [psKey(p.item), p.item])).entries()].filter(([k]) => !known.has(k));
   psSyncAt = Date.now();
   if (!fresh.length) return;
   psSyncing = true;
