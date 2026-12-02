@@ -847,7 +847,7 @@ async function psDel(id) {
   db.prices = db.prices.filter(y => y !== x); await saveDb(); toast('Removed'); return true;
 }
 function psRows() {
-  return (db.purchases || []).filter(p => !p.sample || location.hostname === 'localhost').filter(p => p.status !== 'declined' && Number(p.price) > 0 && p.supplier && p.item)
+  return (db.purchases || []).filter(p => !p.sample || location.hostname === 'localhost').filter(p => ['ordered', 'received'].includes(p.status) && Number(p.price) > 0 && p.supplier && p.item)   // only CONFIRMED prices (owner 2026-12-02: a request’s estimate isn’t a real price)
     .map(p => ({ p, item: p.item, group: psGroupOf(p.item), sup: p.supplier, price: Number(p.price), at: p.receivedAt || p.orderedAt || p.at || 0, real: ['ordered', 'received'].includes(p.status) }))
     .concat((db.prices || []).map(x => ({ p: { link: x.link, item: x.item, partNo: '' }, saved: x, item: x.item, group: psGroupOf(x.item), sup: x.vendor, price: Number(x.price), at: x.at || 0, real: true })));
 }
