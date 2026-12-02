@@ -112,8 +112,16 @@ async function ctEdit(id) {
     db.contacts = contacts().filter(x => x !== c); await saveDb(); render(); document.getElementById('ctFile')?.remove(); return true;
   } });
   if (!v) return false;
-  if (!(await sure('Save these changes?', [ctLine(v)]))) return false;
-  Object.assign(c, v, { phone: ctPhoneFmt(v.phone) }); await saveDb(); render(); toast('✓ Saved');
+  const oldName = ctTitle(c), newName = ctTitle({ ...c, ...v }), renamed = c.section === 'suppliers' && norm(oldName) !== norm(newName);
+  const linked = renamed ? (db.prices || []).filter(x => norm(x.vendor) === norm(oldName)).length + (db.purchases || []).filter(x => norm(x.supplier) === norm(oldName)).length : 0;
+  if (!(await sure('Save these changes?', [ctLine(v), ...(linked ? [`🔗 ${linked} price${linked > 1 ? 's' : ''} and purchase requests from “${esc(oldName)}” will use the new name “${esc(newName)}”.`] : [])]))) return false;
+  Object.assign(c, v, { phone: ctPhoneFmt(v.phone) });
+  if (renamed) {   // one supplier everywhere (owner 2026-12-02: "connect all of these things together"): its prices and purchase requests follow the new name
+    (db.prices || []).forEach(x => { if (norm(x.vendor) === norm(oldName)) x.vendor = newName; });
+    (db.priceHides || []).forEach(h => { if (h.vendor === norm(oldName)) h.vendor = norm(newName); });
+    (db.purchases || []).forEach(x => { if (norm(x.supplier) === norm(oldName)) x.supplier = newName; });
+  }
+  await saveDb(); render(); toast('✓ Saved'); if (typeof psChanged === 'function') psChanged();
   return true;
 }
 
@@ -203,7 +211,7 @@ function ctOpen(id) {
     if (e.target === bg || e.target.closest('[data-ctf-x]')) return bg.remove();
     if (e.target.closest('[data-ctf-edit]')) { if (await ctEdit(id)) ctDrawFile(); return; }
     if (e.target.closest('[data-ps-add-vendor]')) { const c = byId(contacts(), id); if (c && await psAdd({ vendor: ctTitle(c) })) ctDrawFile(); return; }
-    const pd = e.target.closest('[data-ps-del]'); if (pd) { if (await psDel(pd.dataset.psDel)) ctDrawFile(); return; }
+    if (await psClick(e)) return ctDrawFile();
     const go = e.target.closest('[data-ctf-go]');
     if (go) { const it = ctFileItems[+go.dataset.ctfGo]; it?.open?.(); }
   });

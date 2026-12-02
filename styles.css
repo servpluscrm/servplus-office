@@ -1316,3 +1316,7 @@ body.pur-drag-on .eq-col[data-pur-col] { transition: background .12s, box-shadow
 .pf-tab b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-tab-add { flex: 0 0 auto; min-width: 34px; justify-content: center; background: transparent; border-color: transparent; color: var(--brand-dark); font-size: 16px; }
 .pf-tab-add:hover { background: #eef2f6; border-color: #d5dde6; }
+.ps-ed { border: 0; background: transparent; cursor: pointer; font-size: 13px; padding: 2px 4px; margin-left: 6px; opacity: .75; }
+.ps-ed:hover { opacity: 1; }
+.ps-vend { font-weight: 700; color: var(--brand-dark); text-decoration: none; }
+.ps-vend:hover { text-decoration: underline; }

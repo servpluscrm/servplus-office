@@ -75,7 +75,7 @@ function migrate() {
   db.settings.purPct ??= 15; db.settings.equipLow ??= 500; db.settings.equipHigh ??= 700;
   db.settings.workday ||= DEFAULT_WORKDAY.map(t => ({ id: uid(), text: t }));
   db.settings.backups ||= {};
-  db.purchases ||= []; db.itemGroups ||= []; db.prices ||= [];
+  db.purchases ||= []; db.itemGroups ||= []; db.prices ||= []; db.priceHides ||= [];
   db.approvals ||= [];
   db.bills ||= [];
   db.equipment ||= [];
@@ -838,34 +838,72 @@ const psSame = (a, b) => psKey(psGroupOf(a)) === psKey(psGroupOf(b));
 // and the vendor is added to Contacts → Suppliers (or gets its website) so it shows in Our websites too.
 function psSaved(p, r) { return (db.prices || []).some(x => norm(x.vendor) === norm(r.store) && Number(x.price) === Number(r.price) && psSame(x.item, p.item)); }
 function psHost(link) { try { return new URL(/^https?:/i.test(link) ? link : 'https://' + link).hostname.replace(/^www\./, ''); } catch { return ''; } }
-async function psAdd(pre = {}) {
+async function psAdd(pre = {}, from = null) {
   const sups = [...new Set([...(db.contacts || []).filter(c => c.section === 'suppliers').map(ctTitle), ...(db.purchases || []).map(x => x.supplier)].filter(Boolean))];
-  const v = await form('➕ Add a price', [
+  const v = await form(from ? '✏️ Change price · ' + (from.sup || '') : '➕ Add a price', [
     { name: 'item', label: 'Item', required: true, list: [...new Set((db.purchases || []).map(x => x.item).filter(Boolean))] },
     { name: 'vendor', label: 'Vendor / store', required: true, list: sups, half: true },
     { name: 'price', label: 'Price each', type: 'money', required: true, half: true },
     { name: 'link', label: 'Website for this item', hint: 'Paste the page where it can be ordered. The vendor’s website is saved in Contacts too.' },
     { name: 'note', label: 'Note', hint: 'Optional: shipping, pack size, in stock…' }
-  ], { item: pre.item || '', vendor: pre.vendor || '', price: pre.price ?? '', link: pre.link || '', note: pre.note || '' }, { saveLabel: 'Save price', check: x => Number(x.price) > 0 ? '' : 'Put a price above $0' });
+  ], { item: pre.item || '', vendor: pre.vendor || '', price: pre.price ?? '', link: pre.link || '', note: pre.note || '' }, { saveLabel: from ? 'Save change' : 'Save price', top: from?.p ? '<div class="hint">This price came from a purchase. The purchase stays in the history; your new price is shown on the price sheet from now on.</div>' : '', check: x => Number(x.price) > 0 ? '' : 'Put a price above $0' });
   if (!v) return false;
   const who = window.officeCloud?.name?.() || 'Office';
-  (db.prices ||= []).push({ id: uid(), item: v.item, vendor: v.vendor, price: Number(v.price), link: v.link || '', note: v.note || '', at: Date.now(), by: who });
+  if (from?.saved) Object.assign(from.saved, { item: v.item, vendor: v.vendor, price: Number(v.price), link: v.link || '', note: v.note || '', at: Date.now(), by: who });
+  else {
+    if (from?.p && (norm(from.sup) !== norm(v.vendor) || !psSame(from.item, v.item))) psHideKey(from.sup, from.item);   // moved to another vendor / item: the old line goes
+    (db.prices ||= []).push({ id: uid(), item: v.item, vendor: v.vendor, price: Number(v.price), link: v.link || '', note: v.note || '', at: Date.now(), by: who });
+  }
   const host = psHost(v.link || '');
   const c = (db.contacts ||= []).find(x => x.section === 'suppliers' && norm(ctTitle(x)) === norm(v.vendor));
   if (!c) db.contacts.push({ id: uid(), section: 'suppliers', company: v.vendor, name: '', phone: '', email: '', website: host, notes: '', important: false, at: Date.now(), via: 'Price sheet' });
   else if (!c.website && host) c.website = host;
-  await saveDb(); toast(c ? '✓ Price saved' : '✓ Price saved · ' + v.vendor + ' added to Contacts');
+  await saveDb(); toast(c ? '✓ Price saved' : '✓ Price saved · ' + v.vendor + ' added to Contacts'); psChanged();
   return true;
 }
-async function psDel(id) {
-  const x = byId(db.prices || [], id); if (!x) return false;
-  if (!(await sure('Remove this price?', [`${esc(x.item)} · ${esc(x.vendor)} · ${money(x.price)}`], 'Remove'))) return false;
-  db.prices = db.prices.filter(y => y !== x); await saveDb(); toast('Removed'); return true;
+// ✏️ / ✕ on EVERY price sheet row (owner 2026-12-02: "maybe the price changed, maybe they stopped carrying the product").
+// A row from a purchase can't be changed (the purchase is history): ✏️ saves a newer price that takes its place,
+// ✕ hides that vendor + item from the price sheet (db.priceHides [{ id, vendor, key, at, by }]; a later purchase shows again).
+function psRowOf(ref) {
+  const [k, id] = String(ref).split(':');
+  if (k === 's') { const x = byId(db.prices || [], id); return x && { saved: x, item: x.item, sup: x.vendor, price: x.price, link: x.link, note: x.note }; }
+  const p = byId(db.purchases || [], id); return p && { p, item: p.item, sup: p.supplier, price: p.price, link: p.link || '' };
+}
+function psHideKey(vendor, item) {
+  const key = psKey(psGroupOf(item)), at = Date.now(), who = window.officeCloud?.name?.() || 'Office';
+  db.prices = (db.prices || []).filter(x => !(norm(x.vendor) === norm(vendor) && psKey(psGroupOf(x.item)) === key));
+  (db.priceHides ||= []).push({ id: uid(), vendor: norm(vendor), key, at, by: who });
+}
+async function psEdit(ref) {
+  const r = psRowOf(ref); if (!r) return false;
+  return psAdd({ item: r.item, vendor: r.sup, price: r.price, link: r.link, note: r.note || '' }, r);
+}
+async function psRemove(ref) {
+  const r = psRowOf(ref); if (!r) return false;
+  if (!(await sure('Take this off the price sheet?', [`${esc(r.sup)} · ${esc(r.item)} · ${money(r.price)}`, r.p ? 'The purchase itself stays in the history. If it’s bought from them again, it comes back.' : ''].filter(Boolean), 'Remove'))) return false;
+  psHideKey(r.sup, r.item); await saveDb(); toast('Removed from the price sheet'); psChanged(); return true;
+}
+// Everything that shows a price sheet draws again: open contact page, open request windows, the page behind
+function psChanged() {
+  if (typeof ctDrawFile === 'function') ctDrawFile();
+  document.querySelectorAll('[data-ps-redraw]').forEach(el => el.dispatchEvent(new Event('ps-redraw')));
+}
+function psContactOf(name) { return (typeof contacts === 'function' ? contacts() : db.contacts || []).find(x => x.section === 'suppliers' && norm(ctTitle(x)) === norm(name)); }
+const psVendor = name => { const c = psContactOf(name); return c ? `<a href="#" class="ps-vend" data-ps-contact="${c.id}" title="Open ${esc(ctTitle(c))} in Contacts">${esc(name)}</a>` : `<b>${esc(name)}</b>`; };
+// One click handler for every place a price sheet shows; true = handled
+async function psClick(e, pre = {}) {
+  const t = e.target;
+  if (t.closest('[data-ps-add]')) { e.preventDefault(); await psAdd(pre); return true; }
+  const ed = t.closest('[data-ps-edit]'); if (ed) { await psEdit(ed.dataset.psEdit); return true; }
+  const rm = t.closest('[data-ps-rm]'); if (rm) { await psRemove(rm.dataset.psRm); return true; }
+  const ct = t.closest('[data-ps-contact]'); if (ct) { e.preventDefault(); ctOpen(ct.dataset.psContact); return true; }
+  return false;
 }
 function psRows() {
   return (db.purchases || []).filter(p => ['ordered', 'received'].includes(p.status) && Number(p.price) > 0 && p.supplier && p.item)   // only CONFIRMED prices (owner 2026-12-02: a request’s estimate isn’t a real price)
     .map(p => ({ p, item: p.item, group: psGroupOf(p.item), sup: p.supplier, price: Number(p.price), at: p.receivedAt || p.orderedAt || p.at || 0, real: ['ordered', 'received'].includes(p.status) }))
-    .concat((db.prices || []).map(x => ({ p: { link: x.link, item: x.item, partNo: '' }, saved: x, item: x.item, group: psGroupOf(x.item), sup: x.vendor, price: Number(x.price), at: x.at || 0, real: true })));
+    .concat((db.prices || []).map(x => ({ p: { link: x.link, item: x.item, partNo: '' }, saved: x, item: x.item, group: psGroupOf(x.item), sup: x.vendor, price: Number(x.price), at: x.at || 0, real: true })))
+    .filter(r => !(db.priceHides || []).some(h => h.vendor === norm(r.sup) && h.key === psKey(r.group) && r.at <= h.at));   // ✕ taken off the price sheet
 }
 function psOrderHref(r) {
   if (r.p.link) return r.p.link;
@@ -880,7 +918,7 @@ function psLatest(rows, keyOf) {
 }
 const psLink = r => { const h = psOrderHref(r); return h ? `<a class="ps-order" href="${esc(h)}" target="_blank" rel="noopener">Order ↗</a>` : '<span class="muted small">no link</span>'; };
 const psPrice = r => `<b class="ps-pr">${money(r.price)}</b>${r.saved ? ` <span class="ps-saved" title="Saved by ${esc(r.saved.by || '')}">saved price</span>${r.saved.note ? `<div class="muted small">${esc(r.saved.note)}</div>` : ''}` : r.real ? '' : ' <span class="ps-est" title="Asked for, not bought yet">est.</span>'}`;
-const psDelBtn = r => r.saved ? ` <button class="ps-del" data-ps-del="${r.saved.id}" title="Remove this saved price">✕</button>` : '';
+const psDelBtn = r => { const ref = r.saved ? 's:' + r.saved.id : 'p:' + r.p.id; return ` <button class="ps-ed" data-ps-edit="${ref}" title="Change this price">✏️</button><button class="ps-del" data-ps-rm="${ref}" title="Take it off the price sheet">✕</button>`; };
 // Contact page: what this supplier charges for each item
 function psContactHtml(c) {
   const name = norm(ctTitle(c));
@@ -901,7 +939,7 @@ function psRequestHtml(p) {
   const low = Math.min(...rows.map(r => r.price));
   return `<div class="ps-card">${head}
     <table class="ps-tbl"><tr><th>Vendor</th><th>Item as we called it</th><th>Price each</th><th>When</th><th></th></tr>
-    ${rows.sort((a, b) => a.price - b.price).map(r => `<tr><td><b>${esc(r.sup)}</b>${r.price === low && rows.length > 1 ? ' <span class="ps-best">Cheapest</span>' : ''}</td>
+    ${rows.sort((a, b) => a.price - b.price).map(r => `<tr><td>${psVendor(r.sup)}${r.price === low && rows.length > 1 ? ' <span class="ps-best">Cheapest</span>' : ''}</td>
       <td class="muted">${[...r.names].map(esc).join(', ')}</td><td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.n > 1 && !r.saved ? ` · ${r.n} times` : ''}</td><td>${psLink(r)}${psDelBtn(r)}</td></tr>`).join('')}</table></div>`;
 }
 // ✨ New names get their group from the AI once (online only), then the open screen redraws
@@ -940,8 +978,7 @@ function purFileWin(p, btns, st, rep) {
       if (e.target.closest('[data-x]') || e.target === bg) return done(null);
       const o = e.target.closest('[data-pf-open]'); if (o) return purOpen(o.dataset.pfOpen);
       if (e.target.closest('[data-pf-fav]')) { await purAddFav(); return draw(); }
-      if (e.target.closest('[data-ps-add]')) { if (await psAdd({ item: p.item })) draw(); return; }
-      const pd = e.target.closest('[data-ps-del]'); if (pd) { if (await psDel(pd.dataset.psDel)) draw(); return; }
+      if (await psClick(e, { item: p.item })) return draw();
       const kp = e.target.closest('[data-pf-keep]');
       if (kp) { const r = (p.priceCheck?.results || [])[+kp.dataset.pfKeep]; if (r && await psAdd({ item: p.item, vendor: r.store, price: r.price, link: r.url, note: [r.shipping, r.delivery, r.stock].filter(Boolean).join(' · ') })) draw(); return; }
       const a = e.target.closest('[data-pf-ai]');
