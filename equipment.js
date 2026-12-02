@@ -5,8 +5,8 @@
      the office should check the name / serial). Marking it fixed copies the repair into e.repairs (history:
      { id, brokeAt, brokeBy, note, notes, fixedAt, fixedBy, fixedWhat, tested, days, cost, partIds }) and keeps
      fixedAt / fixedBy / fixedWhat on the machine for the Fixed column.
-   PARTS are normal Purchasing requests (db.purchases) with equipId + repairId, so they count in the $500 shop
-   budget and the office manager approves / orders them in Purchasing. Ordering one asks the expected delivery
+   PARTS are db.purchases with equipId + repairId (owner 2026-12-02: kept OFF the Purchase Requests page, purShop), so they still count in the $500 shop
+   budget; the office manager orders them in the machine file. Ordering one asks the expected delivery
    date (p.eta). Arrived = received (receivedBy); wrong / damaged = p.problem.
    Which column a machine is in is WORKED OUT, never typed: Broken = no part ordered yet, Waiting on parts = a part
    ordered or here, Fixed = fixed in the last 30 days. "Late" = ordered and past its date, worked out when looked at.
@@ -148,7 +148,7 @@ views.shop = {
     return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="manWin">📘 Owner manuals</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
       <div class="eq-toprow">${bar}${wline}</div>${eqSitesHtml()}
       <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('buy', '🛒', 'Needs parts bought', 'amb', 'No parts to buy.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts bought and on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
-      <div class="small muted" style="margin-top:8px">Parts are Purchase Requests: they count in the weekly shop budget and are approved and ordered there. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
+      <div class="small muted" style="margin-top:8px">Parts are ordered right here in each machine’s file (not on Purchase Requests); they still count in the weekly shop budget. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
   }
 };
 
@@ -398,15 +398,15 @@ async function eqPartNew(e, pre = {}) {
     { name: 'note', label: 'Notes', type: 'textarea' },
     { name: 'by', label: 'Asked by', list: ['Shop', 'Office Manager', 'Owner'] },
     { name: 'photo', label: 'Picture', type: 'photo' }
-  ], { qty: 1, by: 'Office Manager', ...pre }, { saveLabel: 'Send to Purchase Requests' });
+  ], { qty: 1, by: 'Office Manager', ...pre }, { saveLabel: 'Add part request' });
   if (!v) return;
   v.qty = Number(v.qty) || 1;
   const w = shopWeek(), cost = (v.price || 0) * v.qty;
-  const lines = [`📦 <b>${esc(v.item)}</b>${v.qty > 1 ? ' × ' + v.qty : ''}${cost ? ' · ' + money(cost) : ''}`, 'For ' + esc(e.name) + (e.serial ? ' · S/N ' + esc(e.serial) : ''), 'It goes into Purchase Requests to be approved and ordered.'];
+  const lines = [`📦 <b>${esc(v.item)}</b>${v.qty > 1 ? ' × ' + v.qty : ''}${cost ? ' · ' + money(cost) : ''}`, 'For ' + esc(e.name) + (e.serial ? ' · S/N ' + esc(e.serial) : ''), 'It shows in this machine’s file to be ordered (it counts in the weekly shop budget).'];
   if (cost && w.left - cost < 0) lines.push(`⚠️ This puts this week over the ${money(w.budget)} shop budget.`);
   if (!(await sure('Ask for this part?', lines, 'Yes, send it'))) return;
   db.purchases.push({ id: uid(), ...v, equipment: e.name, equipId: e.id, repairId: e.repairId, status: 'pending', at: Date.now() });
-  await saveDb(); render(); toast('✓ Part request in Purchase Requests');
+  await saveDb(); render(); toast('✓ Part request added to the machine');
 }
 // Part arrived (or came wrong / damaged)
 async function eqArrived(p, who = 'Office') {
@@ -441,14 +441,14 @@ async function eqFixed(id) {
   if (!v) return;
   const open = eqBoardParts(db, e).filter(p => p.status !== 'received');
   const lines = [esc(e.name), 'Fixed ' + eqDay(v.fixedAt) + ' by ' + esc(v.fixedBy), esc(v.fixedWhat)];
-  if (open.length) lines.push(`⚠️ ${open.length} part${open.length > 1 ? 's are' : ' is'} not here yet (${open.map(p => esc(p.item)).join(', ')}). ${open.length > 1 ? 'They stay' : 'It stays'} in Purchase Requests: cancel ${open.length > 1 ? 'them' : 'it'} there if not needed.`);
+  if (open.length) lines.push(`⚠️ ${open.length} part${open.length > 1 ? 's are' : ' is'} not here yet (${open.map(p => esc(p.item)).join(', ')}). ${open.length > 1 ? 'They stay' : 'It stays'} on this machine’s file: decline ${open.length > 1 ? 'them' : 'it'} there if not needed.`);
   if (!(await sure('Mark it fixed?', lines, 'Yes, it’s fixed'))) return;
   eqCloseRepair(e, v);
   await saveDb(); render(); toast('✓ Fixed and kept in its history');
 }
 async function eqEdit(e) {
   const v = await form('Machine details', eqFields().filter(f => f.name !== 'note'), e, { onDelete: async () => {
-    if (!(await sure('Delete this machine?', [esc(e.name), 'Its repair history is deleted too. Part requests stay in Purchase Requests.'], 'Delete'))) return false;
+    if (!(await sure('Delete this machine?', [esc(e.name), 'Its repair history is deleted too. Its part requests are kept for the records.'], 'Delete'))) return false;
     db.equipment = db.equipment.filter(x => x !== e); await saveDb(); render(); return true; } });
   if (!byId(db.equipment, e.id)) return 'deleted';
   if (!v) return;
@@ -822,11 +822,12 @@ migrate = function () {
     if (e.parts && eqIsOpen(e)) e.notes.push({ at: Date.now(), by: '', text: 'Parts: ' + e.parts });
     ['partName', 'partSite', 'partCost', 'partEta', 'partEmail', 'partDocId', 'parts', 'fixStart'].forEach(k => delete e[k]);
   });
-  // Purchasing requests typed "for" a machine get tied to its open repair
+  // (Purchase Requests typed "for" a machine used to be tied to its repair here; stopped 2026-12-02: the two are separate.
+  // A part for a machine is asked from the machine file / shop QR code.)
   db.purchases.forEach(p => {
     if (p.delivery && !p.eta) p.eta = p.delivery;                  // Smart Scan used to keep the date as "delivery"
     if (p.equipId || !p.equipment || ['received', 'declined'].includes(p.status)) return;
-    const e = eqFind(p.equipment); if (e && eqIsOpen(e)) { p.equipId = e.id; p.repairId = e.repairId; }
+    return;
   });
 };
 

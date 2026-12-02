@@ -280,7 +280,7 @@ const PAGES = [
 const NAV_PARENT = { passwords: 'vault', employees: 'vault' };
 function navCount(page) {
   if (page === 'approvals') return pendingApprovals().length;
-  if (page === 'purchasing') return db.purchases.filter(p => p.status === 'pending').length;
+  if (page === 'purchasing') return db.purchases.filter(p => purShop(p) && p.status === 'pending').length;
   if (page === 'bills') return db.bills.filter(b => !b.paidAt && daysUntil(b.due) <= 7).length;
   if (page === 'shop') return typeof eqNeeds === 'function' ? eqNeeds().reduce((a, n) => a + n.list.length, 0) : 0;
   if (page === 'requests') return (db.staffReqs || []).filter(r => !r.seen).length;
@@ -298,6 +298,9 @@ function drawNav(route) {
 
 // ---------- Numbers ----------
 function purTotal(p) { return (Number(p.price) || 0) * (Number(p.qty) || 1); }
+// Equipment parts (equipId) are their own thing (owner 2026-12-02: "these are 2 different things"): they live in the
+// machine file on the Equipment page, NOT on Purchase Requests. They still count in the weekly shop budget.
+function purShop(p) { return !p.equipId; }
 function shopWeek(s = today()) {
   const from = weekStart(s), to = weekEnd(s);
   const inWeek = p => p.orderedAt && ymd(p.orderedAt) >= from && ymd(p.orderedAt) <= to;
@@ -370,6 +373,7 @@ function budgetCard() {
     </div>
     <div class="bud-bar">${seg(w.spent, 'bb-buy', `${money(w.spent)} purchased (${pct(w.spent)}%)`)}${seg(w.pending, 'bb-pen', `${money(w.pending)} pending (${pct(w.pending)}%)`)}${over ? '' : seg(w.left, 'bb-left', `${money(w.left)} left (${pct(w.left)}%)`)}</div>
     ${over ? `<div class="alert red" style="margin:10px 0 0">Buying everything pending puts this week ${money(-w.left)} over the ${money(w.budget)} budget.</div>` : ''}
+    ${(() => { const pt = w.bought.concat(w.open).filter(p => !purShop(p)).reduce((a, p) => a + purTotal(p), 0); return pt ? `<div class="small muted" style="margin-top:8px">🔧 Includes ${money(pt)} of equipment parts (those are handled on the Equipment page).</div>` : ''; })()}
     ${typeof spendBudgetLine === 'function' ? spendBudgetLine(w.pending) : ''}
   </div>`;
 }
@@ -410,7 +414,7 @@ function purRow(p, full) {
     ${full ? `<td class="ph-hide small muted">${esc(p.by || '')} · ${fmtWhen(p.at)}</td>` : ''}</tr>`;
 }
 function queueCard() {
-  const list = db.purchases.filter(p => !['received', 'declined'].includes(p.status)).sort((a, b) => b.at - a.at);
+  const list = db.purchases.filter(p => purShop(p) && !['received', 'declined'].includes(p.status)).sort((a, b) => b.at - a.at);
   return `<div class="card">${cardHead('📋', 'Purchase Request Queue', `<span class="pill grn" style="margin-left:auto">${list.length} requests</span>`, '#/purchasing')}
     ${list.length ? `<table class="tbl"><tr><th>Request</th><th class="ph-hide">Supplier</th><th class="ph-hide">Part number</th><th class="ph-hide">Photo</th><th>Price</th><th>Status</th></tr>
     ${list.slice(0, 5).map(p => purRow(p)).join('')}</table>` : '<div class="empty">No open requests.</div>'}
@@ -517,14 +521,14 @@ views.purchasing = {
   html() {
     const w = shopWeek();
     const cols = { req: [], ok: [], wait: [], done: [] };
-    db.purchases.forEach(p => { const c = purCol(p); if (c) cols[c].push(p); });
+    db.purchases.filter(purShop).forEach(p => { const c = purCol(p); if (c) cols[c].push(p); });
     cols.req.sort((a, b) => a.at - b.at); cols.ok.sort((a, b) => (a.approvedAt || a.at) - (b.approvedAt || b.at));
     cols.wait.sort((a, b) => (b.problem ? 1 : 0) - (a.problem ? 1 : 0) || (a.eta || '9').localeCompare(b.eta || '9'));
     cols.done.sort((a, b) => (b.receivedAt || b.orderedAt || 0) - (a.receivedAt || a.orderedAt || 0));
     const col = (k, ico, name, cls, empty) => `<div class="card eq-col" data-pur-col="${k}">${cardHead(ico, name, `<span class="pill ${cls}">${cols[k].length}</span>`)}
       ${cols[k].map(p => purTile(p, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
     const tabs = [['received', 'Received'], ['declined', 'Declined'], ['all', 'All']];
-    const list = db.purchases.filter({ received: p => p.status === 'received', declined: p => p.status === 'declined', all: () => true }[purTab]).sort((a, b) => b.at - a.at);
+    const list = db.purchases.filter(purShop).filter({ received: p => p.status === 'received', declined: p => p.status === 'declined', all: () => true }[purTab]).sort((a, b) => b.at - a.at);
     return `<div class="page-head"><h1>🛒 Purchase Requests</h1><span style="flex:1"></span><button class="btn pri" data-action="purNew">+ New purchase request</button></div>
       ${budgetCard()}
       <div class="eq-cols" style="margin-top:16px">${col('req', '📝', 'Requested', 'amb', 'No new requests.')}${col('ok', '✅', 'Approved', 'blu', 'Nothing approved and waiting to be bought.')}${col('wait', '🚚', 'Waiting on order', 'blu', 'Nothing ordered and on the way.')}${col('done', '🟢', `Done (last ${PUR_DONE_DAYS} days)`, 'grn', 'Nothing bought lately.')}</div>
@@ -537,7 +541,7 @@ views.purchasing = {
 };
 function repeatsHtml() {
   const since = Date.now() - 30 * 86400000, m = new Map();
-  db.purchases.filter(p => p.orderedAt && p.orderedAt >= since).forEach(p => {
+  db.purchases.filter(p => purShop(p) && p.orderedAt && p.orderedAt >= since).forEach(p => {
     const k = norm(p.item); const r = m.get(k) || { item: p.item, n: 0, qty: 0, spent: 0 };
     r.n++; r.qty += Number(p.qty) || 1; r.spent += purTotal(p); m.set(k, r);
   });
@@ -553,7 +557,7 @@ function purFields() {
     { name: 'supplier', label: 'Supplier', half: true, list: [...new Set(db.purchases.map(p => p.supplier).filter(Boolean))] },
     { name: 'partNo', label: 'Part number', half: true },
     { name: 'link', label: 'Website link', hint: 'Paste the page where it can be bought.' },
-    { name: 'equipment', label: 'For which equipment', list: db.equipment.map(e => e.name), hint: 'So the supplier info is saved with that machine.' },
+    { name: 'equipment', label: 'For which equipment', list: db.equipment.map(e => e.name), hint: 'Optional, just a note. A part to fix a broken machine is asked for in that machine’s file on the Equipment page.' },
     { name: 'by', label: 'Asked by', list: ['Shop', 'Office Manager', 'Owner'] },
     { name: 'note', label: 'Notes', type: 'textarea' },
     { name: 'photo', label: 'Picture', type: 'photo' }
@@ -680,7 +684,7 @@ document.addEventListener('drop', e => {
 // websites (Contacts → Suppliers, starred first) + ✨ Find the best price (office-assistant mode "price", web search).
 function purHistory(p) {
   const k = norm(p.item), pn = norm(p.partNo);
-  return db.purchases.filter(x => x !== p && ['ordered', 'received'].includes(x.status) && (norm(x.item) === k || (pn && norm(x.partNo) === pn)))
+  return db.purchases.filter(x => x !== p && purShop(x) === purShop(p) && ['ordered', 'received'].includes(x.status) && (norm(x.item) === k || (pn && norm(x.partNo) === pn)))
     .sort((a, b) => (b.orderedAt || b.receivedAt || b.at) - (a.orderedAt || a.receivedAt || a.at));
 }
 function purFavs(p) {
@@ -1108,7 +1112,7 @@ function searchAll(q) {
   const hit = (...xs) => { const s = norm(xs.join(' ')); return words.every(w => s.includes(w)); };
   const out = [];
   PAGES.forEach(([id, ico, name]) => hit(name) && out.push({ t: ico + ' ' + name, w: 'Page', go: '#/' + id }));
-  db.purchases.forEach(p => hit(p.item, p.supplier, p.partNo, p.equipment) && out.push({ t: p.item, w: 'Purchase Requests · ' + PUR_STATUS[p.status].label, act: () => purOpen(p.id) }));
+  db.purchases.forEach(p => hit(p.item, p.supplier, p.partNo, p.equipment) && out.push({ t: p.item, w: (purShop(p) ? 'Purchase Requests · ' : '🔧 Part for ' + (p.equipment || 'a machine') + ' · ') + PUR_STATUS[p.status].label, act: () => purOpen(p.id) }));
   db.bills.forEach(b => hit(b.vendor, b.what) && out.push({ t: b.vendor + ' · ' + money(b.amount), w: 'Bills · ' + billState(b).label, act: () => billOpen(b.id) }));
   db.equipment.forEach(e => hit(e.name, e.kind, e.brand, e.model, e.serial) && out.push({ t: e.name, w: 'Equipment · ' + EQUIP_STATUS[e.status].label, act: () => eqOpen(e.id) }));
   if (typeof tfTrucks === 'function') tfTrucks().forEach(t => hit('truck', t.num, t.year, t.make, t.model, t.vin, t.plate) && out.push({ t: '🚚 Truck ' + trKey(t.num) + (tfName(t) ? ' · ' + tfName(t) : ''), w: 'Trucks/Cars', act: () => tfOpen(t.key) }));
