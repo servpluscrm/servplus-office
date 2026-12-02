@@ -1037,7 +1037,7 @@ body.req-page { background: #f1f5f9; display: block; }
 .eqf-status.bad { background: var(--danger-soft); color: var(--danger); }
 .eqf-status.wait { background: var(--warn-soft); color: var(--warn); }
 .eqf-status.ready, .eqf-status.ok { background: var(--ok-soft); color: var(--ok); }
-.eqf-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: #f6f9fc; border-radius: 10px; margin-top: 12px; }
+.eqf-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); background: #f6f9fc; border-radius: 10px; margin-top: 12px; }
 .eqf-facts > div { padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .eqf-facts > div + div { border-left: 1px solid #e3e9f1; }
 .eqf-facts span { font-size: 11px; color: var(--muted); font-weight: 700; }
@@ -1168,3 +1168,4 @@ body.req-page { background: #f1f5f9; display: block; }
 .sh-rightneed .sh-fixfields { display: none; }
 .eqpc-use { font-size: 13px; margin-top: 6px; padding: 5px 8px; border-radius: 6px; background: #e6f6ec; color: #1f6b3a; }
 .eqpc-use.todo { background: #fff3e0; color: #8a4b00; }
+.eqf-facts small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }

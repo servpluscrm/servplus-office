@@ -267,8 +267,8 @@ function eqFileHtml(e) {
     : ready ? `<div class="eqf-status ready"><b>✓ Ready to fix</b><span>All parts are here</span><span>📅 ${eqDaysTxt(out)} out of service</span></div>`
     : `<div class="eqf-status ${waiting ? 'wait' : 'bad'}"><b>${waiting ? '📦 Waiting on parts' : '🔧 Broken'}</b><span>📅 ${eqDaysTxt(out)} out of service</span></div>`;
   const facts = open
-    ? [['📅', 'Reported', eqDay(e.brokeAt) + (e.brokeBy ? ' by ' + esc(e.brokeBy) : '')], ['⚠', 'Problem', esc(e.note || '—')], ['🏷', 'Repair cost (est.)', money(eqCost(db, e))]]
-    : [['🔁', 'Repairs', String(hist.length)], ['⏱', 'Days out in all', String(days)], ['🏷', 'Spent on parts', money(tot)]];
+    ? [['📅', 'Reported', eqDay(e.brokeAt) + (e.brokeBy ? ' by ' + esc(e.brokeBy) : '')], ['⚠', 'Problem', esc(e.note || '—')], ['🏷', 'Repair cost (est.)', money(eqCost(db, e))], ['💰', 'Spent in all', money(tot + eqCost(db, e)) + (hist.length ? `<small>${hist.length} past repair${hist.length > 1 ? 's' : ''} + this one</small>` : '')]]
+    : [['🔁', 'Repairs', String(hist.length)], ['⏱', 'Days out in all', String(days)], ['💰', 'Spent in all', money(tot)]];
   const src = open ? { brokeAt: e.brokeAt, brokeBy: e.brokeBy, parts: ps }
     : last ? { brokeAt: last.brokeAt, brokeBy: last.brokeBy, parts: (last.partIds || []).map(id => byId(db.purchases, id)).filter(Boolean), fixedAt: last.fixedAt, fixedBy: last.fixedBy, tested: last.tested } : null;
   const notes = (open ? e.notes || [] : []).slice().reverse();
