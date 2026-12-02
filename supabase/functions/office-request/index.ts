@@ -93,8 +93,8 @@ async function rowsLike(sb: any, prefix: string) {
 }
 async function shopDoor(sb: any, body: any) {
   if (body.action === "shop") {
-    let eq: any[], pur: any[], qin: any[], sr: any[];
-    try { [eq, pur, qin, sr] = await Promise.all([rowsLike(sb, "equipment"), rowsLike(sb, "purchases"), rowsLike(sb, "qrIn"), rowsLike(sb, "staffReqs")]); }
+    let eq: any[], pur: any[], qin: any[], sr: any[], man: any[];
+    try { [eq, pur, qin, sr, man] = await Promise.all([rowsLike(sb, "equipment"), rowsLike(sb, "purchases"), rowsLike(sb, "qrIn"), rowsLike(sb, "staffReqs"), rowsLike(sb, "manuals")]); }
     catch { return reply({ error: "The office server had a problem. Try again in a minute." }, 500); }
     const open = (e: any) => ["repair", "schedule", "shop"].includes(e.status);
     const machines = eq.map((e: any) => ({
@@ -111,7 +111,12 @@ async function shopDoor(sb: any, body: any) {
     const filed = new Set(sr.map((r: any) => r.id)), pending = qin.filter((r: any) => r.type === "shop" && !filed.has(r.id)).map((r: any) => ({ id: r.id, name: r.name, at: r.at, values: { ...r.values, photo: "" } }));
     // Names typed before, so the name box can suggest them (nothing is remembered on the phone)
     const names = [...new Set(sr.map((r: any) => r.name).filter(Boolean))];
-    return reply({ board: { machines, parts, pending, names } });
+    // 📘 Owner manuals (2026-12-01): links as they are; a file gets a 1-hour link to the private file storage
+    const files = man.filter((m: any) => m.type === "file" && m.fileId).map((m: any) => m.fileId);
+    const signed: Record<string, string> = {};
+    if (files.length) { const { data } = await sb.storage.from("office-files").createSignedUrls(files, 3600); (data || []).forEach((s: any) => { if (s.signedUrl) signed[s.path] = s.signedUrl; }); }
+    const manuals = man.map((m: any) => ({ id: m.id, title: m.title || "", for: m.for || "", type: m.type || "link", url: m.type === "file" ? signed[m.fileId] || "" : m.url || "" })).filter((m: any) => m.url);
+    return reply({ board: { machines, parts, pending, names, manuals } });
   }
   // send
   const name = String(body.name || "").trim().slice(0, 60);

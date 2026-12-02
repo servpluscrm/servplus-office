@@ -145,7 +145,7 @@ views.shop = {
     const wline = watch.length ? `<button class="eq-watch" data-action="eqWatch">👀 <b>Watching</b> (nothing to do): ${watch.map(n => esc(n.txt)).join(' · ')} <span>›</span></button>` : '';
     const col = (k, ico, name, cls, empty) => `<div class="card eq-col">${cardHead(ico, name, `<span class="pill ${cls}">${cols[k].length}</span>`)}
       ${cols[k].map(e => eqTile(e, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
-    return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
+    return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="manWin">📘 Owner manuals</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
       <div class="eq-toprow">${bar}${wline}</div>${eqSitesHtml()}
       <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('buy', '🛒', 'Needs parts bought', 'amb', 'No parts to buy.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts bought and on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
       <div class="small muted" style="margin-top:8px">Parts are Purchasing requests: they count in the weekly shop budget and are approved and ordered there. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
@@ -664,7 +664,8 @@ function shDraw() {
         <button type="button" class="sh-b red" data-sh="broken"><b>🔴 Report broken</b><span>Something isn’t working</span></button>
         <button type="button" class="sh-b" data-sh="part"><b>📦 Request a part</b><span>Ask the office to order one</span></button>
         <button type="button" class="sh-b" data-sh="status"><b>🔎 Check status</b><span>${open.length} broken${late ? ` · <em>${late} late</em>` : ''} · part arrived</span></button>
-        <button type="button" class="sh-b grn" data-sh="fixed"><b>✅ Mark fixed / Serviced</b><span>It works again</span></button></div>`;
+        <button type="button" class="sh-b grn" data-sh="fixed"><b>✅ Mark fixed / Serviced</b><span>It works again</span></button>
+        <button type="button" class="sh-b man" data-sh="manuals"><b>📘 Owner manuals</b><span>Instructions, manuals and how-to videos</span></button></div>`;
   } else if (SH.scr === 'broken') {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
     const already = m && eqIsOpen(m);
@@ -689,6 +690,8 @@ function shDraw() {
     const open = shOpenList(d);
     h = `${back}<h1>🔎 Status</h1>${SH.msg ? `<div class="sh-ok">${SH.msg}</div>` : ''}${shWhoHtml('Your name (for “Part arrived”)')}<div class="rq-err" id="rqErr"></div>${open.map(m => shMachineCard(d, m)).join('') || '<div class="empty">Nothing broken right now. 👍</div>'}
       <div class="sh-lbl">Look up a machine</div><div class="fld"><input name="look" placeholder="Name, number or serial #" autocomplete="off"><div class="sh-sug" id="shSug"></div></div><div id="shLook"></div>`;
+  } else if (SH.scr === 'manuals') {
+    h = `${back}<h1>📘 Owner manuals</h1>${shManualsHtml()}`;
   } else if (SH.scr === 'fixed') {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
     h = `${back}<h1>✅ Mark fixed / Serviced</h1>${!m ? shPicker(d, 'pickfixed') : `<div class="sh-for"><b>${esc(m.name)}</b> <a href="#" data-sh="fixed">change</a></div>
@@ -724,6 +727,7 @@ function shWire() {
   if (SH.scr === 'status') shSugWire(shEl(fm, "look"), d, m => { const out = document.getElementById('shLook'); if (!m || !out) return;
     out.innerHTML = `<div class="sh-m"><div class="sh-m-n">${esc(m.name)}</div><div class="muted small">${esc(eqIdLine(m))}</div><div>${eqIsOpen(m) ? '🔴 Broken: ' + esc(m.note) : '✓ Working'}</div>
       ${(m.repairs || []).slice().reverse().map(r => `<div class="small">${eqDay(r.brokeAt)} → ${eqDay(r.fixedAt)}: ${esc(r.fixedWhat || r.note || '')}${r.fixedBy ? ' (' + esc(r.fixedBy) + ')' : ''}</div>`).join('') || '<div class="small muted">No repairs yet.</div>'}</div>`; });
+  if (SH.scr === 'manuals') shEl(fm, 'manq')?.addEventListener('input', e => { SH.manQ = e.target.value; const box = document.getElementById('shMans'), t = document.createElement('div'); t.innerHTML = shManualsHtml(); box.replaceWith(t.querySelector('#shMans')); });
   if (SH.keep) { Object.entries(SH.keep).forEach(([k, v]) => { const el = shEl(fm, k); if (el && el.type !== 'checkbox') el.value = v; }); SH.keep = null; }
 }
 // Keep what was typed across a redraw (picking a picture, picking a machine)
@@ -747,7 +751,7 @@ async function shAct(k, id, fm) {
   if (k === 'retry') { await shLoad(); return shDraw(); }
   if (k === 'home') { await shLoad(); return shGo('home'); }
   if (k === 'picdel') { shKeep(fm); SH.pic = ''; return shDraw(); }
-  if (['broken', 'part', 'status', 'fixed'].includes(k)) { if (k === 'status') await shLoad(); return shGo(k); }
+  if (['broken', 'part', 'status', 'fixed', 'manuals'].includes(k)) { if (k === 'status' || k === 'manuals') await shLoad(); return shGo(k); }
   if (k === 'pickpart') return shGo('part', id);
   if (k === 'pickfixed') return shGo('fixed', id);
   if (k === 'tonote') return shGo('note', SH.m);
@@ -828,6 +832,7 @@ Object.assign(actions, {
   eqNeeds: () => eqNeedsWin(),
   eqWatch: () => eqNeedsWin(true),
   eqFind: () => eqFindWin(),
+  manWin: () => manWin(),
   eqQr: () => qrPrintCodes([{ type: 'shop', fill: '', words: QR_TYPES.shop.words }]),
   purOpenEq: async el => { await purOpen(el.dataset.id); eqRedrawAll(); }
 });
@@ -942,3 +947,85 @@ function eqApplyUse(parts, who, at) {
 }
 // Parts the office still has to do something about: not used / wrong (send back), not needed any more (cancel)
 function eqUseTodo(p) { return ['unused', 'wrong', 'notneeded'].includes(p.shopUse) && !p.useDone && p.status !== 'declined'; }
+
+// ---------- 📘 Owner manuals (owner 2026-12-01: "files and video links for instruction manuals and YouTube links… without
+// taking up all of our storage") ----------
+// db.manuals = [{ id, title, for (machine type or name, free text), type 'file' | 'video' | 'link', url, fileId, size, mime, at, by }].
+// YouTube videos and website links are just the address (no storage). A PDF / file goes into private file storage
+// "office-files" (fileSave, like scans; max 50 MB each). The shop's QR page lists them (office-request "shop" sends them
+// with a 1-hour link for files). Office: Equipment page → 📘 Owner manuals.
+const MAN_KIND = { file: ['📄', 'PDF / file'], video: ['▶️', 'YouTube video'], link: ['🌐', 'Website'] };
+const MAN_MAX_MB = 50;
+function manList() { return (db.manuals ||= []); }
+function manFors() { return [...new Set([...db.equipment.flatMap(e => [e.kind, e.name]), ...manList().map(m => m.for)].filter(Boolean))].sort(); }
+function manUrl(u) { u = String(u || '').trim(); return !u ? '' : /^(https?:|blob:)/i.test(u) ? u : 'https://' + u; }
+async function manOpen(id) {
+  const m = byId(manList(), id); if (!m) return;
+  if (m.type !== 'file') return window.open(manUrl(m.url), '_blank', 'noopener');
+  toast('📄 Opening…');
+  const f = await fileGet(m.fileId); if (!f?.blob) return toast('⚠ Couldn’t open the file. Check the signal and try again.');
+  window.open(URL.createObjectURL(f.blob), '_blank', 'noopener');
+}
+function manRowHtml(m) {
+  const [ico, lbl] = MAN_KIND[m.type] || MAN_KIND.link;
+  return `<div class="man-row"><button type="button" class="man-open" data-man="open" data-id="${m.id}"><span class="man-ico">${ico}</span><span><b>${esc(m.title)}</b><small>${esc(lbl)}${m.size ? ' · ' + (m.size / 1048576).toFixed(1) + ' MB' : ''}${m.by ? ' · added by ' + esc(m.by) : ''}</small></span></button>
+    <button type="button" class="btn sm" data-man="edit" data-id="${m.id}" title="Edit">✏️</button><button type="button" class="btn sm" data-man="del" data-id="${m.id}" title="Delete">🗑</button></div>`;
+}
+function manWin() {
+  let q = '';
+  const w = eqWin('📘 Owner manuals', () => {
+    const all = manList().filter(m => !q || norm([m.title, m.for].join(' ')).includes(norm(q)));
+    const groups = {}; all.forEach(m => (groups[m.for || 'Other'] ||= []).push(m));
+    const used = manList().reduce((a, m) => a + (m.size || 0), 0);
+    return `<div class="man-add"><button type="button" class="btn pri" data-man="add-file">📄 Add a PDF / file</button><button type="button" class="btn" data-man="add-video">▶️ Add a YouTube video</button><button type="button" class="btn" data-man="add-link">🌐 Add a website link</button></div>
+      <input class="man-q" data-man-q placeholder="🔎 Search manuals or machines" value="${esc(q)}">
+      ${Object.keys(groups).sort().map(g => `<div class="man-g">${esc(g)}</div>${groups[g].sort((a, b) => a.title.localeCompare(b.title)).map(manRowHtml).join('')}`).join('') || `<div class="empty">${q ? 'Nothing matches.' : 'No manuals yet. Add a PDF, a YouTube video or a website link.'}</div>`}
+      <div class="hint" style="margin-top:12px">The shop sees these on the QR page under 📘 Owner manuals. YouTube videos and website links take no storage. Files use ${(used / 1048576).toFixed(1)} MB so far (the plan includes 100 GB; a manual is usually 1–10 MB).</div>`;
+  });
+  w.bg.addEventListener('input', e => { if (e.target.matches('[data-man-q]')) { q = e.target.value; w.redraw(); const i = w.bg.querySelector('[data-man-q]'); i.focus(); i.setSelectionRange(q.length, q.length); } });
+  w.bg.addEventListener('click', async e => {
+    const b = e.target.closest('[data-man]'); if (!b) return;
+    const k = b.dataset.man, m = b.dataset.id && byId(manList(), b.dataset.id);
+    if (k === 'open') return manOpen(m.id);
+    if (k === 'add-video' || k === 'add-link') { if (await manEdit({ type: k === 'add-video' ? 'video' : 'link' })) w.redraw(); }
+    if (k === 'add-file') {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pdf,application/pdf,image/*,.doc,.docx';
+      inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return;
+        if (f.size > MAN_MAX_MB * 1048576) return ask('File too big', `This file is ${(f.size / 1048576).toFixed(0)} MB. Files can be up to ${MAN_MAX_MB} MB. Most manuals are on the maker’s website: add it as a 🌐 website link instead.`, [{ label: 'OK', value: 1 }]);
+        if (await manEdit({ type: 'file', title: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') }, f)) w.redraw();
+      };
+      inp.click();
+    }
+    if (k === 'edit' && m) { if (await manEdit(m)) w.redraw(); }
+    if (k === 'del' && m) {
+      if (!(await ask('Delete this manual?', `<b>${esc(m.title)}</b> comes off the list${m.type === 'file' ? ' and the file is deleted' : ''}. The shop won’t see it any more.`, [{ label: 'Go back', value: false }, { label: '🗑 Delete', cls: 'red', value: true }]))) return;
+      db.manuals = manList().filter(x => x.id !== m.id); await saveDb(); if (m.fileId) fileDel(m.fileId); w.redraw(); toast('Deleted');
+    }
+  });
+}
+async function manEdit(m, file) {
+  const isNew = !m.id, link = m.type !== 'file';
+  const v = await form(isNew ? `${MAN_KIND[m.type][0]} Add ${MAN_KIND[m.type][1].toLowerCase()}` : '✏️ Edit manual', [
+    { name: 'title', label: 'Title', required: true, value: m.title || '', placeholder: 'e.g. LGR 3500i owner manual' },
+    { name: 'for', label: 'Which machine or type', value: m.for || '', list: manFors(), hint: 'e.g. Dehumidifier, or one machine like Dehu #12. Manuals are grouped by this.' },
+    ...(link ? [{ name: 'url', label: m.type === 'video' ? 'YouTube link' : 'Website link', required: true, value: m.url || '', placeholder: 'Paste the link' }] : [])
+  ], { saveLabel: isNew ? 'Add it' : 'Save' });
+  if (!v) return false;
+  if (link && !/\./.test(v.url)) { toast('⚠ That link doesn’t look right'); return false; }
+  const who = typeof whoAmI === 'function' ? whoAmI() : '';
+  if (isNew) {
+    const rec = { id: uid(), type: m.type, title: v.title.trim(), for: (v.for || '').trim(), url: link ? v.url.trim() : '', at: Date.now(), by: who };
+    if (file) { rec.fileId = 'man_' + rec.id; rec.size = file.size; rec.mime = file.type; await fileSave({ id: rec.fileId, blob: file, name: file.name, type: file.type, at: Date.now() }); }
+    manList().push(rec);
+  } else Object.assign(m, { title: v.title.trim(), for: (v.for || '').trim(), ...(link ? { url: v.url.trim() } : {}) });
+  await saveDb(); toast(isNew ? '📘 Added' : 'Saved'); return true;
+}
+// Shop QR page: 📘 Owner manuals (board.manuals from office-request: { id, title, for, type, url })
+function shManualsHtml() {
+  const all = (SH.board?.manuals || []).filter(m => !SH.manQ || norm([m.title, m.for].join(' ')).includes(norm(SH.manQ)));
+  const groups = {}; all.forEach(m => (groups[m.for || 'Other'] ||= []).push(m));
+  return `<div class="fld"><input name="manq" value="${esc(SH.manQ || '')}" placeholder="🔎 Search a machine or manual" autocomplete="off"></div><div id="shMans">
+    ${Object.keys(groups).sort().map(g => `<div class="sh-lbl">${esc(g)}</div>${groups[g].map(m => `<a class="sh-man" href="${esc(manUrl(m.url))}" target="_blank" rel="noopener"><span>${(MAN_KIND[m.type] || MAN_KIND.link)[0]}</span><b>${esc(m.title)}</b><small>${m.type === 'video' ? 'Watch' : m.type === 'file' ? 'Open' : 'Open site'} ›</small></a>`).join('')}`).join('')
+      || `<div class="empty">${SH.manQ ? 'Nothing matches.' : 'No manuals yet. Ask the office to add them.'}</div>`}</div>`;
+}
