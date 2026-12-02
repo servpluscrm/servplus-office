@@ -153,15 +153,16 @@ views.shop = {
 };
 
 // A plain window that redraws itself (the machine file, lists)
-function eqWin(title, draw, cls = '') {
+function eqWin(title, draw, cls = '', side) {
   const bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal eq-win ${cls}" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>${esc(title)}</h3><button class="modal-x" data-x>✕ Close</button></div><div class="modal-body"></div></div>`;
+  bg.innerHTML = `<div class="modal eq-win ${cls}${side ? ' has-side' : ''}" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>${esc(title)}</h3><button class="modal-x" data-x>✕ Close</button></div>${side ? '<div class="modal-split"><div class="modal-body"></div><aside class="modal-side"></aside></div>' : '<div class="modal-body"></div>'}</div>`;
   const body = bg.querySelector('.modal-body');
   const close = () => { bg.remove(); document.removeEventListener('keydown', key); };
   const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) close(); };
   document.addEventListener('keydown', key);
   bg.addEventListener('click', e => { if (e.target.closest('[data-x]') || e.target === bg) close(); });
   const w = { bg, close, redraw: () => { if (bg.isConnected) { body.innerHTML = draw(w); window.fillDocPreviews?.(bg); } } };
+  if (side) { const box = bg.querySelector('.modal-side'); const sd = () => { box.innerHTML = side.html(); side.wire?.(box, null, sd); }; sd(); }
   modalRoot().appendChild(bg); w.redraw();
   return w;
 }
@@ -304,7 +305,7 @@ function eqFileHtml(e) {
 }
 async function eqOpen(id, partId) {
   const e = byId(db.equipment, id); if (!e) return;
-  const w = eqWin('🔧 ' + e.name, () => byId(db.equipment, id) ? eqFileHtml(e) : '<div class="empty">This machine was deleted.</div>', 'eq-win-file');
+  const w = eqWin('🔧 ' + e.name, () => byId(db.equipment, id) ? eqFileHtml(e) : '<div class="empty">This machine was deleted.</div>', 'eq-win-file', ctSidePanel('repair', { title: 'Our repair contacts' }));
   eqWins.add(w);
   if (partId) setTimeout(() => { const c = w.bg.querySelector(`[data-id="${partId}"]`)?.closest('.eqpc'); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('eqpc-flash'); } }, 30);
   w.bg.addEventListener('click', async ev => {

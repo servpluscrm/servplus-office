@@ -317,15 +317,17 @@ function ctSidePanel(section, o = {}) {
       return `<div class="cts-head"><b>${sec.ico} ${esc(o.title || 'Our ' + sec.label.toLowerCase())}</b><button type="button" class="tf-link" data-cts-add>+ Add</button></div>
         ${all.length ? all.map(c => `<div class="cts-row${c.important ? ' star' : ''}">
           <button type="button" class="cts-star" data-cts-star="${c.id}" title="${c.important ? 'Starred: one we like (tap to unstar)' : 'Star: one we like'}">${c.important ? '⭐' : '☆'}</button>
-          <div class="cts-who"><b>${esc(ctTitle(c))}</b>${c.company && c.name ? `<small>${esc(c.name)}</small>` : ''}
+          <div class="cts-who"><button type="button" class="cts-name" data-cts-open="${c.id}" title="Open their contact file: everything they’re involved in">${esc(ctTitle(c))} ›</button>${c.company && c.name ? `<small>${esc(c.name)}</small>` : ''}
             ${c.phone ? `<a href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}" data-stop>📞 ${esc(ctPhoneFmt(c.phone))}</a>` : ''}
+            ${c.website ? `<a href="${esc(ctWebHref(c.website))}" target="_blank" rel="noopener" data-stop>🌐 ${esc(ctWebShow(c.website))}</a>` : ''}
             ${c.email ? `<a href="mailto:${esc(c.email)}" data-stop>✉️ ${esc(c.email)}</a>` : ''}</div>
           ${o.pick ? `<button type="button" class="btn sm" data-cts-pick="${c.id}">${esc(o.pickLabel || 'Use')}</button>` : ''}</div>`).join('')
         : `<div class="muted small">No ${esc(sec.label.toLowerCase())} in Contacts yet. Tap + Add.</div>`}
-        <div class="hint">⭐ = the ones we like best, listed first. Tap a number to call.</div>`;
+        <div class="hint">⭐ = the ones we like best, listed first. Tap a name for their whole file, a number to call.</div>`;
     },
     wire: (box, fm, redraw) => box.onclick = async e => {
       const star = e.target.closest('[data-cts-star]'), pick = e.target.closest('[data-cts-pick]');
+      const op = e.target.closest('[data-cts-open]'); if (op) return ctOpen(op.dataset.ctsOpen);
       if (star) { const c = byId(contacts(), star.dataset.ctsStar); if (c) { c.important = !c.important; await saveDb(); redraw(); } }
       else if (pick) { const c = byId(contacts(), pick.dataset.ctsPick); if (c) o.pick(c, fm); }
       else if (e.target.closest('[data-cts-add]')) { if (await ctNew({ section })) redraw(); }
