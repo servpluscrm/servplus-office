@@ -494,7 +494,7 @@ function purTile(p, col) {
     wait: p.problem ? ['red', '⚠ Problem', p.problem === 'damaged' ? 'damaged' : 'wrong part'] : (() => { const late = p.eta && p.eta < today(); return [late ? 'red' : 'blu', late ? '⏰ Late' : '🚚 Ordered', p.eta ? 'coming ' + fmtDay(p.eta) : 'no date yet']; })(),
     done: ['grn', p.store ? '🏪 Store' : '📦 Arrived', fmtWhen(p.receivedAt || p.orderedAt || p.at)]
   }[col];
-  const pic = p.photo ? `<img class="eqk-pic" ${picAttr(p.photo)}>` : `<div class="eqk-pic eqk-ico">${p.equipId ? '🔧' : '📦'}</div>`;
+  const pic = p.photo ? `<img class="eqk-pic" draggable="false" ${picAttr(p.photo)}>` : `<div class="eqk-pic eqk-ico">${p.equipId ? '🔧' : '📦'}</div>`;
   const line = (l, v) => v ? `<div class="eqk-line"><b>${l}:</b> ${v}</div>` : '';
   const stage = {
     req: p.status === 'owner' ? ['amb', '👤', 'Waiting on the owner', 'Sent for the owner to approve'] : ['amb', '📝', 'Needs a yes or no', 'Approve, decline or send to the owner'],
@@ -502,7 +502,7 @@ function purTile(p, col) {
     wait: p.problem ? ['red', '⚠', p.problem === 'damaged' ? 'Came damaged' : 'Wrong part', 'Order a new one'] : ['blu', '🚚', p.eta ? 'Coming ' + fmtDay(p.eta, true) : 'Ordered · no date yet', p.tracking ? 'Tracking ' + esc(p.tracking) : 'Mark it received when it comes'],
     done: null
   }[col];
-  return `<div class="eqk pur-tile click" data-action="purOpen" data-id="${p.id}">
+  return `<div class="eqk pur-tile click" draggable="true" data-pur-drag="${p.id}" data-action="purOpen" data-id="${p.id}">
     <div class="eqk-top">${pic}<div class="eqk-main"><div class="eqk-name">${esc(p.item)}${Number(p.qty) > 1 ? ` <span class="pur-qty">× ${num(p.qty)}</span>` : ''}</div><div class="eqk-sn">${esc(p.supplier || 'No supplier yet')}${p.partNo ? ' · #' + esc(p.partNo) : ''}</div></div>
       <div class="eqk-badge ${badge[0] === 'blu' ? 'pur-blu' : badge[0]}"><b>${badge[1]}</b>${badge[2] ? `<span>${esc(badge[2])}</span>` : ''}</div></div>
     ${line('Price', cost ? money(cost) + (Number(p.qty) > 1 && p.price ? ` <span class="muted">(${money(p.price)} each)</span>` : '') : '<span class="muted">not set</span>')}
@@ -521,7 +521,7 @@ views.purchasing = {
     cols.req.sort((a, b) => a.at - b.at); cols.ok.sort((a, b) => (a.approvedAt || a.at) - (b.approvedAt || b.at));
     cols.wait.sort((a, b) => (b.problem ? 1 : 0) - (a.problem ? 1 : 0) || (a.eta || '9').localeCompare(b.eta || '9'));
     cols.done.sort((a, b) => (b.receivedAt || b.orderedAt || 0) - (a.receivedAt || a.orderedAt || 0));
-    const col = (k, ico, name, cls, empty) => `<div class="card eq-col">${cardHead(ico, name, `<span class="pill ${cls}">${cols[k].length}</span>`)}
+    const col = (k, ico, name, cls, empty) => `<div class="card eq-col" data-pur-col="${k}">${cardHead(ico, name, `<span class="pill ${cls}">${cols[k].length}</span>`)}
       ${cols[k].map(p => purTile(p, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
     const tabs = [['received', 'Received'], ['declined', 'Declined'], ['all', 'All']];
     const list = db.purchases.filter({ received: p => p.status === 'received', declined: p => p.status === 'declined', all: () => true }[purTab]).sort((a, b) => b.at - a.at);
@@ -628,6 +628,53 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   await saveDb(); render(); toast('✓ Saved');
 }
 
+
+// Drag a tile to the next column (owner 2026-12-02). Each drop runs the same steps as the button in the
+// request window (same "are you sure?" windows), so dragging never skips a question.
+//   Requested → Approved = Approve · Approved → Waiting = Ordered it · Approved → Done = Bought it at the store
+//   Waiting → Done = Mark received · Requested → Waiting / Done = Approve first, then that step
+const PUR_COL_ORDER = ['req', 'ok', 'wait', 'done'];
+let purDragId = '';
+async function purDrop(id, to) {
+  const p = byId(db.purchases, id); if (!p) return;
+  const from = purCol(p);
+  if (!from || from === to) return;
+  if (PUR_COL_ORDER.indexOf(to) < PUR_COL_ORDER.indexOf(from)) return toast('Tiles only move forward. Open the request to change it.');
+  if (p.status === 'owner') return toast('👤 This one is waiting on the owner’s answer.');
+  if (p.problem && to === 'done') return toast('⚠ This one came with a problem. Open it and order a new one.');
+  if (from === 'req') {
+    await purOpen(p.id, 'approve');
+    if (p.status !== 'approved' || to === 'ok') return;
+  }
+  if (to === 'wait') return purOpen(p.id, 'order');
+  if (to === 'done') return purOpen(p.id, p.status === 'ordered' ? 'receive' : 'store');
+}
+document.addEventListener('dragstart', e => {
+  const t = e.target.closest && e.target.closest('[data-pur-drag]'); if (!t) return;
+  purDragId = t.dataset.purDrag; e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', purDragId); } catch {}
+  setTimeout(() => { t.classList.add('pur-dragging'); document.body.classList.add('pur-drag-on'); }, 0);
+});
+document.addEventListener('dragend', () => {
+  purDragId = ''; document.body.classList.remove('pur-drag-on');
+  document.querySelectorAll('.pur-dragging, .pur-over').forEach(x => x.classList.remove('pur-dragging', 'pur-over'));
+});
+document.addEventListener('dragover', e => {
+  if (!purDragId) return;
+  const c = e.target.closest && e.target.closest('[data-pur-col]'); if (!c) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('.pur-over').forEach(x => x !== c && x.classList.remove('pur-over'));
+  c.classList.add('pur-over');
+});
+document.addEventListener('drop', e => {
+  if (!purDragId) return;
+  const c = e.target.closest && e.target.closest('[data-pur-col]'); if (!c) return;
+  e.preventDefault();
+  const id = purDragId; purDragId = '';
+  document.querySelectorAll('.pur-dragging, .pur-over').forEach(x => x.classList.remove('pur-dragging', 'pur-over'));
+  document.body.classList.remove('pur-drag-on');
+  purDrop(id, c.dataset.purCol);
+});
 // ---------- The purchase request "paper form" (owner 2026-12-02, picked Option 1) ----------
 // Left = the request; middle = every time we bought this before (how many, price, where, who); right = our supplier
 // websites (Contacts → Suppliers, starred first) + ✨ Find the best price (office-assistant mode "price", web search).

@@ -1270,3 +1270,8 @@ body.req-page { background: #f1f5f9; display: block; }
 .pf-res:hover { border-color: #8f84e6; }
 .pf-aim { font-size: 11px; color: #5b54a8; margin-top: 8px; }
 @media (max-width: 1000px) { .pf-cols { grid-template-columns: 1fr; } .pf-btns { top: 49px; } }
+/* Purchase Requests: drag a tile to the next column (2026-12-02) */
+.pur-tile[draggable="true"] { cursor: grab; }
+.pur-tile.pur-dragging { opacity: .45; }
+body.pur-drag-on .eq-col[data-pur-col] { transition: background .12s, box-shadow .12s; }
+.eq-col.pur-over { background: var(--brand-soft); box-shadow: inset 0 0 0 2.5px var(--brand); }
