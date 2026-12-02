@@ -59,7 +59,7 @@ async function vtSetup() {
   const v = await form('🔐 Set up the password vault', [
     { name: 'p1', label: 'Master password', type: 'password', required: true, hint: 'At least 10 characters. A short sentence works well, e.g. "blue truck 7 rainy monday".' },
     { name: 'p2', label: 'Type it again', type: 'password', required: true }
-  ], {}, { saveLabel: 'Next', top: `<div class="vt-warn">⚠️ <b>Write this password on paper and keep it in the office safe.</b> Nobody can get it back if it is forgotten, not even Claude or Supabase. That is what keeps the passwords safe.</div>`,
+  ], {}, { saveLabel: 'Turn on the vault', top: `<div class="vt-warn">⚠️ <b>Write this password on paper and keep it in the office safe.</b> Nobody can get it back if it is forgotten, not even Claude or Supabase. That is what keeps the passwords safe.</div>`,
     check: v => v.p1 !== v.p2 ? 'The two passwords are not the same' : vtStrong(v.p1) });
   if (!v) return;
   if (!(await sure('Turn on the password vault?', ['The master password unlocks every saved password.', 'You and the office manager both use the same master password.', '<b>Written down and put somewhere safe?</b>'], 'Yes, it’s written down'))) return;
@@ -92,7 +92,7 @@ async function vtChangeMaster() {
     { name: 'old', label: 'Master password now', type: 'password', required: true },
     { name: 'p1', label: 'New master password', type: 'password', required: true, hint: 'At least 10 characters.' },
     { name: 'p2', label: 'Type the new one again', type: 'password', required: true }
-  ], {}, { saveLabel: 'Next', check: v => v.p1 !== v.p2 ? 'The two new passwords are not the same' : vtStrong(v.p1) });
+  ], {}, { saveLabel: 'Change the password', top: '<div class="vt-warn">⚠️ <b>Write the new one down and put it in the safe.</b> Every saved password is locked again with it. Tell the office manager the new one.</div>', check: v => v.p1 !== v.p2 ? 'The two new passwords are not the same' : vtStrong(v.p1) });
   if (!v) return;
   const oldKey = await vtTryKey(v.old); if (!oldKey) return toast('The master password now is not right');
   if (!(await sure('Change the master password?', ['Every saved password is locked again with the new one.', 'Tell the office manager the new one.', '<b>Write the new one down and put it in the safe.</b>'], 'Yes, change it'))) return;

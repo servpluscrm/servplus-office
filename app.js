@@ -159,7 +159,18 @@ function ask(title, html, buttons) {
     modalRoot().appendChild(bg); window.fillDocPreviews?.(bg);
   });
 }
-async function sure(title, lines, yes = 'Yes, save') {
+// ONE window per action (owner 2026-12-02: "there should never be 2 pop-up windows to get it sent"): when a fill-in
+// window (form) was just saved, its own button WAS the "are you sure?", so the sure() that follows passes by itself.
+// It still shows when it has a warning (⚠ over budget, 🔁 ordered again…), for deleting / removing, or with { keep: true }.
+let formSavedAt = 0;
+// Any new click / key after the save means the person moved on: the next sure() asks again
+document.addEventListener('pointerdown', () => { formSavedAt = 0; }, true);
+document.addEventListener('keydown', e => { if (e.key !== 'Enter') formSavedAt = 0; }, true);
+const SURE_WARN = /⚠|🔁|📊|🛑|🚨|❗/;
+async function sure(title, lines, yes = 'Yes, save', o = {}) {
+  const fresh = Date.now() - formSavedAt < 8000; formSavedAt = 0;
+  const warn = (Array.isArray(lines) ? lines : [lines]).some(l => SURE_WARN.test(String(l || '')));
+  if (fresh && !o.keep && !warn && !/^(🗑\s*)?(delete|remove|stop|turn it off|yes, delete)/i.test(yes)) return true;
   const html = Array.isArray(lines) ? `<ul class="ask-list">${lines.map(l => `<li>${l}</li>`).join('')}</ul>` : lines;
   return (await ask(title, html, [{ label: 'Go back', value: false }, { label: yes, cls: 'pri', value: true }])) === true;
 }
@@ -233,7 +244,7 @@ function form(title, fields, values = {}, opts = {}) {
         });
         if (bad) { bad.focus(); toast('Fill in the boxes marked *'); return; }
         if (opts.check) { const msg = opts.check(out); if (msg) { toast(msg); return; } }
-        close(out);
+        formSavedAt = Date.now(); close(out);
       }
     });
     setTimeout(() => fm.querySelector('input:not([type=file]):not([type=checkbox]),textarea,select')?.focus(), 30);
@@ -656,7 +667,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
       { name: 'supplier', label: 'Supplier', half: true, list: [...new Set(db.purchases.map(x => x.supplier).filter(Boolean))] },
       { name: 'tracking', label: 'Tracking number', hint: 'Optional. The shop can tap it on the QR page to track the package.' },
       { name: 'link', label: 'Website / order link' }
-    ], { eta: p.problem ? '' : p.eta || '', price: p.price, supplier: p.supplier || '', tracking: p.problem ? '' : p.tracking || '', link: p.link || '' }, { saveLabel: 'Next' });
+    ], { eta: p.problem ? '' : p.eta || '', price: p.price, supplier: p.supplier || '', tracking: p.problem ? '' : p.tracking || '', link: p.link || '' }, { saveLabel: 'Save · it’s ordered' });
     if (!when) return;
   }
   // Bought at the store (owner 2026-12-02): skips Waiting on order, straight to Done; counts in this week's budget
@@ -665,7 +676,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
       { name: 'price', label: 'Price each', type: 'money', half: true },
       { name: 'supplier', label: 'Store', half: true, list: [...new Set(db.purchases.map(x => x.supplier).filter(Boolean))] },
       { name: 'boughtBy', label: 'Bought by', list: ['Office Manager', 'Shop', 'Owner'] }
-    ], { price: p.price, supplier: p.supplier || '', boughtBy: 'Office Manager' }, { saveLabel: 'Next' });
+    ], { price: p.price, supplier: p.supplier || '', boughtBy: 'Office Manager' }, { saveLabel: 'Save · bought it' });
     if (!when) return;
   }
   if (a === 'owner') return apNew({ title: p.item + (p.qty > 1 ? ' × ' + p.qty : ''), kind: 'Purchase', detail: [p.supplier, p.equipment].filter(Boolean).join(' · '), amount: purTotal(p), purchaseId: p.id });
@@ -857,7 +868,7 @@ async function apNew(pre = {}) {
     { name: 'kind', label: 'Kind', type: 'select', options: ['Purchase', 'Bill', 'Equipment', 'Insurance', 'Other'], half: true },
     { name: 'amount', label: 'Amount', type: 'money', half: true },
     { name: 'detail', label: 'Details', type: 'textarea' }
-  ], pre);
+  ], pre, { saveLabel: 'Save and send' });
   if (!v) return;
   if (!(await sure('Send this to the owner?', [`<b>${esc(v.title)}</b>${v.amount ? ' · ' + money(v.amount) : ''}`], 'Yes, send'))) return;
   db.approvals.push({ id: uid(), ...v, purchaseId: pre.purchaseId || '', billId: pre.billId || '', status: 'pending', askedAt: Date.now() });
