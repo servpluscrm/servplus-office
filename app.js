@@ -779,7 +779,7 @@ function purTabsHtml(p) {
   const tabs = purFavs(p).map(c => {
     let host = ''; try { host = new URL(ctWebHref(c.website)).hostname; } catch (e) {}
     const ico = host ? `<img src="https://${esc(host)}/favicon.ico" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${c.important ? '⭐' : '🌐'}'}))">` : `<span>${c.important ? '⭐' : '🌐'}</span>`;
-    return `<a class="pf-tab" href="${esc(purSiteSearch(c.website, q))}" target="_blank" rel="noopener" title="${esc(ctTitle(c))} · ${esc(ctWebShow(c.website))}${/homedepot|lowes|grainger|amazon/i.test(c.website) ? ' · searches for this item' : ''}">${ico}<b>${esc(ctTitle(c))}</b></a>`;
+    return `<a class="pf-tab" href="${esc(ctWebHref(c.website))}" target="_blank" rel="noopener" title="${esc(ctTitle(c))} · ${esc(ctWebShow(c.website))}">${ico}<b>${esc(ctTitle(c))}</b></a>`;
   }).join('');
   return `<div class="pf-tabs">${tabs}<button class="pf-tab pf-tab-add" data-pf-fav title="Add a supplier website">＋${tabs ? '' : ' Add a website'}</button></div>`;
 }
