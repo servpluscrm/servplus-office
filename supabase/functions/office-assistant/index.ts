@@ -189,6 +189,33 @@ Same product means a buyer would compare their prices: "Filters", "Air filters",
     const model = deep ? "claude-sonnet-5-5" : MODEL;
     const item = String(body.item || "").slice(0, 200);
     if (!item.trim()) return reply({ error: "No item" }, 400);
+    // check = before searching (owner 2026-12-02: "if it needs more information it should have asked her before
+    // searching"): Haiku, NO web search, a fraction of a cent. Up to 3 short questions, or none when it knows enough.
+    if (body.check) {
+      const CHECK_SYSTEM = `You help an office manager at a water damage restoration company buy shop supplies and parts. BEFORE a web price search
+runs, decide if the request says enough to find the RIGHT item. Ask ONLY what would change which product is bought: model / part
+number of the machine it fits, size or dimensions, rating (e.g. MERV, HEPA, voltage, PSI), brand if it must match, pack size.
+Do NOT ask when the part #, a link, the history (what we bought before) or DETAILS already answer it. Generic items that are
+the same everywhere (zip ties, duct tape, trash bags) need no questions. Max 3 questions, each short and plain, with a short
+example answer in hint. When it is clear enough, answer ready true and no questions.`;
+      const CHECK_SCHEMA = { type: "object", additionalProperties: false, required: ["ready", "questions"], properties: { ready: { type: "boolean" }, questions: { type: "array", items: { type: "object", additionalProperties: false, required: ["q", "hint"], properties: { q: { type: "string" }, hint: { type: "string" } } } } } };
+      try {
+        const client = new Anthropic({ apiKey: key });
+        const res = await client.messages.create({
+          model: MODEL, max_tokens: 600,
+          output_config: { format: { type: "json_schema", schema: CHECK_SCHEMA } },
+          system: CHECK_SYSTEM,
+          messages: [{ role: "user", content: `ITEM: ${item}\nPART #: ${String(body.partNo || "").slice(0, 80)}\nHOW MANY: ${Number(body.qty) || 1}\nUSUAL SUPPLIER: ${String(body.supplier || "").slice(0, 100)}\nLINK WE HAD: ${String(body.link || "").slice(0, 300)}\nNOTES: ${String(body.note || "").slice(0, 300)}\nFOR MACHINE: ${String(body.equipment || "").slice(0, 100)}\nDETAILS FROM THE OFFICE: ${String(body.details || "").slice(0, 600)}\nHISTORY: ${JSON.stringify(Array.isArray(body.history) ? body.history.slice(0, 5) : []).slice(0, 1000)}` }],
+        });
+        const after = await usageNow();
+        await putRow("ai_usage", { month: after.month, cost: after.cost + costOf(res.usage, MODEL), calls: after.calls + 1 });
+        const out = res.content.find((b) => b.type === "text");
+        const j = out && out.type === "text" ? JSON.parse(out.text) : { ready: true, questions: [] };
+        return reply({ ready: !!j.ready, questions: j.ready ? [] : (j.questions || []).slice(0, 3), cost: costOf(res.usage, MODEL) });
+      } catch (_err) {
+        return reply({ ready: true, questions: [] });   // never block the search because the check failed
+      }
+    }
     const PRICE_SYSTEM = `You find where SERVPLUS (a water damage restoration company near Portland, Oregon / Vancouver, Washington) can buy ONE
 item for its shop at the best price. Use web search. Look at: stores near Portland OR / Vancouver WA where it can be picked up
 (Home Depot, Lowe's, Grainger, Ferguson, local supply houses…), and online stores that ship (Amazon, SupplyHouse, Grainger,
@@ -210,6 +237,7 @@ USUAL SUPPLIER: ${String(body.supplier || "").slice(0, 100)}
 LINK WE HAD: ${String(body.link || "").slice(0, 300)}
 NOTES: ${String(body.note || "").slice(0, 300)}
 FOR MACHINE: ${String(body.equipment || "").slice(0, 100)}
+DETAILS FROM THE OFFICE (answers to questions / extra info, trust these): ${String(body.details || "").slice(0, 600)}
 HISTORY (what we paid before): ${JSON.stringify(Array.isArray(body.history) ? body.history.slice(0, 5) : []).slice(0, 1200)}
 FAVORITES: ${JSON.stringify(Array.isArray(body.favorites) ? body.favorites.slice(0, 10) : []).slice(0, 600)}
 TODAY: ${String(body.today || "").slice(0, 10)}`;

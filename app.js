@@ -795,13 +795,21 @@ function purFileHtml(p, st, rep, busy) {
       <div class="pf-hs">Asked by ${esc(x.by || '—')}${x.store ? ' · 🏪 bought at the store' + (x.receivedBy ? ' by ' + esc(x.receivedBy) : '') : x.status === 'ordered' ? ' · 🚚 on the way' : x.receivedBy ? ' · received by ' + esc(x.receivedBy) : ''}${x.equipment ? ' · for ' + esc(x.equipment) : ''}</div></div>`).join('')}`
     : '<div class="empty">First time we’re buying this.</div>'}</div>`;
   const ai = `<div class="pf-ai"><div class="pf-h">✨ Find the best price</div>
-    ${busy ? `<div class="pf-busy">🔎 Looking near us and online${busy === 'deep' ? ' (deeper look)' : ''}… this takes about 20–40 seconds.</div>` : pc ? `
+    ${p.priceInfo && !(pfAsk?.id === p.id) ? `<div class="pf-info"><b>📝 What you told it:</b> ${esc(p.priceInfo)}</div>` : ''}
+    ${busy === 'check' ? '<div class="pf-busy">🤔 Checking if it knows enough to find the right one…</div>'
+    : busy ? `<div class="pf-busy">🔎 Looking near us and online${busy === 'deep' ? ' (deeper look)' : ''}… this takes about 20–40 seconds.</div>`
+    : pfAsk?.id === p.id ? `<div class="pf-ask"><div class="pf-askh">Before it searches, it needs to know:</div>
+      ${pfAsk.questions.map((q, i) => `<label class="pf-q"><span>${esc(q.q)}</span><input data-pf-ans="${i}" placeholder="${esc(q.hint || 'Type the answer, or leave it empty')}" autocomplete="off"></label>`).join('')}
+      <div class="pf-aib"><button class="btn pri" data-pf-go="answers">🔎 Search with these answers</button><button class="btn sm" data-pf-go="anyway">Search anyway</button><button class="btn sm" data-pf-go="cancel">Cancel</button></div></div>`
+    : pc ? `
       ${pc.summary ? `<div class="pf-ais">${esc(pc.summary)}</div>` : ''}
       ${(pc.results || []).map((r, i) => `<a class="pf-res" href="${esc(r.url || '#')}" target="_blank" rel="noopener"><div><b>${esc(r.store || '')}</b>${r.where === 'local' ? ' <span class="pill grn">near us</span>' : ' <span class="pill blu">online</span>'}${r.best ? ' <span class="pill amb">best</span>' : ''}
         <div class="small">${[r.price !== '' && r.price != null ? money(r.price) + ' each' : 'price not shown', r.shipping, r.delivery, r.stock].filter(Boolean).map(esc).join(' · ')}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</div><span>↗</span></a>${Number(r.price) > 0 ? (psSaved(p, r) ? `<div class="pf-kept">✓ On the price sheet</div>` : `<button class="pf-keep" data-pf-keep="${i}">+ Save this price to the price sheet</button>`) : ""}`).join('') || '<div class="small muted">Nothing found. Try the websites above.</div>'}
       <div class="pf-aim">Checked ${fmtWhen(pc.at)} ${new Date(pc.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${pc.by ? ' by ' + esc(pc.by) : ''} · cost ${pc.cost != null ? '$' + Number(pc.cost).toFixed(2) : '—'}${pc.deep ? ' · deeper look' : ''}. Prices and stock can change: check the page before buying.</div>
+      <div class="pf-reply"><textarea data-pf-said rows="2" placeholder="Answer it or add details (model, size, part #, brand)…"></textarea></div>
       <div class="pf-aib"><button class="btn sm" data-pf-ai="quick">↻ Search again · ~6¢</button><button class="btn sm" data-pf-ai="deep">🔍 Dig deeper · ~20¢</button></div>`
     : `<div class="small">Near us (Portland / Vancouver) and online, with shipping and delivery.</div>
+      <div class="pf-reply"><textarea data-pf-said rows="2" placeholder="Optional: model, size, part #, brand… (it will ask if it needs more)"></textarea></div>
       <div class="pf-aib"><button class="btn pri" data-pf-ai="quick">✨ Search · about 6¢</button><button class="btn sm" data-pf-ai="deep">🔍 Deeper · ~20¢</button></div>`}</div>`;
   const right = `<div class="pf-side"><div class="pf-box"><div class="pf-h">⭐ Our websites</div>
     ${favs.map(c => `<a class="pf-fav" href="${esc(purSiteSearch(c.website, q))}" target="_blank" rel="noopener" title="${esc(ctWebShow(c.website))}"><span>${c.important ? '⭐' : '🌐'}</span><b>${esc(ctTitle(c))}</b><span class="muted small">${/homedepot|lowes|grainger|amazon/i.test(c.website) ? 'search ↗' : '↗'}</span></a>`).join('') || '<div class="small muted">No supplier websites yet.</div>'}
@@ -929,7 +937,26 @@ function purFileWin(p, btns, st, rep) {
       const kp = e.target.closest('[data-pf-keep]');
       if (kp) { const r = (p.priceCheck?.results || [])[+kp.dataset.pfKeep]; if (r && await psAdd({ item: p.item, vendor: r.store, price: r.price, link: r.url, note: [r.shipping, r.delivery, r.stock].filter(Boolean).join(' · ') })) draw(); return; }
       const a = e.target.closest('[data-pf-ai]');
-      if (a && !busy) { busy = a.dataset.pfAi; draw(); await purPriceCheck(p, busy === 'deep'); busy = ''; draw(); }
+      const run = async deep => { pfAsk = null; busy = deep ? 'deep' : 'quick'; draw(); await purPriceCheck(p, deep); busy = ''; draw(); };
+      if (a && !busy) {
+        // What she typed in the box goes with the search; then it asks first when it needs more (owner 2026-12-02)
+        const said = bg.querySelector('[data-pf-said]')?.value.trim();
+        if (said) { p.priceInfo = [p.priceInfo, said].filter(Boolean).join(' · ').slice(0, 600); await saveDb(); }
+        const deep = a.dataset.pfAi === 'deep';
+        busy = 'check'; draw(); const qs = await purPriceQuestions(p); busy = '';
+        if (qs.length) { pfAsk = { id: p.id, deep, questions: qs }; draw(); bg.querySelector('[data-pf-ans]')?.focus(); return; }
+        return run(deep);
+      }
+      const g = e.target.closest('[data-pf-go]');
+      if (g && pfAsk) {
+        const k = g.dataset.pfGo;
+        if (k === 'cancel') { pfAsk = null; return draw(); }
+        if (k === 'answers') {
+          const said = pfAsk.questions.map((q, i) => { const v = bg.querySelector(`[data-pf-ans="${i}"]`)?.value.trim(); return v ? `${q.q.replace(/\?$/, '')}: ${v}` : ''; }).filter(Boolean).join(' · ');
+          if (said) { p.priceInfo = [p.priceInfo, said].filter(Boolean).join(' · ').slice(0, 600); await saveDb(); }
+        }
+        return run(pfAsk.deep);
+      }
     });
     document.addEventListener('keydown', key);
     bg.addEventListener('ps-redraw', () => draw());
@@ -950,11 +977,22 @@ async function purAddFav() {
   await saveDb(); toast('✓ Website added');
 }
 // ✨ Best price: the AI searches the web (office-assistant mode "price"). Nothing is bought; results are links to check.
+// Before searching: does it know enough to find the RIGHT item? (office-assistant price + check, Haiku, no web search,
+// a fraction of a cent). Returns up to 3 questions; none = go ahead. Not online / older server = no questions.
+let pfAsk = null;
+async function purPriceQuestions(p) {
+  if (!window.officeCloud) return [];
+  try {
+    const r = await window.officeCloud.invoke('office-assistant', { mode: 'price', check: true, item: p.item, partNo: p.partNo || '', qty: Number(p.qty) || 1, supplier: p.supplier || '', link: p.link || '', note: p.note || '', equipment: p.equipment || '', details: p.priceInfo || '',
+      history: purHistory(p).slice(0, 5).map(x => ({ date: ymd(x.orderedAt || x.receivedAt || x.at), qty: x.qty, price: x.price, store: x.supplier || '' })) });
+    return Array.isArray(r?.questions) ? r.questions.filter(q => q && q.q).slice(0, 3) : [];
+  } catch { return []; }
+}
 async function purPriceCheck(p, deep) {
   if (!window.officeCloud) { toast('The price search needs the CRM to be online.'); return; }
   const hist = purHistory(p).slice(0, 5).map(x => ({ date: ymd(x.orderedAt || x.receivedAt || x.at), qty: x.qty, price: x.price, store: x.supplier || '' }));
   try {
-    const r = await window.officeCloud.invoke('office-assistant', { mode: 'price', deep: !!deep, item: p.item, partNo: p.partNo || '', qty: Number(p.qty) || 1, supplier: p.supplier || '', link: p.link || '', note: p.note || '', equipment: p.equipment || '', history: hist, favorites: purFavs(p).map(c => ctTitle(c)), today: today() });
+    const r = await window.officeCloud.invoke('office-assistant', { mode: 'price', deep: !!deep, item: p.item, partNo: p.partNo || '', qty: Number(p.qty) || 1, supplier: p.supplier || '', link: p.link || '', note: p.note || '', equipment: p.equipment || '', details: p.priceInfo || '', history: hist, favorites: purFavs(p).map(c => ctTitle(c)), today: today() });
     if (!r || r.error) { toast('⚠ ' + (r?.error || 'The price search didn’t answer.')); return; }
     p.priceCheck = { at: Date.now(), by: window.officeCloud?.name?.() || 'Office', deep: !!deep, summary: r.summary || '', cost: r.cost, results: (r.results || []).slice(0, 8) };
     await saveDb();
