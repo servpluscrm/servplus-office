@@ -60,6 +60,8 @@ function eqNeeds() {
   add(nod.length, nod.length === 1 ? 'order has no date' : 'orders have no date', nod.map(p => [mOf(p), p]));
   const bad = ps.filter(p => p.problem && p.status !== 'received');
   add(bad.length, bad.length === 1 ? 'wrong / damaged part' : 'wrong / damaged parts', bad.map(p => [mOf(p), p]));
+  const use = db.purchases.filter(p => p.equipId && eqUseTodo(p));
+  add(use.length, use.length === 1 ? 'part to send back or cancel' : 'parts to send back or cancel', use.map(p => [mOf(p), p]));
   const rev = db.equipment.filter(e => e.review && eqIsOpen(e));
   add(rev.length, rev.length === 1 ? 'new machine to check' : 'new machines to check', rev.map(e => [e, null]));
   return out;
@@ -238,6 +240,7 @@ function eqPartCard(e, p) {
   if (['ordered', 'received'].includes(p.status)) menu.push(['p-bad', '⚠ Wrong or damaged']);
   if (p.status === 'pending') menu.push(['p-owner', '👤 Send to owner']);
   if (toOrder) menu.push(['p-decline', '✗ Decline']);
+  if (eqUseTodo(p)) menu.unshift(['p-usedone', p.shopUse === 'notneeded' ? '✓ Done · it was cancelled' : '✓ Done · it was sent back']);
   const cost = purTotal(p);
   const extra = [p.partNo ? 'Part # ' + esc(p.partNo) : '', p.supplier ? 'From ' + ctFileLink(p.supplier) : '', p.eta && p.status === 'ordered' ? '📅 Coming ' + fmtDay(p.eta, true) : '', p.tracking && p.status === 'ordered' ? '🚚 Tracking ' + trackLink(p.tracking) : '',
     p.status === 'received' ? '✓ Here ' + eqWhen(p.receivedAt) + (p.receivedBy ? ' · ' + esc(p.receivedBy) : '') : ''].filter(Boolean).join(' · ');
@@ -249,6 +252,7 @@ function eqPartCard(e, p) {
     <div class="eqpc-grid"><div><span>Quantity</span><b>${num(p.qty || 1)}</b></div>
       <div><span>Requested</span><b>📅 ${eqWhen(p.at) || '—'}</b>${p.by ? `<small>by ${esc(p.by)}</small>` : ''}</div>
       <div><span>${['ordered', 'received'].includes(p.status) ? 'Cost' : 'Estimated cost'}</span><b>${cost ? money(cost) : '—'}</b>${Number(p.qty) > 1 && p.price ? `<small>${money(p.price)} each</small>` : ''}</div></div>
+    ${p.shopUse ? `<div class="eqpc-use${eqUseTodo(p) ? ' todo' : ''}">🔧 Shop: ${esc(EQ_USE_TXT[p.shopUse] || '')}${p.shopUseBy ? ' · ' + esc(p.shopUseBy) : ''}${p.useDone ? ' · ✓ done' : ''}</div>` : ''}
     ${extra ? `<div class="eqpc-extra">${extra}</div>` : ''}
     <div class="eqpc-btns">${main}${link}<button class="btn eqpc-more" data-eqf="p-menu" data-id="${p.id}" title="More">⋯</button></div>
     <div class="eqpc-menu">${menu.map(([k, l]) => `<button data-eqf="${k}" data-id="${p.id}">${l}</button>`).join('')}</div>
@@ -280,7 +284,8 @@ function eqFileHtml(e) {
       <div class="eqf-acts">${open ? `<button class="btn ok" data-eqf="fixed">✓ Mark fixed / Serviced</button>` : '<button class="btn red" data-eqf="broken">🔴 Report broken</button>'}<button class="btn" data-eqf="details">✏️ Edit details</button></div></div>
     ${e.review ? `<div class="alert amb">Reported from the shop as “${esc(e.name)}”. Check the name and serial #, then <button class="btn sm" data-eqf="details">✏️ Fix the details</button> or <button class="btn sm" data-eqf="reviewed">✓ It's right</button></div>` : ''}
     ${card('🛠', open ? 'Repair timeline' : last ? 'Last repair' : 'Repair timeline', '', src ? eqTimelineHtml(src) : '<div class="eqf-empty">No repairs yet.</div>')}`;
-  const right = (open ? card('📦', 'Parts requested', '<button class="btn pri sm" data-eqf="part-new">+ Request a part</button>', ps.map(p => eqPartCard(e, p)).join('') || '<div class="eqf-empty">No parts asked for.</div>')
+  const todo = db.purchases.filter(p => p.equipId === e.id && eqUseTodo(p) && !(open && ps.includes(p)));
+  const right = (todo.length ? card('↩️', 'Parts to send back or cancel', '', todo.map(p => eqPartCard(e, p)).join('')) : '') + (open ? card('📦', 'Parts requested', '<button class="btn pri sm" data-eqf="part-new">+ Request a part</button>', ps.map(p => eqPartCard(e, p)).join('') || '<div class="eqf-empty">No parts asked for.</div>')
       + card('💬', 'Notes', '<button class="btn sm" data-eqf="note">+ Add note</button>', notes.map(n => `<div class="eqf-note"><div class="eqf-av">${ini(n.by)}</div><div><div class="eqf-note-h"><b>${esc(n.by || '—')}</b> <span>${n.at ? fmtWhen(n.at) : ''}</span></div><div>${esc(n.text)}</div>${n.photo ? `<img class="thumb" ${picAttr(n.photo)}>` : ''}</div></div>`).join('') || '<div class="eqf-empty">No notes yet.</div>') : '')
     + card('🕘', 'Repair history', '', hist.length ? `<div class="eqf-sum">${hist.length} repair${hist.length > 1 ? 's' : ''} · ${money(tot)} in parts · ${days} days out in all</div>` + hist.map(r => `<div class="eqf-hist">
         <div class="eqf-hist-h"><b>${eqDay(r.brokeAt)} → ${eqDay(r.fixedAt)}</b><span>${eqDaysTxt(r.days || 0)} out${r.cost ? ' · ' + money(r.cost) : ''}</span></div>
@@ -304,6 +309,7 @@ async function eqOpen(id, partId) {
     eqMenus.clear(); w.redraw();
     if (k === 'arrived' && p) await eqArrived(p);
     if (k === 'p-bad' && p) await eqArrived(p);
+    if (k === 'p-usedone' && p) { if (await sure(p.shopUse === 'notneeded' ? 'Was it cancelled?' : 'Was it sent back?', [esc(p.item) + ' · ' + esc(p.equipment || '')], 'Yes, done')) { p.useDone = Date.now(); if (p.shopUse === 'notneeded' && p.status !== 'received') p.status = 'declined'; await saveDb(); render(); } }
     if (k === 'p-order' && p) await purOpen(p.id, 'order');
     if (k === 'p-edit' && p) await purOpen(p.id, 'edit');
     if (k === 'p-owner' && p) await purOpen(p.id, 'owner');
@@ -514,8 +520,9 @@ function qrShopFile(r) {
     }
     sum = v.problem ? `⚠ ${v.problem === 'damaged' ? 'Damaged' : 'Wrong'} part: ${p?.item || ''}` : `📦 Part arrived: ${p?.item || ''} (${p?.equipment || ''})`;
   } else if (v.act === 'fixed') {
+    const use = eqApplyUse(v.parts, who, at);
     if (e && eqIsOpen(e)) eqCloseRepair(e, { fixedAt: ymd(at), fixedBy: who, fixedWhat: v.what || '', tested: !!v.tested });
-    sum = `✓ Fixed: ${e?.name || ''}: ${v.what || ''}`;
+    sum = `✓ Fixed: ${e?.name || ''}: ${v.what || ''}${use.length ? ' · ' + use.join(' · ') : ''}`;
   }
   db.staffReqs.push({ id: r.id, type: 'shop', name: who, at, values: { summary: sum }, recId: e?.id || '' });
 }
@@ -677,13 +684,15 @@ function shDraw() {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
     h = `${back}<h1>✅ Mark fixed / Serviced</h1>${!m ? shPicker(d, 'pickfixed') : `<div class="sh-for"><b>${esc(m.name)}</b> <a href="#" data-sh="fixed">change</a></div>
       ${shWhoHtml()}
-      ${eqBoardParts(d, m).filter(p => p.status !== 'received').length ? '<div class="sh-already">Some parts aren’t marked here yet. That’s OK if you didn’t need them.</div>' : ''}
+      ${shFixPartsHtml(d, m)}
+      <div class="sh-fixfields">
       <div class="fld"><label>What did you fix? *</label><textarea name="what" placeholder="e.g. Replaced the pump and cleaned the coils"></textarea></div>
       <label class="sh-tick"><input type="checkbox" name="tested"> I tested it and it works *</label>
-      <div class="rq-err" id="rqErr"></div><button type="button" class="btn ok wide" data-sh="send-fixed">Mark fixed / Serviced</button>`}`;
+      <div class="rq-err" id="rqErr"></div><button type="button" class="btn ok wide" data-sh="send-fixed">Mark fixed / Serviced</button></div>${shRightHtml()}`}`;
   }
   rqBox().innerHTML = `<form class="rq sh" autocomplete="off" onsubmit="return false">${top}${h}</form>`;
   shWire();
+  if (SH.scr === 'fixed') shFixWire();
 }
 function shSugWire(inp, d, onPick) {
   const box = document.getElementById('shSug'); if (!inp || !box) return;
@@ -766,12 +775,14 @@ async function shAct(k, id, fm) {
     if (!(await ask('Send this part request?', `<ul class="ask-list"><li>📦 <b>${esc(v('item'))}</b>${Number(v('qty')) > 1 ? ' × ' + esc(v('qty')) : ''}</li>${v('cost') ? `<li>Cost ${esc(money(moneyParse(v('cost')) || 0))}${Number(v('qty')) > 1 ? ' each' : ''}</li>` : ''}<li>For ${esc(m?.name || '')}</li>${v('link') ? '<li>With a website link</li>' : ''}</ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
     return shSend({ act: 'part', equip: SH.m, item: v('item'), qty: v('qty') || '1', cost: v('cost'), link: v('link'), why: v('why'), photo: SH.pic }, 'Part request sent.', fm);
   }
+  if (k === 'send-right') return shSendRight(fm, d);
   if (k === 'send-fixed') {
+    if (shFixPartsMissing(fm)) return;
     if (needWho() || need('what', 'Say what you fixed.')) return;
     if (!shEl(fm, "tested").checked) { document.getElementById('rqErr').textContent = 'Tick “I tested it and it works” first.'; return; }
     const m = d.equipment.find(x => x.id === SH.m);
     if (!(await ask('Mark it fixed?', `<ul class="ask-list"><li>✅ <b>${esc(m?.name || '')}</b></li><li>${esc(v('what'))}</li><li>Tested and working</li></ul>`, [{ label: 'Go back', value: false }, { label: 'Mark fixed', cls: 'ok', value: true }]))) return;
-    return shSend({ act: 'fixed', equip: SH.m, what: v('what'), tested: true }, 'Marked fixed.', fm);
+    return shSend({ act: 'fixed', equip: SH.m, what: v('what'), tested: true, parts: shFixParts(fm) }, 'Marked fixed.', fm);
   }
 }
 
@@ -844,3 +855,81 @@ function eqAgainHtml(m) {
 }
 // A "fixed" the shop sent that the office already filed (it closed a repair that day) is not waiting any more
 function eqFixFiled(m, r) { return (m.repairs || []).some(x => x.fixedAt === ymd(r.at) && (!x.fixedBy || x.fixedBy === r.name)); }
+
+// ---------- ✅ Mark fixed: what happened to each part (owner 2026-12-01: "did you use this part? was it wrong? do we
+// need to order a different one?") ----------
+// Every part on the repair gets a pick. Here: ✓ Used it / ✗ Didn't use it (send it back) / ⚠ Wrong part.
+// Not here yet: Don't need it any more / Still need it. A wrong part opens "Still need the right part?": Yes = it is
+// NOT marked fixed; the wrong part is reported and the right part is asked for instead (stays on Broken).
+const SH_USE = {
+  here: [['used', '✓ Used it'], ['unused', '✗ Didn’t use it · send it back'], ['wrong', '⚠ Wrong part']],
+  wait: [['notneeded', 'Don’t need it any more'], ['still', 'Still need it']]
+};
+function shFixPartsHtml(d, m) {
+  const ps = eqBoardParts(d, m).filter(p => !p.sent && p.status !== 'declined');
+  if (!ps.length) return '';
+  return `<div class="sh-lbl">Parts for this repair</div>${ps.map(p => {
+    const here = p.status === 'received', st = eqPartState(p);
+    return `<div class="sh-use" data-use="${p.id}"><div class="sh-use-t">📦 <b>${esc(p.item)}</b>${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''} <span class="pill ${st.cls}">${esc(st.label)}</span></div>
+      <div class="sh-use-q">${here ? 'Did you use this part?' : 'It isn’t here yet. Do you still need it?'}</div>
+      <div class="sh-use-opts">${SH_USE[here ? 'here' : 'wait'].map(([k, l]) => `<label class="sh-opt ${k}"><input type="radio" name="use_${p.id}" value="${k}"> ${l}</label>`).join('')}</div></div>`;
+  }).join('')}
+  <div class="sh-wrongbox"><div class="sh-use-q">⚠ A part was wrong. Do you still need the right part to fix it?</div>
+    <div class="sh-use-opts"><label class="sh-opt"><input type="radio" name="right" value="no"> No, it works without it</label><label class="sh-opt wrong"><input type="radio" name="right" value="yes"> Yes, order the right part</label></div></div>`;
+}
+function shRightHtml() {
+  return `<div class="sh-rightfields"><div class="sh-already">It won’t be marked fixed. The office is told the part was wrong, and the right part is asked for. It stays on Broken.</div>
+    <div class="fld"><label>What part do we need? *</label><input name="ritem" autocomplete="off" placeholder="Part number / description of the right part"></div>
+    <div class="fld"><label>Website link</label><input name="rlink" type="url" placeholder="Paste the page where it can be bought" autocomplete="off"></div>
+    <div class="fld"><label>What was wrong with the one that came</label><textarea name="rwhy" placeholder="e.g. Wrong size, wrong model"></textarea></div>
+    <div class="rq-err" id="rqErr2"></div><button type="button" class="btn pri wide" data-sh="send-right">Send: wrong part + ask for the right one</button></div>`;
+}
+function shFixWire() {
+  const fm = rqBox().querySelector('.rq'); if (!fm) return;
+  const sync = () => {
+    const wrong = [...fm.querySelectorAll('.sh-use input:checked')].some(i => i.value === 'wrong');
+    const right = wrong && fm.querySelector('input[name="right"]:checked')?.value === 'yes';
+    fm.classList.toggle('sh-wrongon', wrong); fm.classList.toggle('sh-rightneed', right);
+    fm.querySelectorAll('.sh-use').forEach(b => b.classList.toggle('picked', !!b.querySelector('input:checked')));
+  };
+  fm.addEventListener('change', e => { if (e.target.matches('.sh-use input, input[name="right"]')) sync(); });
+  sync();
+}
+function shFixPicks(fm) { return [...fm.querySelectorAll('.sh-use')].map(b => [b.dataset.use, b.querySelector('input:checked')?.value || '']); }
+function shFixParts(fm) { return shFixPicks(fm).map(([id, k]) => id + ':' + k).join(','); }
+function shFixPartsMissing(fm) {
+  const miss = shFixPicks(fm).filter(([, k]) => !k);
+  const err = document.getElementById('rqErr');
+  fm.querySelectorAll('.sh-use').forEach(b => b.classList.toggle('need', !b.querySelector('input:checked')));
+  if (miss.length) { if (err) err.textContent = 'Pick what happened to each part first.'; fm.querySelector('.sh-use.need')?.scrollIntoView({ block: 'center' }); return true; }
+  if (fm.classList.contains('sh-wrongon') && !fm.querySelector('input[name="right"]:checked')) { if (err) err.textContent = 'Say if you still need the right part.'; return true; }
+  return false;
+}
+async function shSendRight(fm, d) {
+  const err = document.getElementById('rqErr2'), v = n => (shEl(fm, n)?.value || '').trim();
+  const who = shEl(fm, 'who'); if (!who?.value.trim()) { who?.classList.add('need'); err.textContent = 'Type your name.'; return who?.focus(); }
+  if (!v('ritem')) { shEl(fm, 'ritem').classList.add('need'); err.textContent = 'Say what part we need.'; return; }
+  const m = d.equipment.find(x => x.id === SH.m);
+  const wrong = shFixPicks(fm).filter(([, k]) => k === 'wrong').map(([id]) => d.purchases.find(p => p.id === id)).filter(Boolean);
+  if (!(await ask('Ask for the right part?', `<ul class="ask-list"><li>🔧 <b>${esc(m?.name || '')}</b> stays on Broken</li>${wrong.map(p => `<li>⚠ Wrong part: ${esc(p.item)}</li>`).join('')}<li>📦 Ask for: <b>${esc(v('ritem'))}</b></li></ul>`, [{ label: 'Go back', value: false }, { label: 'Send', cls: 'pri', value: true }]))) return;
+  const btn = fm.querySelector('[data-sh="send-right"]'); btn.disabled = true; btn.textContent = 'Sending…';
+  for (const p of wrong) {
+    const r = await rqCall({ action: 'send', type: 'shop', k: RQ.k, name: shName(), values: { act: 'arrived', part: p.id, problem: 'wrong', note: v('rwhy') || 'Found out while fixing it' } });
+    if (r.error) { btn.disabled = false; btn.textContent = 'Send: wrong part + ask for the right one'; err.textContent = r.error; return; }
+  }
+  return shSend({ act: 'part', equip: SH.m, item: v('ritem'), qty: '1', link: v('rlink'), why: 'The right part (the one that came was wrong' + (v('rwhy') ? ': ' + v('rwhy') : '') + ')' }, 'Wrong part reported and the right part asked for.', fm);
+}
+// Office side: what the shop said about each part when it marked the machine fixed (`p.shopUse`)
+const EQ_USE_TXT = { used: '✓ Used', unused: '✗ Not used · send it back', wrong: '⚠ Wrong part · send it back', notneeded: 'Not needed any more · cancel it', still: 'Still needed' };
+function eqApplyUse(parts, who, at) {
+  const out = [];
+  String(parts || '').split(',').forEach(x => {
+    const [id, k] = x.split(':'); const p = id && byId(db.purchases, id); if (!p || !EQ_USE_TXT[k]) return;
+    Object.assign(p, { shopUse: k, shopUseBy: who, shopUseAt: at });
+    if (k === 'wrong' && !p.problem) Object.assign(p, { problem: 'wrong', problemNote: 'Found out while fixing it', problemBy: who, problemAt: at });
+    out.push(`${p.item}: ${EQ_USE_TXT[k]}`);
+  });
+  return out;
+}
+// Parts the office still has to do something about: not used / wrong (send back), not needed any more (cancel)
+function eqUseTodo(p) { return ['unused', 'wrong', 'notneeded'].includes(p.shopUse) && !p.useDone && p.status !== 'declined'; }

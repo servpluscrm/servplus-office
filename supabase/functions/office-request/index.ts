@@ -23,7 +23,7 @@ const SHOP_ACTS: Record<string, { keys: string[]; need: string[] }> = {
   note: { keys: ["equip", "text", "photo"], need: ["equip", "text"] },
   part: { keys: ["equip", "item", "cost", "qty", "link", "why", "photo"], need: ["equip", "item"] },
   arrived: { keys: ["part", "problem", "note"], need: ["part"] },
-  fixed: { keys: ["equip", "what", "tested"], need: ["equip", "what", "tested"] },
+  fixed: { keys: ["equip", "what", "tested", "parts"], need: ["equip", "what", "tested"] },
 };
 const MAX_PHOTO = 600000;   // the phone shrinks pictures to ~500 px first, so this is plenty
 
