@@ -1375,3 +1375,12 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .pur-file .pf-req { min-height: max-content; }   /* the request box never cuts off its form */
 .pur-file .pf-side { align-self: stretch; }
 .pur-file .pf-side > .pf-ai:not([style*="height"]) { flex: 1 0 auto; }
+/* Price sheet row buttons, stacked (owner 2026-12-02) */
+.ps-acts { display: flex; flex-direction: column; gap: 6px; align-items: stretch; width: 128px; }
+.ps-btn { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 9px; border: 1.5px solid; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none; white-space: nowrap; transition: filter .12s, box-shadow .12s; }
+.ps-btn svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ps-btn:hover { filter: brightness(.97); box-shadow: 0 2px 6px rgba(15,23,42,.1); }
+.ps-b-fill { background: #f1edff; border-color: #a99af0; color: #3f2e9e; }
+.ps-b-visit { background: #eaf3ff; border-color: #5b9be6; color: #0b5cb8; }
+.ps-b-edit { background: #fff; border-color: #cfd6df; color: #1f2937; }
+.ps-b-del { background: #fff3f3; border-color: #ef9a9a; color: #c62828; }

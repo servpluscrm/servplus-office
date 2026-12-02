@@ -953,9 +953,17 @@ function psLatest(rows, keyOf) {
   rows.sort((a, b) => b.at - a.at).forEach(r => { const k = keyOf(r), o = m.get(k); if (o) o.n++; else m.set(k, { ...r, n: 1, names: new Set([r.item]) }); m.get(k).names.add(r.item); });
   return [...m.values()];
 }
-const psLink = r => { const h = psOrderHref(r); return h ? `<a class="ps-order" href="${esc(h)}" target="_blank" rel="noopener">Order ↗</a>` : '<span class="muted small">no link</span>'; };
+// Price sheet row buttons, stacked (owner 2026-12-02, from their picture): ✨ Auto fill · ↗ Visit site · ✏️ Edit · 🗑 Delete
+const PS_ICO = {
+  fill: '<svg viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l11-11M14 3v2M19 8h2M17.5 5.5 19 4M8 3l.6 1.4L10 5l-1.4.6L8 7l-.6-1.4L6 5l1.4-.6zM19 13l.6 1.4 1.4.6-1.4.6L19 17l-.6-1.4L17 15l1.4-.6z"/></svg>',
+  visit: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg>',
+  del: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'
+};
+const psBtn = (kind, label, attrs, tag = 'button') => `<${tag} class="ps-btn ps-b-${kind}" ${attrs}>${PS_ICO[kind]}<span>${label}</span></${tag}>`;
+const psLink = r => { const h = psOrderHref(r); return h ? psBtn('visit', 'Visit site', `href="${esc(h)}" target="_blank" rel="noopener" title="Open this store’s page"`, 'a') : ''; };
 const psPrice = r => `<b class="ps-pr">${money(r.price)}</b>${r.saved ? ` <span class="ps-saved" title="Saved by ${esc(r.saved.by || '')}">saved price</span>${r.saved.note ? `<div class="muted small">${esc(r.saved.note)}</div>` : ''}` : r.real ? '' : ' <span class="ps-est" title="Asked for, not bought yet">est.</span>'}`;
-const psDelBtn = r => { const ref = r.saved ? 's:' + r.saved.id : 'p:' + r.p.id; return ` <button class="ps-ed" data-ps-edit="${ref}" title="Change this price">✏️</button><button class="ps-del" data-ps-rm="${ref}" title="Take it off the price sheet">✕</button>`; };
+const psDelBtn = r => { const ref = r.saved ? 's:' + r.saved.id : 'p:' + r.p.id; return psBtn('edit', 'Edit', `data-ps-edit="${ref}" title="Change this price"`) + psBtn('del', 'Delete', `data-ps-rm="${ref}" title="Take it off the price sheet"`); };
 // Contact page: what this supplier charges for each item
 function psContactHtml(c) {
   const name = norm(ctTitle(c));
@@ -965,7 +973,7 @@ function psContactHtml(c) {
   return `<div class="ps-card"><div class="ps-h"><span class="ps-hl">💲 ${esc(ctTitle(c))} price sheet</span>${add}</div>
     <table class="ps-tbl"><tr><th>Item</th><th>Price each</th><th>Last time</th><th></th></tr>
     ${rows.sort((a, b) => a.item.localeCompare(b.item)).map(r => `<tr><td><b>${esc(r.item)}</b>${r.p.equipment ? ` <span class="muted small">· for ${esc(r.p.equipment)}</span>` : ''}${r.names.size > 1 ? `<div class="muted small">also called ${[...r.names].filter(x => x !== r.item).map(esc).join(', ')}</div>` : ''}</td>
-      <td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.saved ? '' : ` · ${r.n} time${r.n > 1 ? 's' : ''}`}</td><td>${psLink(r)}${psDelBtn(r)}</td></tr>`).join('')}</table></div>`;
+      <td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.saved ? '' : ` · ${r.n} time${r.n > 1 ? 's' : ''}`}</td><td><div class="ps-acts">${psLink(r)}${psDelBtn(r)}</div></td></tr>`).join('')}</table></div>`;
 }
 // Request window: every vendor that sold this item (any name for it) and their price, cheapest marked
 function psRequestHtml(p) {
@@ -977,7 +985,7 @@ function psRequestHtml(p) {
   return `<div class="ps-card">${head}
     <table class="ps-tbl"><tr><th>Vendor</th><th>Item as we called it</th><th>Price each</th><th>When</th><th></th></tr>
     ${rows.sort((a, b) => a.price - b.price).map(r => `<tr><td>${psVendor(r.sup)}${r.price === low && rows.length > 1 ? ' <span class="ps-best">Cheapest</span>' : ''}</td>
-      <td class="muted">${[...r.names].map(esc).join(', ')}</td><td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.n > 1 && !r.saved ? ` · ${r.n} times` : ''}</td><td><button class="ps-use" data-ps-use="${r.saved ? "s:" + r.saved.id : "p:" + r.p.id}" title="Put this supplier, price and link in the request">⤴ Use</button> ${psLink(r)}${psDelBtn(r)}</td></tr>`).join('')}</table></div>`;
+      <td class="muted">${[...r.names].map(esc).join(', ')}</td><td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.n > 1 && !r.saved ? ` · ${r.n} times` : ''}</td><td><div class="ps-acts">${psBtn("fill", "Auto fill", `data-ps-use="${r.saved ? "s:" + r.saved.id : "p:" + r.p.id}" title="Put this supplier, price and link in the request"`)}${psLink(r)}${psDelBtn(r)}</div></td></tr>`).join('')}</table></div>`;
 }
 // ✨ New names get their group from the AI once (online only), then the open screen redraws
 let psSyncAt = 0, psSyncing = false;
