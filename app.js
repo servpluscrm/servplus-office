@@ -810,7 +810,7 @@ function purFileHtml(p, st, rep, busy) {
     ${hist.map(x => `<div class="pf-hrow click" data-pf-open="${x.id}"><div class="pf-hl"><b>${fmtWhen(x.orderedAt || x.receivedAt || x.at)} · ×${num(x.qty || 1)}</b><span>${x.price ? money(x.price) + ' each' : ''}${x.supplier ? ' · ' + esc(x.supplier) : ''}</span></div>
       <div class="pf-hs">Asked by ${esc(x.by || '—')}${x.store ? ' · 🏪 bought at the store' + (x.receivedBy ? ' by ' + esc(x.receivedBy) : '') : x.status === 'ordered' ? ' · 🚚 on the way' : x.receivedBy ? ' · received by ' + esc(x.receivedBy) : ''}${x.equipment ? ' · for ' + esc(x.equipment) : ''}</div></div>`).join('')}`
     : '<div class="empty">First time we’re buying this.</div>'}</div>`;
-  const ai = `<div class="pf-ai"><div class="pf-h">✨ Find the best price</div>
+  const ai = `<div class="pf-ai" data-rs="ai" ${pfRs('ai')}><div class="pf-h">✨ Find the best price</div>
     ${p.priceInfo && !(pfAsk?.id === p.id) && !(pc && !busy) ? `<div class="pf-info"><b>📝 What you told it:</b> ${esc(p.priceInfo)}</div>` : ''}
     ${busy === 'check' ? '<div class="pf-busy">🤔 Checking if it knows enough to find the right one…</div>'
     : busy ? `<div class="pf-busy">🔎 Looking near us and online${busy === 'deep' ? ' (deeper look)' : ''}… this takes about 20–40 seconds.</div>`

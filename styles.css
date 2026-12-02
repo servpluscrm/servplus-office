@@ -1332,3 +1332,8 @@ body.pur-drag-on .eq-col[data-pur-col] { transition: background .12s, box-shadow
 .pf-req, .pf-bef, .pf-ps, .pf-side > .pf-box { resize: vertical; overflow: auto; min-height: 80px; }
 .pf-ps { overflow: auto; resize: vertical; }
 @media (max-width: 1000px) { .pf-cols { grid-template-areas: "req" "bef" "ai" "ps"; grid-template-rows: none; } }
+/* ✨ box: its own corner at the very bottom resizes the whole box; the answer inside fills it (user 2026-12-02) */
+.pf-ai { display: flex; flex-direction: column; resize: vertical; overflow: auto; min-height: 160px; }
+.pf-ai > * { flex-shrink: 0; }
+.pf-ai .pf-aibody { resize: none; }
+.pf-ai[style*="height"] .pf-aibody { height: auto !important; flex: 1 1 0; min-height: 100px; }
