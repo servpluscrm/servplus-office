@@ -137,7 +137,7 @@ views.shop = {
     const col = (k, ico, name, cls, empty) => `<div class="card eq-col">${cardHead(ico, name, `<span class="pill ${cls}">${cols[k].length}</span>`)}
       ${cols[k].map(e => eqTile(e, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
     return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
-      ${bar}${wline}
+      ${bar}${eqSitesHtml()}${wline}
       <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
       <div class="small muted" style="margin-top:8px">Parts are Purchasing requests: they count in the weekly shop budget and are approved and ordered there. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
   }
@@ -813,4 +813,22 @@ Object.assign(actions, {
   eqFind: () => eqFindWin(),
   eqQr: () => qrPrintCodes([{ type: 'shop', fill: '', words: QR_TYPES.shop.words }]),
   purOpenEq: async el => { await purOpen(el.dataset.id); eqRedrawAll(); }
+});
+
+// 🛠️ Repair sites (owner 2026-12-01): the Contacts page's "Equipment repair" contacts, as quick links on the Equipment
+// page, ⭐ starred first. A chip with a website opens it in a new tab; one without opens their contact file (add it there).
+// "+ Add site" = a new Equipment repair contact. Nothing is stored here: Contacts is the one list.
+function eqSitesHtml() {
+  if (typeof contacts !== 'function') return '';
+  const list = contacts().filter(c => c.section === 'repair')
+    .sort((a, b) => (b.important ? 1 : 0) - (a.important ? 1 : 0) || ctTitle(a).localeCompare(ctTitle(b)));
+  const chip = c => c.website
+    ? `<a class="eqs-chip${c.important ? ' star' : ''}" href="${esc(ctWebHref(c.website))}" target="_blank" rel="noopener" title="${esc(ctWebShow(c.website))}">${c.important ? '⭐ ' : '🌐 '}${esc(ctTitle(c))} <span>↗</span></a>`
+    : `<a href="#" class="eqs-chip none" data-action="ctOpen" data-id="${c.id}" title="No website yet: open their contact file to add one">${esc(ctTitle(c))} <span>+ site</span></a>`;
+  return `<div class="eq-sites"><b>🛠️ Repair sites</b>${list.map(chip).join('') || '<span class="muted small">None yet. Add the websites you order repair parts from.</span>'}<button class="eqs-add" data-eq-site-add>+ Add site</button></div>`;
+}
+document.addEventListener('click', async e => {
+  if (!e.target.closest('[data-eq-site-add]')) return;
+  e.preventDefault();
+  if (await ctNew({ section: 'repair' })) render();
 });

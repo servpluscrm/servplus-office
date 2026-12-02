@@ -1140,3 +1140,13 @@ body.req-page { background: #f1f5f9; display: block; }
 @keyframes eqpcFlash { 0%, 40% { box-shadow: 0 0 0 4px rgba(11, 111, 184, .45); } 100% { box-shadow: 0 0 0 0 rgba(11, 111, 184, 0); } }
 .ct-link { font-weight: 700; }
 .ct-top { margin-bottom: 10px; font-weight: 700; }
+
+/* 🛠️ Repair sites on the Equipment page */
+.eq-sites { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line, #e3e8ef); border-radius: 10px; padding: 9px 12px; margin-bottom: 14px; font-size: 14px; }
+.eq-sites > b { margin-right: 4px; color: #0b3b66; }
+.eqs-chip { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 999px; background: #eaf3fc; color: #0b5cad; border: 1px solid #c9dff5; text-decoration: none; font-weight: 600; }
+.eqs-chip:hover { background: #d8e9fa; }
+.eqs-chip span { font-size: 12px; opacity: .75; }
+.eqs-chip.star { background: #fff7db; border-color: #f2d98a; color: #7a5a00; }
+.eqs-chip.none { background: #f4f6f9; color: #5b6676; border-style: dashed; border-color: #cdd5df; }
+.eqs-add { margin-left: auto; background: none; border: 1px dashed #9ab8d8; color: #0b5cad; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-weight: 600; }
