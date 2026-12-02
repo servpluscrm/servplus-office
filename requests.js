@@ -388,6 +388,7 @@ async function rqLocalCall(body) {
   const d = await loadDb();
   if (!d?.settings?.qrKey || d.settings.qrKey !== body.k) return { error: 'This QR code is no longer active. Ask the office for a new one.' };
   if (body.action === 'shop') return { board: shopBoard(d) };
+  if (body.action === 'status') return { list: supStatusList(d.purchases || [], d.qrIn || [], d.staffReqs || []) };
   const form = d.qrForms?.[body.type]; if (!form) return { error: 'This request form isn’t set up yet. Ask the office.' };
   if (body.action === 'form') return { form };
   (d.qrIn ||= []).push({ id: uid(), type: body.type, name: body.name, values: body.values, at: Date.now() });
@@ -471,7 +472,7 @@ function rqDraw() {
   }
   rqBox().innerHTML = `<form class="rq" autocomplete="off">
     <div class="rq-brand">SERVPLUS</div>
-    <h1>${F.ico} ${esc(F.title)}</h1><div class="rq-sub">Send a request to the office</div>
+    ${rqTabsHtml('new')}<h1>${F.ico} ${esc(F.title)}</h1><div class="rq-sub">Send a request to the office</div>
     <div class="fld"><label>Your name *</label><input name="__name" value="${esc(name)}" autocomplete="name" placeholder="First and last name"></div>
     ${body}${rqPicsHtml(RQ.slots)}
     <div class="rq-err" id="rqErr"></div>
@@ -479,6 +480,7 @@ function rqDraw() {
   const fm = rqBox().querySelector('form');
   rqDrawPics();
   fm.addEventListener('click', e => {
+    if (e.target.closest('[data-rq-tab="status"]')) { e.preventDefault(); return rqStatus(); }
     if (e.target.closest('#rqAdd')) { const p = document.getElementById('rqPick'); p.hidden = !p.hidden; }
     const d = e.target.closest('[data-rq-del]'); if (d) { RQ.pics.splice(+d.dataset.rqDel, 1); rqDrawPics(); }
   });
@@ -515,6 +517,70 @@ async function rqSend(fm) {
   rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-done">✓</div><h1>Sent</h1>
     <div class="rq-sub">The office has your ${esc(F.title.toLowerCase())} request.</div>
     <ul class="ask-list rq-sum">${lines.map(l => `<li>${l}</li>`).join('')}</ul>
-    <button class="btn wide" id="rqAgain">Send another</button></div>`;
+    <button class="btn wide" id="rqAgain">Send another</button>${RQ.type === 'supplies' ? '<button class="btn wide" id="rqSeeStatus" style="margin-top:8px">🔎 Check status</button>' : ''}</div>`;
   document.getElementById('rqAgain').onclick = rqDraw;
+  const ss = document.getElementById('rqSeeStatus'); if (ss) ss.onclick = rqStatus;
 }
+
+// ---------- 🛒 Supplies QR page: Make a request · Check status (owner 2026-12-02: "like the equipment… a status for
+// guys to check on their request: approved or not, the tracking number, if it arrived"). No prices are shown.
+function rqTabsHtml(on) {
+  if (RQ.type !== 'supplies') return '';
+  return `<div class="rq-tabs"><button type="button" class="${on === 'new' ? 'on' : ''}" data-rq-tab="new">🛒 Make a request</button><button type="button" class="${on === 'status' ? 'on' : ''}" data-rq-tab="status">🔎 Check status</button></div>`;
+}
+// Same list the server hands out (office-request action "status"), for this-computer testing
+function supStatusList(pur, qin, sr) {
+  const since = Date.now() - 60 * 86400000, done = p => ['received', 'declined'].includes(p.status) && !p.problem;
+  const list = pur.filter(p => !p.equipId && p.item && (!done(p) || (p.receivedAt || p.decidedAt || p.at || 0) > since)).map(p => ({
+    id: p.id, item: p.item, qty: p.qty || 1, by: p.by || '', at: p.at || 0, status: p.status || 'pending', store: !!p.store, approvedAt: p.approvedAt || 0, askedOwnerAt: p.askedOwnerAt || 0,
+    orderedAt: p.orderedAt || 0, eta: p.eta || '', tracking: p.tracking || '', receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || '', problem: p.problem || '', supplier: p.supplier || '' }));
+  const filed = new Set(sr.map(r => r.id));
+  return [...qin.filter(r => r.type === 'supplies' && !filed.has(r.id)).map(r => ({ id: 'qr_' + r.id, item: r.values?.item || '', qty: r.values?.qty || 1, by: r.name, at: r.at, status: 'sent' })), ...list];
+}
+// Where one request is: [steps done 0–4, words, colour]
+function supStep(p) {
+  const d = x => x ? fmtWhen(x) : '';
+  if (p.status === 'sent') return [1, 'Sent · the office will see it soon', 'amb'];
+  if (p.status === 'pending') return [1, 'Waiting for the office', 'amb'];
+  if (p.status === 'owner') return [1, 'Waiting on the owner’s OK' + (p.askedOwnerAt ? ' · asked ' + d(p.askedOwnerAt) : ''), 'amb'];
+  if (p.status === 'declined') return [0, 'Not approved', 'red'];
+  if (p.status === 'approved') return [2, 'Approved' + (p.approvedAt ? ' ' + d(p.approvedAt) : '') + ' · not ordered yet', 'blu'];
+  if (p.status === 'ordered' && p.problem) return [3, p.problem === 'damaged' ? 'Came damaged · a new one is being ordered' : 'Wrong part came · a new one is being ordered', 'red'];
+  if (p.status === 'ordered') { const late = p.eta && p.eta < ymd(Date.now()); return [3, late ? `Late · was due ${fmtDay(p.eta, true)}` : p.eta ? `Ordered · coming ${fmtDay(p.eta, true)}` : 'Ordered · no delivery date yet', late ? 'red' : 'blu']; }
+  if (p.status === 'received') return [4, p.store ? `Bought at the store ${d(p.receivedAt)}` : `Arrived ${d(p.receivedAt)}${p.receivedBy ? ' · ' + p.receivedBy : ''}`, 'grn'];
+  return [1, p.status, 'amb'];
+}
+let rqList = null, rqMine = localStorage.getItem('office-req-mine') !== 'all';
+async function rqStatus() {
+  const name = localStorage.getItem('office-req-name') || '';
+  rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div>${rqTabsHtml('status')}<div class="rq-msg">Looking up the requests…</div></div>`;
+  rqWireTabs();
+  const r = await rqCall({ action: 'status', type: 'supplies', k: RQ.k });
+  if (r.error) { rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div>${rqTabsHtml('status')}<div class="rq-msg">${esc(r.error)}</div><button class="btn pri wide" id="rqRetry">Try again</button></div>`; document.getElementById('rqRetry').onclick = rqStatus; rqWireTabs(); return; }
+  rqList = r.list || []; rqStatusDraw(name);
+}
+function rqStatusDraw(name) {
+  const me = norm(name), mineOn = rqMine && me;
+  const list = rqList.filter(p => !mineOn || norm(p.by) === me).sort((a, b) => (supStep(a)[0] === 4) - (supStep(b)[0] === 4) || (b.at || 0) - (a.at || 0));
+  const steps = ['Asked', 'Approved', 'Ordered', 'Arrived'];
+  const card = p => {
+    const [n, words, col] = supStep(p);
+    return `<div class="rq-st rq-st-${col}"><div class="rq-st-top"><b>${esc(p.item)}</b>${Number(p.qty) > 1 ? ` <span class="muted">× ${num(p.qty)}</span>` : ''}</div>
+      <div class="rq-st-who">${esc(p.by || '—')}${p.at ? ' · asked ' + fmtWhen(p.at) : ''}</div>
+      ${n ? `<div class="rq-steps">${steps.map((s, i) => `<span class="${i < n ? 'on' : ''}">${s}</span>`).join('')}</div>` : ''}
+      <div class="rq-st-now">${esc(words)}</div>
+      ${p.tracking && p.status === 'ordered' ? `<div class="rq-st-trk">📦 Tracking: ${typeof trackLink === 'function' ? trackLink(p.tracking) : esc(p.tracking)}</div>` : ''}</div>`;
+  };
+  rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div>${rqTabsHtml('status')}
+    <h1>🔎 Request status</h1><div class="rq-sub">Supplies asked for in the last 60 days, and anything still open.</div>
+    <div class="fld"><label>Your name</label><input id="rqStName" value="${esc(name)}" placeholder="Type your name to see yours" autocomplete="name"></div>
+    <div class="rq-who"><button type="button" class="${mineOn ? 'on' : ''}" data-rq-mine="1">Just mine</button><button type="button" class="${mineOn ? '' : 'on'}" data-rq-mine="0">Everyone’s</button></div>
+    ${list.map(card).join('') || `<div class="rq-msg">${mineOn ? 'No requests under that name yet.' : 'No supply requests right now.'}</div>`}
+    <button class="btn wide" id="rqRefresh" style="margin-top:10px">↻ Check again</button></div>`;
+  rqWireTabs();
+  const nm = document.getElementById('rqStName');
+  nm.addEventListener('change', () => { localStorage.setItem('office-req-name', nm.value.trim()); rqStatusDraw(nm.value.trim()); });
+  rqBox().querySelectorAll('[data-rq-mine]').forEach(b => b.onclick = () => { rqMine = b.dataset.rqMine === '1'; localStorage.setItem('office-req-mine', rqMine ? 'mine' : 'all'); rqStatusDraw(nm.value.trim()); });
+  document.getElementById('rqRefresh').onclick = rqStatus;
+}
+function rqWireTabs() { rqBox().querySelector('[data-rq-tab="new"]')?.addEventListener('click', () => rqDraw()); }

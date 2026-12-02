@@ -1387,3 +1387,19 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 /* 2 × 2, smaller, no icons (owner 2026-12-02) */
 .ps-acts { display: grid; grid-template-columns: auto auto; gap: 5px; width: auto; justify-content: end; }
 .ps-btn { justify-content: center; padding: 3px 9px; font-size: 12px; border-width: 1px; border-radius: 7px; }
+/* 🛒 Supplies QR page: Make a request · Check status (owner 2026-12-02) */
+.rq-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 14px; background: #eef2f7; padding: 4px; border-radius: 12px; }
+.rq-tabs button { border: 0; background: transparent; padding: 10px 6px; border-radius: 9px; font: inherit; font-weight: 700; font-size: 14px; color: #475569; cursor: pointer; }
+.rq-tabs button.on { background: #fff; color: var(--brand-deep, #0b3a66); box-shadow: 0 1px 4px rgba(15,23,42,.12); }
+.rq-who { display: flex; gap: 6px; margin: 0 0 12px; }
+.rq-who button { flex: 1; border: 1px solid #cfd6df; background: #fff; border-radius: 99px; padding: 7px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.rq-who button.on { background: var(--brand, #0b6fb8); border-color: var(--brand, #0b6fb8); color: #fff; }
+.rq-st { background: #fff; border: 1px solid #e3e9f1; border-left: 5px solid #f59e0b; border-radius: 12px; padding: 11px 12px; margin-bottom: 10px; text-align: left; }
+.rq-st-blu { border-left-color: #0b6fb8; } .rq-st-grn { border-left-color: #16a34a; } .rq-st-red { border-left-color: #dc2626; }
+.rq-st-top { font-size: 15px; } .rq-st-who { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.rq-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin: 9px 0 6px; }
+.rq-steps span { font-size: 10.5px; font-weight: 700; text-align: center; padding-top: 6px; border-top: 4px solid #e2e8f0; color: #94a3b8; }
+.rq-steps span.on { border-top-color: #16a34a; color: #166534; }
+.rq-st-now { font-weight: 700; font-size: 13.5px; }
+.rq-st-amb .rq-st-now { color: #92400e; } .rq-st-blu .rq-st-now { color: #0b5cb8; } .rq-st-grn .rq-st-now { color: #166534; } .rq-st-red .rq-st-now { color: #b42318; }
+.rq-st-trk { margin-top: 6px; font-size: 13px; }

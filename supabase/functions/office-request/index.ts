@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return reply({ error: "POST only" }, 405);
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
-  if (!["form", "send", "shop"].includes(body.action) || !TYPES.includes(body.type)) return reply({ error: "This QR code isn’t right. Ask the office for a new one." }, 400);
+  if (!["form", "send", "shop", "status"].includes(body.action) || !TYPES.includes(body.type)) return reply({ error: "This QR code isn’t right. Ask the office for a new one." }, 400);
 
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data: rows, error } = await sb.from("office_rows").select("key,data").in("key", ["k:settings", "k:qrForms"]).eq("deleted", false);
@@ -41,6 +41,7 @@ Deno.serve(async (req) => {
   const code = get("k:settings")?.qrKey;
   if (!code || String(body.k || "") !== code) return reply({ error: "This QR code is no longer active. Ask the office for a new one." }, 403);
   if (body.type === "shop") return shopDoor(sb, body);
+  if (body.action === "status") return statusDoor(sb, body);
   const form = get("k:qrForms")?.[body.type];
   if (!form) return reply({ error: "This request form isn’t set up yet. Ask the office." }, 404);
   if (body.action === "form") return reply({ form });
@@ -153,4 +154,24 @@ async function shopDoor(sb: any, body: any) {
   const { error: e2 } = await sb.from("office_rows").insert({ key: "qrIn|" + id, data: { pos: 0, v: rec }, deleted: false, updated_by: "qr|" + name });
   if (e2) return reply({ error: "The office server had a problem. Nothing was sent. Try again in a minute." }, 500);
   return reply({ ok: true });
+}
+
+// ---------- 🛒 Supplies: Check status (owner 2026-12-02) ----------
+// The supplies QR page's second button: their requests (and everyone's) with where each one is, the delivery date,
+// the tracking number and when it arrived. NO prices. Open ones always; finished ones from the last 60 days.
+async function statusDoor(sb: any, body: any) {
+  if (body.type !== "supplies") return reply({ error: "Status is only for supplies." }, 400);
+  let pur: any[], qin: any[], sr: any[];
+  try { [pur, qin, sr] = await Promise.all([rowsLike(sb, "purchases"), rowsLike(sb, "qrIn"), rowsLike(sb, "staffReqs")]); }
+  catch { return reply({ error: "The office server had a problem. Try again in a minute." }, 500); }
+  const since = Date.now() - 60 * 86400000;
+  const done = (p: any) => ["received", "declined"].includes(p.status) && !p.problem;
+  const list = pur.filter((p: any) => !p.equipId && p.item && (!done(p) || (p.receivedAt || p.decidedAt || p.at || 0) > since)).map((p: any) => ({
+    id: p.id, item: p.item, qty: p.qty || 1, by: p.by || "", at: p.at || 0, status: p.status || "pending", store: !!p.store,
+    approvedAt: p.approvedAt || 0, askedOwnerAt: p.askedOwnerAt || 0, orderedAt: p.orderedAt || 0, eta: p.eta || "", tracking: p.tracking || "",
+    receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || "", problem: p.problem || "", supplier: p.supplier || "",
+  }));
+  const filed = new Set(sr.map((r: any) => r.id));
+  const sent = qin.filter((r: any) => r.type === "supplies" && !filed.has(r.id)).map((r: any) => ({ id: "qr_" + r.id, item: r.values?.item || "", qty: r.values?.qty || 1, by: r.name, at: r.at, status: "sent" }));
+  return reply({ list: [...sent, ...list] });
 }
