@@ -602,8 +602,8 @@ function repeatsHtml() {
 function purFields() {
   return [
     { name: 'item', label: 'What is needed', required: true, list: [...new Set(db.purchases.map(p => p.item))] },
-    { name: 'qty', label: 'How many', type: 'number', value: 1, half: true },
     { name: 'price', label: 'Price each', type: 'money', half: true },
+    { name: 'qty', label: 'How many', type: 'number', value: 1, half: true },
     { name: 'supplier', label: 'Supplier', half: true, list: [...new Set(db.purchases.map(p => p.supplier).filter(Boolean))] },
     { name: 'partNo', label: 'Part number', half: true },
     { name: 'link', label: 'Website link', hint: 'Paste the page where it can be bought.' },

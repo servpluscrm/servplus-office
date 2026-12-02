@@ -35,7 +35,8 @@ function truckFields() {
 // ---------- The four kinds of request ----------
 const QR_TYPES = {
   supplies: { ico: '🛒', label: 'Supplies / restock', list: 'purchases', page: 'purchasing', fields: () => purFields(), nameField: 'by',
-    staff: ['item', 'qty', 'note', 'photo'], prefill: 'item', words: 'Scan to ask for supplies' },
+    staff: ['item', 'price', 'qty', 'note', 'photo'], prefill: 'item', words: 'Scan to ask for supplies',
+    adjust: { price: { label: 'Estimated cost (each)', hint: 'About how much one costs, if you know.' } } },
   equipment: { ico: '🔧', label: 'Shop equipment', list: 'equipment', page: 'shop', fields: () => eqFields(),
     staff: ['name', 'note', 'photo'], prefill: 'name', words: 'Scan to report broken equipment, ask for a part or mark it fixed',
     adjust: { name: { label: 'Which machine', hint: 'e.g. Dehu #12', list: () => db.equipment.map(e => e.name) }, note: { label: 'What is wrong' }, photo: { label: 'Picture' } } },
@@ -68,6 +69,9 @@ function qrForms() { return Object.fromEntries(Object.keys(QR_TYPES).map(k => [k
 const _qrMigrate = migrate;
 migrate = function () {
   _qrMigrate();
+  // Estimated cost added to the supplies form (owner 2026-12-02): a saved box list gets it once
+  if (db.settings.qrShow?.supplies && !db.settings.qrPriceAdded && !db.settings.qrShow.supplies.includes('price')) db.settings.qrShow.supplies.splice(1, 0, 'price');
+  db.settings.qrPriceAdded = true;
   db.truckReqs ||= []; db.staffReqs ||= []; db.qrCodes ||= []; db.qrIn ||= [];
   db.settings.qrShow ||= {};
 };
