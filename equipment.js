@@ -602,7 +602,8 @@ async function shLoad() {
 function shPartHtml(p, look) {
   if (p.sentArrived) return `<div class="eqp"><span class="eqp-t">📦 ${esc(p.item)}</span><span class="pill gry">${p.sentArrived === 'here' ? 'Arrived · sent' : 'Problem · sent'}</span></div>`;
   const st = eqPartState(p);
-  return `<div class="eqp ${st.k === 'late' || st.k === 'problem' ? 'eqp-bad' : ''}"><span class="eqp-t">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</span><span class="pill ${st.cls}">${esc(st.label)}</span>
+  const go = !look && p.status === 'received' && !p.problem ? ` data-sh="pickfixed" data-id="${p.equipId}" style="cursor:pointer" title="Mark it fixed"` : '';
+  return `<div class="eqp ${st.k === 'late' || st.k === 'problem' ? 'eqp-bad' : ''}"${go}><span class="eqp-t">📦 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</span><span class="pill ${st.cls}">${esc(st.label)}</span>
     ${!look && p.status === 'ordered' && !p.problem ? `<button type="button" class="btn sm ok" data-sh="arrived" data-id="${p.id}">📦 Part arrived</button>` : ''}${p.tracking && p.status === 'ordered' ? `<div class="sh-track">🚚 Track it: ${trackLink(p.tracking)}</div>` : ''}</div>`;
 }
 function shMachineCard(d, m, pick) {
@@ -610,7 +611,7 @@ function shMachineCard(d, m, pick) {
   return `<div class="sh-m ${pick ? 'click' : ''}" ${pick ? `data-sh="${pick}" data-id="${m.id}"` : ''}>
     <div class="sh-m-n">${esc(m.name)}${m.sent ? ' <span class="pill gry">Sent · the office will see it</span>' : ''}${m.sentFixed ? ' <span class="pill grn">Fixed · sent</span>' : ''}</div>${eqAgainHtml(m)}
     <div class="muted small">${esc(eqIdLine(m))}${eqIdLine(m) ? ' · ' : ''}${eqDaysTxt(eqDaysOut(m.brokeAt))} out · reported ${eqDay(m.brokeAt)}${m.brokeBy ? ' by ' + esc(m.brokeBy) : ''}</div>
-    <div>${esc(m.note || '')}</div>${ps.map(p => shPartHtml(p, !!pick)).join('')}${eqReady(d, m) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}</div>`;
+    <div>${esc(m.note || '')}</div>${ps.map(p => shPartHtml(p, !!pick)).join('')}${eqReady(d, m) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}${!pick && ps.some(p => p.status === 'received' && !p.problem) ? `<button type="button" class="btn ok wide sh-fixbtn" data-sh="pickfixed" data-id="${m.id}">✅ Part is here · Mark fixed / Serviced</button>` : ''}</div>`;
 }
 // What changed since this phone last looked (parts ordered / here, machines fixed)
 function shNews(d) {
