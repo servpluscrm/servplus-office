@@ -202,6 +202,8 @@ function ctOpen(id) {
   bg.addEventListener('click', async e => {
     if (e.target === bg || e.target.closest('[data-ctf-x]')) return bg.remove();
     if (e.target.closest('[data-ctf-edit]')) { if (await ctEdit(id)) ctDrawFile(); return; }
+    if (e.target.closest('[data-ps-add-vendor]')) { const c = byId(contacts(), id); if (c && await psAdd({ vendor: ctTitle(c) })) ctDrawFile(); return; }
+    const pd = e.target.closest('[data-ps-del]'); if (pd) { if (await psDel(pd.dataset.psDel)) ctDrawFile(); return; }
     const go = e.target.closest('[data-ctf-go]');
     if (go) { const it = ctFileItems[+go.dataset.ctfGo]; it?.open?.(); }
   });

@@ -75,7 +75,7 @@ function migrate() {
   db.settings.purPct ??= 15; db.settings.equipLow ??= 500; db.settings.equipHigh ??= 700;
   db.settings.workday ||= DEFAULT_WORKDAY.map(t => ({ id: uid(), text: t }));
   db.settings.backups ||= {};
-  db.purchases ||= []; db.itemGroups ||= [];
+  db.purchases ||= []; db.itemGroups ||= []; db.prices ||= [];
   db.approvals ||= [];
   db.bills ||= [];
   db.equipment ||= [];
@@ -797,8 +797,8 @@ function purFileHtml(p, st, rep, busy) {
   const ai = `<div class="pf-ai"><div class="pf-h">✨ Find the best price</div>
     ${busy ? `<div class="pf-busy">🔎 Looking near us and online${busy === 'deep' ? ' (deeper look)' : ''}… this takes about 20–40 seconds.</div>` : pc ? `
       ${pc.summary ? `<div class="pf-ais">${esc(pc.summary)}</div>` : ''}
-      ${(pc.results || []).map(r => `<a class="pf-res" href="${esc(r.url || '#')}" target="_blank" rel="noopener"><div><b>${esc(r.store || '')}</b>${r.where === 'local' ? ' <span class="pill grn">near us</span>' : ' <span class="pill blu">online</span>'}${r.best ? ' <span class="pill amb">best</span>' : ''}
-        <div class="small">${[r.price !== '' && r.price != null ? money(r.price) + ' each' : 'price not shown', r.shipping, r.delivery, r.stock].filter(Boolean).map(esc).join(' · ')}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</div><span>↗</span></a>`).join('') || '<div class="small muted">Nothing found. Try the websites above.</div>'}
+      ${(pc.results || []).map((r, i) => `<a class="pf-res" href="${esc(r.url || '#')}" target="_blank" rel="noopener"><div><b>${esc(r.store || '')}</b>${r.where === 'local' ? ' <span class="pill grn">near us</span>' : ' <span class="pill blu">online</span>'}${r.best ? ' <span class="pill amb">best</span>' : ''}
+        <div class="small">${[r.price !== '' && r.price != null ? money(r.price) + ' each' : 'price not shown', r.shipping, r.delivery, r.stock].filter(Boolean).map(esc).join(' · ')}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</div><span>↗</span></a>${Number(r.price) > 0 ? (psSaved(p, r) ? `<div class="pf-kept">✓ On the price sheet</div>` : `<button class="pf-keep" data-pf-keep="${i}">+ Save this price to the price sheet</button>`) : ""}`).join('') || '<div class="small muted">Nothing found. Try the websites above.</div>'}
       <div class="pf-aim">Checked ${fmtWhen(pc.at)} ${new Date(pc.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${pc.by ? ' by ' + esc(pc.by) : ''} · cost ${pc.cost != null ? '$' + Number(pc.cost).toFixed(2) : '—'}${pc.deep ? ' · deeper look' : ''}. Prices and stock can change: check the page before buying.</div>
       <div class="pf-aib"><button class="btn sm" data-pf-ai="quick">↻ Search again · ~6¢</button><button class="btn sm" data-pf-ai="deep">🔍 Dig deeper · ~20¢</button></div>`
     : `<div class="small">Near us (Portland / Vancouver) and online, with shipping and delivery.</div>
@@ -817,9 +817,39 @@ function purFileHtml(p, st, rep, busy) {
 function psKey(s) { return norm(s).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').map(w => w.length > 3 ? w.replace(/(es|s)$/, '') : w).join(' '); }
 function psGroupOf(name) { const k = psKey(name); return (db.itemGroups || []).find(g => g.id === k)?.group || k; }
 const psSame = (a, b) => psKey(psGroupOf(a)) === psKey(psGroupOf(b));
+// ➕ Prices typed in by hand (owner 2026-12-02: "she can add vendors and websites and prices here easily… do it once and
+// add the prices"): db.prices [{ id, item, vendor, price, link, note, at, by }]. They join the price sheet like a purchase,
+// and the vendor is added to Contacts → Suppliers (or gets its website) so it shows in Our websites too.
+function psSaved(p, r) { return (db.prices || []).some(x => norm(x.vendor) === norm(r.store) && Number(x.price) === Number(r.price) && psSame(x.item, p.item)); }
+function psHost(link) { try { return new URL(/^https?:/i.test(link) ? link : 'https://' + link).hostname.replace(/^www\./, ''); } catch { return ''; } }
+async function psAdd(pre = {}) {
+  const sups = [...new Set([...(db.contacts || []).filter(c => c.section === 'suppliers').map(ctTitle), ...(db.purchases || []).map(x => x.supplier)].filter(Boolean))];
+  const v = await form('➕ Add a price', [
+    { name: 'item', label: 'Item', required: true, list: [...new Set((db.purchases || []).map(x => x.item).filter(Boolean))] },
+    { name: 'vendor', label: 'Vendor / store', required: true, list: sups, half: true },
+    { name: 'price', label: 'Price each', type: 'money', required: true, half: true },
+    { name: 'link', label: 'Website for this item', hint: 'Paste the page where it can be ordered. The vendor’s website is saved in Contacts too.' },
+    { name: 'note', label: 'Note', hint: 'Optional: shipping, pack size, in stock…' }
+  ], { item: pre.item || '', vendor: pre.vendor || '', price: pre.price ?? '', link: pre.link || '', note: pre.note || '' }, { saveLabel: 'Save price', check: x => Number(x.price) > 0 ? '' : 'Put a price above $0' });
+  if (!v) return false;
+  const who = window.officeCloud?.name?.() || 'Office';
+  (db.prices ||= []).push({ id: uid(), item: v.item, vendor: v.vendor, price: Number(v.price), link: v.link || '', note: v.note || '', at: Date.now(), by: who });
+  const host = psHost(v.link || '');
+  const c = (db.contacts ||= []).find(x => x.section === 'suppliers' && norm(ctTitle(x)) === norm(v.vendor));
+  if (!c) db.contacts.push({ id: uid(), section: 'suppliers', company: v.vendor, name: '', phone: '', email: '', website: host, notes: '', important: false, at: Date.now(), via: 'Price sheet' });
+  else if (!c.website && host) c.website = host;
+  await saveDb(); toast(c ? '✓ Price saved' : '✓ Price saved · ' + v.vendor + ' added to Contacts');
+  return true;
+}
+async function psDel(id) {
+  const x = byId(db.prices || [], id); if (!x) return false;
+  if (!(await sure('Remove this price?', [`${esc(x.item)} · ${esc(x.vendor)} · ${money(x.price)}`], 'Remove'))) return false;
+  db.prices = db.prices.filter(y => y !== x); await saveDb(); toast('Removed'); return true;
+}
 function psRows() {
   return (db.purchases || []).filter(p => !p.sample || location.hostname === 'localhost').filter(p => p.status !== 'declined' && Number(p.price) > 0 && p.supplier && p.item)
-    .map(p => ({ p, item: p.item, group: psGroupOf(p.item), sup: p.supplier, price: Number(p.price), at: p.receivedAt || p.orderedAt || p.at || 0, real: ['ordered', 'received'].includes(p.status) }));
+    .map(p => ({ p, item: p.item, group: psGroupOf(p.item), sup: p.supplier, price: Number(p.price), at: p.receivedAt || p.orderedAt || p.at || 0, real: ['ordered', 'received'].includes(p.status) }))
+    .concat((db.prices || []).map(x => ({ p: { link: x.link, item: x.item, partNo: '' }, saved: x, item: x.item, group: psGroupOf(x.item), sup: x.vendor, price: Number(x.price), at: x.at || 0, real: true })));
 }
 function psOrderHref(r) {
   if (r.p.link) return r.p.link;
@@ -833,28 +863,30 @@ function psLatest(rows, keyOf) {
   return [...m.values()];
 }
 const psLink = r => { const h = psOrderHref(r); return h ? `<a class="ps-order" href="${esc(h)}" target="_blank" rel="noopener">Order ↗</a>` : '<span class="muted small">no link</span>'; };
-const psPrice = r => `<b class="ps-pr">${money(r.price)}</b>${r.real ? '' : ' <span class="ps-est" title="Asked for, not bought yet">est.</span>'}`;
+const psPrice = r => `<b class="ps-pr">${money(r.price)}</b>${r.saved ? ` <span class="ps-saved" title="Saved by ${esc(r.saved.by || '')}">saved price</span>${r.saved.note ? `<div class="muted small">${esc(r.saved.note)}</div>` : ''}` : r.real ? '' : ' <span class="ps-est" title="Asked for, not bought yet">est.</span>'}`;
+const psDelBtn = r => r.saved ? ` <button class="ps-del" data-ps-del="${r.saved.id}" title="Remove this saved price">✕</button>` : '';
 // Contact page: what this supplier charges for each item
 function psContactHtml(c) {
   const name = norm(ctTitle(c));
   const rows = psLatest(psRows().filter(r => norm(r.sup) === name), r => psKey(r.group));
-  if (!rows.length) return '';
-  return `<div class="ps-card"><div class="ps-h">💲 ${esc(ctTitle(c))} price sheet</div>
+  const add = `<button class="btn sm ps-add" data-ps-add-vendor>➕ Add price</button>`;
+  if (!rows.length) return c.section === 'suppliers' ? `<div class="ps-card"><div class="ps-h"><span class="ps-hl">💲 ${esc(ctTitle(c))} price sheet</span>${add}</div><div class="empty">No prices from ${esc(ctTitle(c))} yet. Press ➕ Add price to put in what they charge.</div></div>` : '';
+  return `<div class="ps-card"><div class="ps-h"><span class="ps-hl">💲 ${esc(ctTitle(c))} price sheet</span>${add}</div>
     <table class="ps-tbl"><tr><th>Item</th><th>Price each</th><th>Last time</th><th></th></tr>
     ${rows.sort((a, b) => a.item.localeCompare(b.item)).map(r => `<tr><td><b>${esc(r.item)}</b>${r.p.equipment ? ` <span class="muted small">· for ${esc(r.p.equipment)}</span>` : ''}${r.names.size > 1 ? `<div class="muted small">also called ${[...r.names].filter(x => x !== r.item).map(esc).join(', ')}</div>` : ''}</td>
-      <td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)} · ${r.n} time${r.n > 1 ? 's' : ''}</td><td>${psLink(r)}</td></tr>`).join('')}</table></div>`;
+      <td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.saved ? '' : ` · ${r.n} time${r.n > 1 ? 's' : ''}`}</td><td>${psLink(r)}${psDelBtn(r)}</td></tr>`).join('')}</table></div>`;
 }
 // Request window: every vendor that sold this item (any name for it) and their price, cheapest marked
 function psRequestHtml(p) {
   const rows = psLatest(psRows().filter(r => r.p !== p && psSame(r.item, p.item)), r => norm(r.sup));
   const names = [...new Set(psRows().filter(r => psSame(r.item, p.item)).map(r => r.item))].filter(x => norm(x) !== norm(p.item));
-  const head = `<div class="ps-h">💲 Price sheet · ${esc(p.item)}${names.length ? ` <span class="muted small">(also “${names.map(esc).join('”, “')}”)</span>` : ''}</div>`;
-  if (!rows.length) return `<div class="ps-card">${head}<div class="empty">No vendor prices for this yet. Once it’s bought with a price and a supplier, it shows here.</div></div>`;
+  const head = `<div class="ps-h"><span class="ps-hl">💲 Price sheet · ${esc(p.item)}${names.length ? ` <span class="muted small">(also “${names.map(esc).join('”, “')}”)</span>` : ''}</span><button class="btn sm ps-add" data-ps-add>➕ Add price</button></div>`;
+  if (!rows.length) return `<div class="ps-card">${head}<div class="empty">No vendor prices for this yet. Press ➕ Add price to put one in, or it fills in by itself once it’s bought with a price and a supplier.</div></div>`;
   const low = Math.min(...rows.map(r => r.price));
   return `<div class="ps-card">${head}
     <table class="ps-tbl"><tr><th>Vendor</th><th>Item as we called it</th><th>Price each</th><th>When</th><th></th></tr>
     ${rows.sort((a, b) => a.price - b.price).map(r => `<tr><td><b>${esc(r.sup)}</b>${r.price === low && rows.length > 1 ? ' <span class="ps-best">Cheapest</span>' : ''}</td>
-      <td class="muted">${[...r.names].map(esc).join(', ')}</td><td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.n > 1 ? ` · ${r.n} times` : ''}</td><td>${psLink(r)}</td></tr>`).join('')}</table></div>`;
+      <td class="muted">${[...r.names].map(esc).join(', ')}</td><td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.n > 1 && !r.saved ? ` · ${r.n} times` : ''}</td><td>${psLink(r)}${psDelBtn(r)}</td></tr>`).join('')}</table></div>`;
 }
 // ✨ New names get their group from the AI once (online only), then the open screen redraws
 let psSyncAt = 0, psSyncing = false;
@@ -862,7 +894,7 @@ async function purGroupSync(force) {
   if (!window.officeCloud?.invoke || psSyncing || (!force && Date.now() - psSyncAt < 60000)) return;
   db.itemGroups ||= [];
   const known = new Set(db.itemGroups.map(g => g.id));
-  const fresh = [...new Map((db.purchases || []).filter(p => p.item && !p.sample).map(p => [psKey(p.item), p.item])).entries()].filter(([k]) => !known.has(k));
+  const fresh = [...new Map((db.purchases || []).filter(p => p.item && !p.sample).concat(db.prices || []).map(p => [psKey(p.item), p.item])).entries()].filter(([k]) => !known.has(k));
   psSyncAt = Date.now();
   if (!fresh.length) return;
   psSyncing = true;
@@ -892,6 +924,10 @@ function purFileWin(p, btns, st, rep) {
       if (e.target.closest('[data-x]') || e.target === bg) return done(null);
       const o = e.target.closest('[data-pf-open]'); if (o) return purOpen(o.dataset.pfOpen);
       if (e.target.closest('[data-pf-fav]')) { await purAddFav(); return draw(); }
+      if (e.target.closest('[data-ps-add]')) { if (await psAdd({ item: p.item })) draw(); return; }
+      const pd = e.target.closest('[data-ps-del]'); if (pd) { if (await psDel(pd.dataset.psDel)) draw(); return; }
+      const kp = e.target.closest('[data-pf-keep]');
+      if (kp) { const r = (p.priceCheck?.results || [])[+kp.dataset.pfKeep]; if (r && await psAdd({ item: p.item, vendor: r.store, price: r.price, link: r.url, note: [r.shipping, r.delivery, r.stock].filter(Boolean).join(' · ') })) draw(); return; }
       const a = e.target.closest('[data-pf-ai]');
       if (a && !busy) { busy = a.dataset.pfAi; draw(); await purPriceCheck(p, busy === 'deep'); busy = ''; draw(); }
     });
