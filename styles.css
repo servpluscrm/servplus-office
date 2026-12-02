@@ -1351,3 +1351,21 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .pf-del { display: block; margin-top: 10px; background: none; border: 0; color: #b42318; font-size: 12px; cursor: pointer; padding: 0; }
 .ps-use { border: 1px solid #b8d4ef; background: #eef6fd; color: #0b5c99; border-radius: 6px; font-size: 12px; font-weight: 700; padding: 2px 7px; cursor: pointer; }
 .pf-use { display: block; width: 100%; margin-top: 4px; border: 1px solid #b8d4ef; background: #eef6fd; color: #0b5c99; border-radius: 7px; font-size: 12px; font-weight: 700; padding: 4px; cursor: pointer; }
+/* ✓ Approve / 👤 Send to owner = a panel from the right; the request window moves left and stays in view (owner 2026-12-02) */
+.modal-bg.pf-side-on { justify-content: flex-start; padding-right: 416px; }
+.modal-bg.pf-side-on .pur-file { width: 100%; }
+.pf-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 400px; max-width: 100vw; background: #fff; box-shadow: -12px 0 40px rgba(0,0,0,.25); display: flex; flex-direction: column; z-index: 2; animation: pfdIn .18s ease-out; }
+@keyframes pfdIn { from { transform: translateX(100%); } to { transform: none; } }
+.pfd-head { display: flex; align-items: center; gap: 8px; padding: 16px 18px; border-bottom: 1px solid var(--line, #e2e8f0); font-size: 17px; color: var(--brand-deep, #0b3a66); }
+.pfd-head b { flex: 1; }
+.pfd-body { flex: 1; overflow: auto; padding: 16px 18px; }
+.pfd-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line, #e2e8f0); }
+.pfd-sum { background: #f6f8fb; border: 1px solid #e3e9f1; border-radius: 10px; padding: 10px 12px; line-height: 1.5; }
+.pfd-sum a { font-size: 13px; }
+.pfd-f { display: block; margin-top: 12px; }
+.pfd-f > span { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.pfd-f input, .pfd-f select, .pfd-f textarea { width: 100%; box-sizing: border-box; border: 1px solid #d6dee9; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 14px; }
+.pfd-f textarea { resize: vertical; }
+.pfd-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pfd-err { color: #b42318; font-weight: 700; font-size: 13px; margin-top: 10px; }
+@media (max-width: 900px) { .modal-bg.pf-side-on { padding-right: 16px; } }
