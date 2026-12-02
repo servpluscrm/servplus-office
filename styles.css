@@ -1150,3 +1150,4 @@ body.req-page { background: #f1f5f9; display: block; }
 .eqs-chip.star { background: #fff7db; border-color: #f2d98a; color: #7a5a00; }
 .eqs-chip.none { background: #f4f6f9; color: #5b6676; border-style: dashed; border-color: #cdd5df; }
 .eqs-add { margin-left: auto; background: none; border: 1px dashed #9ab8d8; color: #0b5cad; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-weight: 600; }
+.eq-again { background: #fdecec; border: 1px solid #f3b9b9; color: #9b1c1c; border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 13px; }

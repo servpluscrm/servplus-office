@@ -108,7 +108,7 @@ async function shopDoor(sb: any, body: any) {
       id: p.id, equipId: p.equipId, repairId: p.repairId || "", item: p.item, qty: p.qty, status: p.status, at: p.at, by: p.by || "",
       orderedAt: p.orderedAt || 0, eta: p.eta || "", receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || "", problem: p.problem || "", tracking: p.tracking || "",
     }));
-    const pending = qin.filter((r: any) => r.type === "shop").map((r: any) => ({ id: r.id, name: r.name, at: r.at, values: { ...r.values, photo: "" } }));
+    const filed = new Set(sr.map((r: any) => r.id)), pending = qin.filter((r: any) => r.type === "shop" && !filed.has(r.id)).map((r: any) => ({ id: r.id, name: r.name, at: r.at, values: { ...r.values, photo: "" } }));
     // Names typed before, so the name box can suggest them (nothing is remembered on the phone)
     const names = [...new Set(sr.map((r: any) => r.name).filter(Boolean))];
     return reply({ board: { machines, parts, pending, names } });

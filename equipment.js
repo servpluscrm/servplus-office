@@ -116,7 +116,7 @@ function eqTile(e, col) {
   }
   const s = eqStage(e), days = eqDaysOut(e.brokeAt);
   return `<div class="eqk eqk-${col} click" data-action="eqOpen" data-id="${e.id}">${top(`<div class="eqk-badge ${col === 'broken' ? 'red' : 'amb'}"><b>${col === 'broken' ? '🔧 Broken' : '📦 Parts'}</b><span>${eqDaysTxt(days)} out</span></div>`)}
-    <div class="eqk-line"><b>Problem:</b> ${esc(e.note || '—')}</div>
+${eqAgainHtml(e)}    <div class="eqk-line"><b>Problem:</b> ${esc(e.note || '—')}</div>
     <div class="eqk-line"><b>Repair stage:</b> ${esc(s.stage)}</div>
     <div class="eqk-stage ${s.k}"><span class="eqk-si">${EQ_STAGE_ICO[s.k]}</span><div><b>${esc(s.title)}</b><span>${esc(s.sub)}</span></div><span class="eqk-ar">›</span></div>
     <button class="eqk-btn">📄 ${eqBoardParts(db, e).length ? 'View request' : 'View file'}</button></div>`;
@@ -575,7 +575,7 @@ function shView() {
       if (!m) d.equipment.push(x);
     } else if (v.act === 'part') d.purchases.push({ id: 'p_' + r.id, equipId: v.equip, repairId: m?.repairId, item: v.item, qty: v.qty, status: 'pending', sent: true });
     else if (v.act === 'arrived') { const p = d.purchases.find(x => x.id === v.part); if (p) { p.sentArrived = v.problem || 'here'; } }
-    else if (v.act === 'fixed' && m) m.sentFixed = r;
+    else if (v.act === 'fixed' && m && !eqFixFiled(m, r)) m.sentFixed = r;
   }
   return d;
 }
@@ -602,7 +602,7 @@ function shPartHtml(p, look) {
 function shMachineCard(d, m, pick) {
   const ps = eqBoardParts(d, m);
   return `<div class="sh-m ${pick ? 'click' : ''}" ${pick ? `data-sh="${pick}" data-id="${m.id}"` : ''}>
-    <div class="sh-m-n">${esc(m.name)}${m.sent ? ' <span class="pill gry">Sent · the office will see it</span>' : ''}${m.sentFixed ? ' <span class="pill grn">Fixed · sent</span>' : ''}</div>
+    <div class="sh-m-n">${esc(m.name)}${m.sent ? ' <span class="pill gry">Sent · the office will see it</span>' : ''}${m.sentFixed ? ' <span class="pill grn">Fixed · sent</span>' : ''}</div>${eqAgainHtml(m)}
     <div class="muted small">${esc(eqIdLine(m))}${eqIdLine(m) ? ' · ' : ''}${eqDaysTxt(eqDaysOut(m.brokeAt))} out · reported ${eqDay(m.brokeAt)}${m.brokeBy ? ' by ' + esc(m.brokeBy) : ''}</div>
     <div>${esc(m.note || '')}</div>${ps.map(p => shPartHtml(p, !!pick)).join('')}${eqReady(d, m) ? '<div class="eq-ready">All parts here · Ready to fix</div>' : ''}</div>`;
 }
@@ -832,3 +832,18 @@ document.addEventListener('click', async e => {
   e.preventDefault();
   if (await ctNew({ section: 'repair' })) render();
 });
+
+// 🔁 Back again (owner 2026-12-01): a machine marked fixed, then found still not working and put back on Broken.
+// The last repair was closed in the last 30 days and the machine is broken again = "Needs fixing again".
+function eqAgain(m) {
+  if (!m || !eqIsOpen(m)) return null;
+  const r = (m.repairs || []).filter(x => x.fixedAt).slice(-1)[0];
+  if (!r || (Date.parse(m.brokeAt || today()) - Date.parse(r.fixedAt)) > 30 * 864e5) return null;
+  return r;
+}
+function eqAgainHtml(m) {
+  const r = eqAgain(m); if (!r) return '';
+  return `<div class="eq-again">🔁 <b>Needs fixing again</b> · marked fixed ${eqDay(r.fixedAt)}${r.fixedBy ? ' by ' + esc(r.fixedBy) : ''}, but it still wasn’t working</div>`;
+}
+// A "fixed" the shop sent that the office already filed (it closed a repair that day) is not waiting any more
+function eqFixFiled(m, r) { return (m.repairs || []).some(x => x.fixedAt === ymd(r.at) && (!x.fixedBy || x.fixedBy === r.name)); }
