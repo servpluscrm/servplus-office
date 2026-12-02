@@ -653,7 +653,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   if (!pick && p.equipId && typeof eqOpen === 'function' && byId(db.equipment, p.equipId)) return eqOpen(p.equipId, p.id);
   const st = PUR_STATUS[p.status];
   const rep = repeatCount(p.item, p.id);
-  const btns = [{ label: '✏️ Edit', value: 'edit' }];
+  const btns = [];   // ✏️ Edit is gone: the request box is typed into right in the window (owner 2026-12-02); 'edit' still works as a pick
   if (p.status === 'pending') btns.push({ label: 'Send to owner', value: 'owner' }, { label: '✗ Decline', cls: 'red', value: 'decline' }, { label: '✓ Approve', cls: 'ok', value: 'approve' });
   if (p.status === 'approved') btns.push({ label: '🏪 Bought it at the store', cls: 'ok', value: 'store' }, { label: '🛒 Ordered it', cls: 'pri', value: 'order' });
   if (p.status === 'ordered' && p.problem) btns.push({ label: '🛒 Ordered a new one', cls: 'pri', value: 'order' });
@@ -689,7 +689,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
     if (!when) return;
   }
   if (a === 'approve' && purNeedsPrice(p)) { when = await purPriceAsk(p); if (!when) return; when.qty = Number(when.qty) || Number(p.qty) || 1; }
-  if (a === 'owner') return apNew({ title: p.item + (p.qty > 1 ? ' × ' + p.qty : ''), kind: 'Purchase', detail: [p.supplier, p.equipment].filter(Boolean).join(' · '), amount: purTotal(p), purchaseId: p.id });
+  if (a === 'owner') return apNew({ title: p.item + (p.qty > 1 ? ' × ' + p.qty : ''), kind: 'Purchase', detail: [p.partNo ? 'Part # ' + p.partNo : '', p.equipment].filter(Boolean).join(' · '), amount: purTotal(p), supplier: p.supplier || '', link: p.link || '', purchaseId: p.id });
   const words = { approve: ['Approve this purchase?', 'Approve'], decline: ['Decline this purchase?', 'Decline'], order: ['Mark it as ordered?', 'Yes, ordered'], receive: ['Mark it as received?', 'Yes, received'], store: ['Bought it at the store?', 'Yes, it’s done'] }[a];
   const extra = a === 'order' || a === 'store' || a === 'approve' ? purBudgetLines(p, when && when.price !== '' ? when.price * (Number(when.qty || p.qty) || 1) : purTotal(p)) : [];
   if (purShop(p) && (a === 'approve' || a === 'order' || a === 'store') && typeof spendWarnLines === 'function') extra.push(...spendWarnLines(purTotal(p), p.status === 'pending' ? p.id : null));
@@ -789,22 +789,49 @@ function purTabsHtml(p) {
   }).join('');
   return `<div class="pf-tabs">${tabs}<button class="pf-tab pf-tab-add" data-pf-fav title="Add a supplier website">＋${tabs ? '' : ' Add a website'}</button></div>`;
 }
-function purFileHtml(p, st, rep, busy) {
+// 📄 The request = type-in boxes right in the window (owner 2026-12-02: "it shouldn't need to open another window, some
+// things will be copied and pasted"). Typing makes a draft (d); 💾 Save changes keeps it (the button is the check), Undo drops it.
+// ⤴ Use on a price sheet row / AI card fills Supplier + Price + Website into the draft.
+const PF_ED = ['item', 'qty', 'price', 'supplier', 'partNo', 'link', 'equipment', 'note'];
+function pfSuppliers() {
+  return [...new Set((typeof contacts === 'function' ? contacts() : db.contacts || []).filter(c => c.section === 'suppliers').map(c => ctTitle(c))
+    .concat((db.purchases || []).map(x => x.supplier), (db.prices || []).map(x => x.vendor)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+function pfDirty(p, d) { return PF_ED.some(k => String(d[k] ?? '') !== String(p[k] ?? '')); }
+function pfEdRows(p, d) {
+  const v = d || p;
+  const box = (k, ph, extra = '') => `<input class="pf-in" data-pf-ed="${k}" value="${esc(v[k] ?? '')}" placeholder="${ph}" ${extra}>`;
+  const tot = (Number(v.qty) || 1) * (Number(v.price) || 0);
+  const r = (l, h) => `<span>${l}</span><div class="pf-cell">${h}</div>`;
+  return r('What', box('item', 'What is needed')) +
+    r('How many', box('qty', '1', 'type="number" min="1" step="1"')) +
+    r('Price each', `<div class="pf-money"><i>$</i>${box('price', '0.00', 'type="number" min="0" step="0.01"')}</div>`) +
+    r('Total', `<b data-pf-total>${tot ? money(tot) : '<span class="muted">—</span>'}</b>`) +
+    r('Supplier', box('supplier', 'Pick or type a supplier', 'list="pfSupList"') + `<datalist id="pfSupList">${pfSuppliers().map(s => `<option value="${esc(s)}">`).join('')}</datalist>`) +
+    r('Part #', box('partNo', 'Part number')) +
+    r('Website', `<div class="pf-linkrow">${box('link', 'Paste the page it can be bought from')}${v.link ? `<a href="${esc(ctWebHref(v.link))}" target="_blank" rel="noopener" title="Open the page">↗</a>` : ''}</div>`) +
+    r('For', p.equipId && typeof eqPurNote === 'function' ? eqPurNote(p) : box('equipment', 'Which machine (optional)', `list="pfEqList"`) + `<datalist id="pfEqList">${(db.equipment || []).map(e => `<option value="${esc(e.name)}">`).join('')}</datalist>`) +
+    r('Notes', `<textarea class="pf-in" data-pf-ed="note" rows="2" placeholder="Anything else">${esc(v.note || '')}</textarea>`);
+}
+async function pfSaveDraft(p, d) {
+  if (!String(d.item || '').trim()) { toast('Type what is needed first.'); return false; }
+  Object.assign(p, { item: String(d.item).trim(), qty: Number(d.qty) || 1, price: d.price === '' || d.price == null ? '' : Number(d.price), supplier: String(d.supplier || '').trim(), partNo: String(d.partNo || '').trim(), link: String(d.link || '').trim(), equipment: String(d.equipment || '').trim(), note: String(d.note || '') });
+  await saveDb(); render(); toast('✓ Saved'); return true;
+}
+function purFileHtml(p, st, rep, busy, d) {
   const f = (l, v) => `<span>${l}</span><b>${v || '<span class="muted">—</span>'}</b>`;
   const hist = purHistory(p), qtyAll = hist.reduce((a, x) => a + (Number(x.qty) || 1), 0), spent = hist.reduce((a, x) => a + purTotal(x), 0);
   const favs = purFavs(p), q = [p.partNo, p.item].filter(Boolean).join(' ');
   const pc = p.priceCheck;
   const left = `<div class="pf-box pf-req" data-rs="req" ${pfRs('req')}><div class="pf-h">📄 The request</div>
-    <div class="pf-grid">${f('How many', num(p.qty || 1))}${f('Price each', p.price !== '' && p.price != null ? money(p.price) : '')}${f('Total', purTotal(p) ? money(purTotal(p)) : '')}
-      ${f('Supplier', p.supplier ? (typeof ctFileLink === 'function' ? ctFileLink(p.supplier) : esc(p.supplier)) : '')}${f('Part #', esc(p.partNo || ''))}
-      ${f('For', p.equipId && typeof eqPurNote === 'function' ? eqPurNote(p) : esc(p.equipment || ''))}${f('Asked by', esc(p.by || '') + ' · ' + fmtWhen(p.at))}
+    <div class="pf-grid pf-edgrid">${pfEdRows(p, d)}${f('Asked by', esc(p.by || '') + ' · ' + fmtWhen(p.at))}
       ${p.orderedAt ? f(p.store ? 'Bought' : 'Ordered', fmtWhen(p.orderedAt)) : ''}${p.receivedAt && !p.store ? f('Received', fmtWhen(p.receivedAt) + (p.receivedBy ? ' · ' + esc(p.receivedBy) : '')) : ''}
       ${p.status === 'ordered' ? f('Delivery', p.eta ? fmtDay(p.eta, true) : 'no date yet') : ''}${p.tracking ? f('Tracking', trackLink(p.tracking)) : ''}
-      ${p.link ? f('Website', `<a href="${esc(p.link)}" target="_blank" rel="noopener">Open the page ↗</a>`) : ''}</div>
-    ${p.note ? `<div class="pf-note">📝 ${esc(p.note)}</div>` : ''}
+      </div>
+    <div class="pf-edbar${d && pfDirty(p, d) ? ' on' : ''}"><button class="btn sm" data-pf-undo>Undo</button><button class="btn pri sm" data-pf-save>💾 Save changes</button></div>
     ${p.problem ? `<div class="alert red" style="margin:8px 0 0">⚠ ${p.problem === 'damaged' ? 'Came damaged' : 'Wrong part'}${p.problemBy ? ' · ' + esc(p.problemBy) : ''}${p.problemNote ? ': ' + esc(p.problemNote) : ''}</div>` : ''}
     ${rep ? `<div class="alert amb" style="margin:8px 0 0">🔁 Ordered ${rep}× in the last 30 days.</div>` : ''}
-    ${p.photo ? `<img class="pf-pic" ${picAttr(p.photo)}>` : ''}${docPreviewHtml(p)}</div>`;
+    ${p.photo ? `<img class="pf-pic" ${picAttr(p.photo)}>` : ''}${docPreviewHtml(p)}<button class="pf-del" data-pf-del>🗑 Delete this request</button></div>`;
   const mid = `<div class="pf-box pf-bef" data-rs="bef" ${pfRs('bef')}><div class="pf-h">🕘 Bought before${hist.length ? ` · ${hist.length} time${hist.length > 1 ? 's' : ''}` : ''}</div>
     ${hist.length ? `<div class="pf-sum">${num(qtyAll)} in all${spent ? ' · ' + money(spent) : ''} · last ${fmtWhen(hist[0].orderedAt || hist[0].receivedAt || hist[0].at)}</div>
     ${hist.map(x => `<div class="pf-hrow click" data-pf-open="${x.id}"><div class="pf-hl"><b>${fmtWhen(x.orderedAt || x.receivedAt || x.at)} · ×${num(x.qty || 1)}</b><span>${x.price ? money(x.price) + ' each' : ''}${x.supplier ? ' · ' + esc(x.supplier) : ''}</span></div>
@@ -820,7 +847,7 @@ function purFileHtml(p, st, rep, busy) {
     : pc ? `<div class="pf-aibody" data-pf-body style="height:${pfBodyH()}px">${p.priceInfo ? `<div class="pf-info"><b>📝 What you told it:</b> ${esc(p.priceInfo)}</div>` : ''}
       ${pc.summary ? `<div class="pf-ais">${esc(pc.summary)}</div>` : ''}
       ${(pc.results || []).map((r, i) => (r.url ? `<a class="pf-res" href="${esc(r.url)}" target="_blank" rel="noopener">` : `<div class="pf-res pf-nolink" title="The search didn’t give a page for this one">`) + `<div><b>${esc(r.store || '')}</b>${r.where === 'local' ? ' <span class="pill grn">near us</span>' : ' <span class="pill blu">online</span>'}${r.best ? ' <span class="pill amb">best</span>' : ''}
-        <div class="small">${[r.price !== '' && r.price != null ? money(r.price) + ' each' : 'price not shown', r.shipping, r.delivery, r.stock].filter(Boolean).map(esc).join(' · ')}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</div>${r.url ? "<span>↗</span></a>" : "<span class=\"muted small\">no link</span></div>"}${Number(r.price) > 0 ? (psSaved(p, r) ? `<div class="pf-kept">✓ On the price sheet</div>` : `<button class="pf-keep" data-pf-keep="${i}">+ Save this price to the price sheet</button>`) : ""}`).join('') || '<div class="small muted">No prices to save from this search. Try the store tabs at the top.</div>'}
+        <div class="small">${[r.price !== '' && r.price != null ? money(r.price) + ' each' : 'price not shown', r.shipping, r.delivery, r.stock].filter(Boolean).map(esc).join(' · ')}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</div>${r.url ? "<span>↗</span></a>" : "<span class=\"muted small\">no link</span></div>"}<button class="pf-use" data-pf-use="${i}" title="Put this store, price and link in the request">⤴ Use this in the request</button>${Number(r.price) > 0 ? (psSaved(p, r) ? `<div class="pf-kept">✓ On the price sheet</div>` : `<button class="pf-keep" data-pf-keep="${i}">+ Save this price to the price sheet</button>`) : ""}`).join('') || '<div class="small muted">No prices to save from this search. Try the store tabs at the top.</div>'}
       <button class="pf-keep pf-own" data-ps-add>+ Type in a price it found</button>
       <div class="pf-aim">Checked ${fmtWhen(pc.at)} ${new Date(pc.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${pc.by ? ' by ' + esc(pc.by) : ''} · cost ${pc.cost != null ? '$' + Number(pc.cost).toFixed(2) : '—'}${pc.deep ? ' · deeper look' : ''}. Prices and stock can change: check the page before buying.</div></div>
       <div class="pf-reply"><textarea data-pf-said rows="2" placeholder="Answer it or add details (model, size, part #, brand)…"></textarea></div>
@@ -947,7 +974,7 @@ function psRequestHtml(p) {
   return `<div class="ps-card">${head}
     <table class="ps-tbl"><tr><th>Vendor</th><th>Item as we called it</th><th>Price each</th><th>When</th><th></th></tr>
     ${rows.sort((a, b) => a.price - b.price).map(r => `<tr><td>${psVendor(r.sup)}${r.price === low && rows.length > 1 ? ' <span class="ps-best">Cheapest</span>' : ''}</td>
-      <td class="muted">${[...r.names].map(esc).join(', ')}</td><td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.n > 1 && !r.saved ? ` · ${r.n} times` : ''}</td><td>${psLink(r)}${psDelBtn(r)}</td></tr>`).join('')}</table></div>`;
+      <td class="muted">${[...r.names].map(esc).join(', ')}</td><td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.n > 1 && !r.saved ? ` · ${r.n} times` : ''}</td><td><button class="ps-use" data-ps-use="${r.saved ? "s:" + r.saved.id : "p:" + r.p.id}" title="Put this supplier, price and link in the request">⤴ Use</button> ${psLink(r)}${psDelBtn(r)}</td></tr>`).join('')}</table></div>`;
 }
 // ✨ New names get their group from the AI once (online only), then the open screen redraws
 let psSyncAt = 0, psSyncing = false;
@@ -979,12 +1006,37 @@ function purFileWin(p, btns, st, rep) {
     const body = bg.querySelector('.modal-body');
     bg.addEventListener('pointerup', () => { const b = bg.querySelector('[data-pf-body]'); if (b && Math.abs(b.offsetHeight - pfBodyH()) > 4) localStorage.setItem('office-pf-ai-h', String(b.offsetHeight)); bg.querySelectorAll('[data-rs]').forEach(el => { if (el.style.height) pfRsSave(el.dataset.rs, el.offsetHeight); }); });
     bg.addEventListener('dblclick', e => { const el = e.target.closest('[data-rs]'); if (!el) return; const r = el.getBoundingClientRect(); if (e.clientX > r.right - 18 && e.clientY > r.bottom - 18) { el.style.height = ''; pfRsSave(el.dataset.rs, 0); } });
-    const draw = () => { if (bg.isConnected) { body.innerHTML = purFileHtml(p, st, rep, busy); const t = bg.querySelector('.pf-tabs'); if (t) t.outerHTML = purTabsHtml(p); window.fillDocPreviews?.(bg); } };
+    let d = null;   // the request box's typing, not saved yet
+    const dirty = () => d && pfDirty(p, d);
+    const draw = () => {
+      if (!bg.isConnected) return;
+      const f = document.activeElement?.closest?.('[data-pf-ed]'), fk = f && bg.contains(f) ? f.dataset.pfEd : '', sel = fk ? [f.selectionStart, f.selectionEnd] : null;
+      body.innerHTML = purFileHtml(p, st, rep, busy, d); const t = bg.querySelector('.pf-tabs'); if (t) t.outerHTML = purTabsHtml(p); window.fillDocPreviews?.(bg);
+      if (fk) { const n = bg.querySelector(`[data-pf-ed="${fk}"]`); if (n) { n.focus(); try { if (sel[0] != null) n.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
+    };
+    const edBar = () => { bg.querySelector('.pf-edbar')?.classList.toggle('on', !!dirty()); const tt = bg.querySelector('[data-pf-total]'); if (tt && d) { const n = (Number(d.qty) || 1) * (Number(d.price) || 0); tt.innerHTML = n ? money(n) : '<span class="muted">—</span>'; } };
+    const fill = vals => { d ||= Object.fromEntries(PF_ED.map(k => [k, p[k] ?? ''])); Object.assign(d, vals); draw(); toast('⤴ Filled in · press 💾 Save changes to keep it'); };
     const done = v => { bg.remove(); document.removeEventListener('keydown', key); res(v); };
-    const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) done(null); };
+    // Leaving with typing not saved asks: Stay / Leave without saving / 💾 Save changes
+    const leave = async () => {
+      if (!dirty()) return done(null);
+      const a = await ask('Leave without saving?', 'You changed the request but didn’t press 💾 Save changes.', [{ label: 'Stay', value: null }, { label: 'Leave without saving', cls: 'red', value: 'leave' }, { label: '💾 Save changes', cls: 'pri', value: 'save' }]);
+      if (a === 'leave') return done(null);
+      if (a === 'save' && await pfSaveDraft(p, d)) return done(null);
+    };
+    const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) leave(); };
+    bg.addEventListener('input', e => { const i = e.target.closest('[data-pf-ed]'); if (!i) return; d ||= Object.fromEntries(PF_ED.map(k => [k, p[k] ?? ''])); d[i.dataset.pfEd] = i.value; edBar(); });
     bg.addEventListener('click', async e => {
-      const b = e.target.closest('[data-i]'); if (b) return done(btns[+b.dataset.i].value);
-      if (e.target.closest('[data-x]') || e.target === bg) return done(null);
+      const b = e.target.closest('[data-i]');
+      if (b) { if (dirty() && !(await pfSaveDraft(p, d))) return; d = null; return done(btns[+b.dataset.i].value); }   // an action button keeps the typing first
+      if (e.target.closest('[data-x]') || e.target === bg) return leave();
+      if (e.target.closest('[data-pf-save]')) { if (await pfSaveDraft(p, d)) { d = null; draw(); } return; }
+      if (e.target.closest('[data-pf-undo]')) { d = null; return draw(); }
+      if (e.target.closest('[data-pf-del]')) { if (await sure('Delete this request?', [esc(p.item)], 'Delete')) { db.purchases = db.purchases.filter(x => x !== p); await saveDb(); render(); done(null); } return; }
+      const us = e.target.closest('[data-ps-use]');
+      if (us) { const r = psRowOf(us.dataset.psUse); if (r) fill({ supplier: r.sup, price: r.price, link: r.link || d?.link || p.link || '' }); return; }
+      const uc = e.target.closest('[data-pf-use]');
+      if (uc) { e.preventDefault(); e.stopPropagation(); const r = (p.priceCheck?.results || [])[+uc.dataset.pfUse]; if (r) fill({ supplier: r.store, ...(Number(r.price) > 0 ? { price: Number(r.price) } : {}), link: r.url || '' }); return; }
       const o = e.target.closest('[data-pf-open]'); if (o) return purOpen(o.dataset.pfOpen);
       if (e.target.closest('[data-pf-fav]')) { await purAddFav(); return draw(); }
       if (await psClick(e, { item: p.item })) return draw();
@@ -1059,7 +1111,7 @@ views.approvals = {
     const open = pendingApprovals().sort((a, b) => a.askedAt - b.askedAt);
     const later = db.approvals.filter(a => a.status === 'later' && !(a.laterDate <= today()));
     const done = db.approvals.filter(a => ['approved', 'declined'].includes(a.status)).sort((a, b) => b.answeredAt - a.answeredAt);
-    const row = a => `<div class="row"><div class="row-main"><div class="row-t">${esc(a.title)}</div><div class="row-s">${esc(a.kind)}${a.amount ? ' · ' + money(a.amount) : ''}${a.detail ? ' · ' + esc(a.detail) : ''} · asked ${fmtWhen(a.askedAt)}</div></div>
+    const row = a => `<div class="row"><div class="row-main"><div class="row-t">${esc(a.title)}</div><div class="row-s">${esc(a.kind)}${a.amount ? ' · ' + money(a.amount) : ''}${a.supplier ? ' · from ' + esc(a.supplier) : ''}${a.link ? ` · <a href="${esc(ctWebHref(a.link))}" target="_blank" rel="noopener">page ↗</a>` : ''}${a.detail ? ' · ' + esc(a.detail) : ''} · asked ${fmtWhen(a.askedAt)}</div></div>
       ${a.status === 'pending' || a.status === 'later' ? `<span class="pill ${(Date.now() - a.askedAt) > 2 * 86400000 ? 'red' : 'amb'}">${a.status === 'later' ? 'Pay later ' + fmtDay(a.laterDate) : 'Waiting ' + daysAgo(a.askedAt)}</span><button class="btn sm" data-action="apReview" data-id="${a.id}">Review</button>`
         : `<span class="pill ${a.status === 'approved' ? 'grn' : 'red'}">${a.status === 'approved' ? 'Approved' : 'Declined'} ${fmtWhen(a.answeredAt)}</span>`}</div>`;
     return `<div class="page-head"><h1>✅ Owner Approvals</h1><button class="btn pri" data-action="apNew">+ Ask the owner</button></div>
@@ -1074,12 +1126,14 @@ async function apNew(pre = {}) {
     { name: 'title', label: 'What needs approval', required: true },
     { name: 'kind', label: 'Kind', type: 'select', options: ['Purchase', 'Bill', 'Equipment', 'Insurance', 'Other'], half: true },
     { name: 'amount', label: 'Amount', type: 'money', half: true },
+    { name: 'supplier', label: 'From which supplier', half: true, list: pfSuppliers(), hint: 'Optional. Leave it blank if you couldn’t find one.' },
+    { name: 'link', label: 'Their website link', half: true, hint: 'Optional. The page to buy it from.' },
     { name: 'detail', label: 'Details', type: 'textarea' }
   ], pre, { saveLabel: 'Save and send' });
   if (!v) return;
   if (!(await sure('Send this to the owner?', [`<b>${esc(v.title)}</b>${v.amount ? ' · ' + money(v.amount) : ''}`], 'Yes, send'))) return;
   db.approvals.push({ id: uid(), ...v, purchaseId: pre.purchaseId || '', billId: pre.billId || '', status: 'pending', askedAt: Date.now() });
-  if (pre.purchaseId) { const p = byId(db.purchases, pre.purchaseId); if (p) { p.status = 'owner'; p.askedOwnerAt = Date.now(); } }
+  if (pre.purchaseId) { const p = byId(db.purchases, pre.purchaseId); if (p) { p.status = 'owner'; p.askedOwnerAt = Date.now(); if (v.supplier) p.supplier = v.supplier.trim(); if (v.link) p.link = v.link.trim(); } }   // a supplier / link picked here goes on the request too
   await saveDb(); render(); toast('✓ Sent to the owner');
 }
 async function apAnswer(a, how) {
@@ -1095,7 +1149,7 @@ async function apAnswer(a, how) {
 }
 async function apReview(id) {
   const a = byId(db.approvals, id); if (!a) return;
-  const r = await ask(a.title, `<div>${esc(a.kind)}${a.amount ? ' · <b>' + money(a.amount) + '</b>' : ''}</div>${a.detail ? `<p>${esc(a.detail)}</p>` : ''}<div class="small muted">Asked ${fmtWhen(a.askedAt)} · waiting ${daysAgo(a.askedAt)}</div>`,
+  const r = await ask(a.title, `<div>${esc(a.kind)}${a.amount ? ' · <b>' + money(a.amount) + '</b>' : ''}</div>${a.supplier || a.link ? `<div style="margin-top:6px">🏪 ${a.supplier ? esc(a.supplier) : 'Supplier not picked'}${a.link ? ` · <a href="${esc(ctWebHref(a.link))}" target="_blank" rel="noopener">Open the page ↗</a>` : ''}</div>` : ''}${a.detail ? `<p>${esc(a.detail)}</p>` : ''}<div class="small muted">Asked ${fmtWhen(a.askedAt)} · waiting ${daysAgo(a.askedAt)}</div>`,
     [{ label: 'Close', value: null }, { label: '🕒 Pay later', value: 'later' }, { label: '✗ Decline', cls: 'red', value: 'declined' }, { label: '✓ Approve', cls: 'ok', value: 'approved' }]);
   if (!r) return;
   if (r === 'later') {
