@@ -100,6 +100,7 @@ function qrSummary(type, v) {
 }
 function qrFile(r) {
   if (r.type === 'shop') return qrShopFile(r);                          // equipment.js
+  if (r.type === 'supplies' && r.values?.act === 'pickup') return qrPickupFile(r);
   const T = QR_TYPES[r.type]; if (!T) return;
   if (db.staffReqs.some(x => x.id === r.id)) return;                  // already filed (the other computer did it)
   const names = new Set(T.fields().map(f => f.name)), v = {};
@@ -413,7 +414,7 @@ async function reqPageStart() {
   rqBox().innerHTML = '<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">Opening the form…</div></div>';
   const r = await rqCall({ action: 'form', type: RQ.type, k: RQ.k });
   if (r.error) { rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div><div class="rq-msg">${esc(r.error)}</div>${r.offline ? '<button class="btn pri wide" onclick="location.reload()">Try again</button>' : ''}</div>`; return; }
-  RQ.form = r.form; rqDraw();
+  RQ.form = r.form; if (RQ.type === 'supplies') rqHome(); else rqDraw();   // supplies opens on its big-button menu
 }
 function rqFieldHtml(f, val) {
   const v = val ?? f.value ?? '';
@@ -480,7 +481,7 @@ function rqDraw() {
   const fm = rqBox().querySelector('form');
   rqDrawPics();
   fm.addEventListener('click', e => {
-    if (e.target.closest('[data-rq-tab="status"]')) { e.preventDefault(); return rqStatus(); }
+    if (e.target.closest('[data-rq-home]')) { e.preventDefault(); return rqHome(); }
     if (e.target.closest('#rqAdd')) { const p = document.getElementById('rqPick'); p.hidden = !p.hidden; }
     const d = e.target.closest('[data-rq-del]'); if (d) { RQ.pics.splice(+d.dataset.rqDel, 1); rqDrawPics(); }
   });
@@ -522,24 +523,25 @@ async function rqSend(fm) {
   const ss = document.getElementById('rqSeeStatus'); if (ss) ss.onclick = rqStatus;
 }
 
-// ---------- 🛒 Supplies QR page: Make a request · Check status (owner 2026-12-02: "like the equipment… a status for
-// guys to check on their request: approved or not, the tracking number, if it arrived"). No prices are shown.
-function rqTabsHtml(on) {
-  if (RQ.type !== 'supplies') return '';
-  return `<div class="rq-tabs"><button type="button" class="${on === 'new' ? 'on' : ''}" data-rq-tab="new">🛒 Make a request</button><button type="button" class="${on === 'status' ? 'on' : ''}" data-rq-tab="status">🔎 Check status</button></div>`;
-}
-// Same list the server hands out (office-request action "status"), for this-computer testing
+
+// ---------- 🛒 Supplies QR page (owner 2026-12-02: "like the equipment"): big-button menu like the shop page
+//   🛒 Make a request (the same form) · 🔎 Check status (approved? ordered, tracking, arrived) · 🚚 Picked up (he went
+//   and got it). No prices are shown. The list comes from office-request action "status" (this computer: supStatusList).
+function rqTabsHtml() { return RQ.type === 'supplies' ? '<a href="#" class="rq-back" data-rq-home>‹ Back to the menu</a>' : ''; }
 function supStatusList(pur, qin, sr) {
   const since = Date.now() - 60 * 86400000, done = p => ['received', 'declined'].includes(p.status) && !p.problem;
-  const list = pur.filter(p => !p.equipId && p.item && (!done(p) || (p.receivedAt || p.decidedAt || p.at || 0) > since)).map(p => ({
-    id: p.id, item: p.item, qty: p.qty || 1, by: p.by || '', at: p.at || 0, status: p.status || 'pending', store: !!p.store, approvedAt: p.approvedAt || 0, askedOwnerAt: p.askedOwnerAt || 0,
-    orderedAt: p.orderedAt || 0, eta: p.eta || '', tracking: p.tracking || '', receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || '', problem: p.problem || '', supplier: p.supplier || '' }));
-  const filed = new Set(sr.map(r => r.id));
-  return [...qin.filter(r => r.type === 'supplies' && !filed.has(r.id)).map(r => ({ id: 'qr_' + r.id, item: r.values?.item || '', qty: r.values?.qty || 1, by: r.name, at: r.at, status: 'sent' })), ...list];
+  const filed = new Set(sr.map(r => r.id)), waiting = qin.filter(r => r.type === 'supplies' && !filed.has(r.id)), picked = {};
+  waiting.filter(r => r.values?.act === 'pickup').forEach(r => { picked[r.values.part] = r.name; });
+  const list = pur.filter(p => p.item && (!done(p) || (p.receivedAt || p.decidedAt || p.at || 0) > since)).map(p => ({
+    id: p.id, item: p.item, qty: p.qty || 1, by: p.by || '', at: p.at || 0, status: p.status || 'pending', store: !!p.store, machine: p.equipId ? p.equipment || 'a machine' : '',
+    approvedAt: p.approvedAt || 0, askedOwnerAt: p.askedOwnerAt || 0, orderedAt: p.orderedAt || 0, eta: p.eta || '', tracking: p.tracking || '', receivedAt: p.receivedAt || 0,
+    receivedBy: p.receivedBy || '', pickedUp: !!p.pickedUp, pickupSent: picked[p.id] || '', problem: p.problem || '', supplier: p.supplier || '' }));
+  return [...waiting.filter(r => r.values?.act !== 'pickup').map(r => ({ id: 'qr_' + r.id, item: r.values?.item || '', qty: r.values?.qty || 1, by: r.name, at: r.at, status: 'sent' })), ...list];
 }
 // Where one request is: [steps done 0–4, words, colour]
 function supStep(p) {
   const d = x => x ? fmtWhen(x) : '';
+  if (p.pickupSent) return [4, `Picked up by ${p.pickupSent} · sent, the office will see it`, 'grn'];
   if (p.status === 'sent') return [1, 'Sent · the office will see it soon', 'amb'];
   if (p.status === 'pending') return [1, 'Waiting for the office', 'amb'];
   if (p.status === 'owner') return [1, 'Waiting on the owner’s OK' + (p.askedOwnerAt ? ' · asked ' + d(p.askedOwnerAt) : ''), 'amb'];
@@ -547,40 +549,94 @@ function supStep(p) {
   if (p.status === 'approved') return [2, 'Approved' + (p.approvedAt ? ' ' + d(p.approvedAt) : '') + ' · not ordered yet', 'blu'];
   if (p.status === 'ordered' && p.problem) return [3, p.problem === 'damaged' ? 'Came damaged · a new one is being ordered' : 'Wrong part came · a new one is being ordered', 'red'];
   if (p.status === 'ordered') { const late = p.eta && p.eta < ymd(Date.now()); return [3, late ? `Late · was due ${fmtDay(p.eta, true)}` : p.eta ? `Ordered · coming ${fmtDay(p.eta, true)}` : 'Ordered · no delivery date yet', late ? 'red' : 'blu']; }
-  if (p.status === 'received') return [4, p.store ? `Bought at the store ${d(p.receivedAt)}` : `Arrived ${d(p.receivedAt)}${p.receivedBy ? ' · ' + p.receivedBy : ''}`, 'grn'];
+  if (p.status === 'received') return [4, p.pickedUp ? `Picked up ${d(p.receivedAt)}${p.receivedBy ? ' · ' + p.receivedBy : ''}` : p.store ? `Bought at the store ${d(p.receivedAt)}` : `Arrived ${d(p.receivedAt)}${p.receivedBy ? ' · ' + p.receivedBy : ''}`, 'grn'];
   return [1, p.status, 'amb'];
 }
-let rqList = null, rqMine = localStorage.getItem('office-req-mine') !== 'all';
-async function rqStatus() {
-  const name = localStorage.getItem('office-req-name') || '';
-  rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div>${rqTabsHtml('status')}<div class="rq-msg">Looking up the requests…</div></div>`;
-  rqWireTabs();
-  const r = await rqCall({ action: 'status', type: 'supplies', k: RQ.k });
-  if (r.error) { rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div>${rqTabsHtml('status')}<div class="rq-msg">${esc(r.error)}</div><button class="btn pri wide" id="rqRetry">Try again</button></div>`; document.getElementById('rqRetry').onclick = rqStatus; rqWireTabs(); return; }
-  rqList = r.list || []; rqStatusDraw(name);
+const supCanPick = p => ['approved', 'ordered'].includes(p.status) && !p.pickupSent;
+let rqList = null, rqMine = localStorage.getItem('office-req-mine') !== 'all', rqPick = '';
+async function rqLoad() { const r = await rqCall({ action: 'status', type: 'supplies', k: RQ.k }); if (!r.error) rqList = r.list || []; return r; }
+function rqShell(inner) { rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div>${inner}</div>`; rqBox().querySelector('[data-rq-home]')?.addEventListener('click', e => { e.preventDefault(); rqHome(); }); }
+async function rqHome(msg) {
+  const draw = () => {
+    const sup = (rqList || []).filter(p => !p.machine), open = sup.filter(p => supStep(p)[0] < 4 && p.status !== 'declined').length, ready = (rqList || []).filter(supCanPick).length;
+    rqShell(`<h1>🛒 Supplies</h1><div class="rq-sub">Ask the office for something, see where it is, or say you picked it up.</div>
+      ${msg ? `<div class="sh-ok">${msg}</div>` : ''}
+      <div class="sh-big">
+        <button type="button" class="sh-b" data-rq-go="new"><b>🛒 Make a request</b><span>Ask the office for supplies</span></button>
+        <button type="button" class="sh-b" data-rq-go="status"><b>🔎 Check status</b><span>${rqList ? `${open} open · approved, ordered, tracking, arrived` : 'Approved? Ordered? Arrived?'}</span></button>
+        <button type="button" class="sh-b pick" data-rq-go="pickup"><b>🚚 Picked up</b><span>${rqList ? (ready ? `${ready} ready to pick up · tap when you’ve got it` : 'Nothing waiting to be picked up') : 'I went and got the part or supply'}</span></button>
+      </div>`);
+    rqBox().querySelectorAll('[data-rq-go]').forEach(b => b.onclick = () => { const g = b.dataset.rqGo; if (g === 'new') rqDraw(); else if (g === 'status') rqStatus(); else rqPickup(); });
+  };
+  draw();
+  if (!rqList) { await rqLoad(); if (rqList) draw(); }
 }
+async function rqStatus() {
+  rqShell(`${rqTabsHtml()}<div class="rq-msg">Looking up the requests…</div>`);
+  const r = await rqLoad();
+  if (r.error) { rqShell(`${rqTabsHtml()}<div class="rq-msg">${esc(r.error)}</div><button class="btn pri wide" id="rqRetry">Try again</button>`); document.getElementById('rqRetry').onclick = rqStatus; return; }
+  rqStatusDraw(localStorage.getItem('office-req-name') || '');
+}
+function supCard(p, pick) {
+  const [n, words, col] = supStep(p), steps = ['Asked', 'Approved', 'Ordered', 'Arrived'];
+  return `<div class="rq-st rq-st-${col}${pick ? ' click' + (rqPick === p.id ? ' picked' : '') : ''}" ${pick ? `data-rq-pk="${esc(p.id)}"` : ''}><div class="rq-st-top"><b>${esc(p.item)}</b>${Number(p.qty) > 1 ? ` <span class="muted">× ${num(p.qty)}</span>` : ''}${pick ? '<i class="rq-st-tick"></i>' : ''}</div>
+    <div class="rq-st-who">${p.machine ? '🔧 Part for ' + esc(p.machine) + ' · ' : ''}${esc(p.by || '—')}${p.at ? ' · asked ' + fmtWhen(p.at) : ''}${pick && p.supplier ? ' · from ' + esc(p.supplier) : ''}</div>
+    ${n ? `<div class="rq-steps">${steps.map((s, i) => `<span class="${i < n ? 'on' : ''}">${s}</span>`).join('')}</div>` : ''}
+    <div class="rq-st-now">${esc(words)}</div>
+    ${p.tracking && p.status === 'ordered' && !pick ? `<div class="rq-st-trk">📦 Tracking: ${typeof trackLink === 'function' ? trackLink(p.tracking) : esc(p.tracking)}</div>` : ''}</div>`;
+}
+function rqNameBox(id, label) { return `<div class="fld"><label>${label}</label><input id="${id}" value="${esc(localStorage.getItem('office-req-name') || '')}" placeholder="First and last name" autocomplete="name"></div>`; }
 function rqStatusDraw(name) {
   const me = norm(name), mineOn = rqMine && me;
-  const list = rqList.filter(p => !mineOn || norm(p.by) === me).sort((a, b) => (supStep(a)[0] === 4) - (supStep(b)[0] === 4) || (b.at || 0) - (a.at || 0));
-  const steps = ['Asked', 'Approved', 'Ordered', 'Arrived'];
-  const card = p => {
-    const [n, words, col] = supStep(p);
-    return `<div class="rq-st rq-st-${col}"><div class="rq-st-top"><b>${esc(p.item)}</b>${Number(p.qty) > 1 ? ` <span class="muted">× ${num(p.qty)}</span>` : ''}</div>
-      <div class="rq-st-who">${esc(p.by || '—')}${p.at ? ' · asked ' + fmtWhen(p.at) : ''}</div>
-      ${n ? `<div class="rq-steps">${steps.map((s, i) => `<span class="${i < n ? 'on' : ''}">${s}</span>`).join('')}</div>` : ''}
-      <div class="rq-st-now">${esc(words)}</div>
-      ${p.tracking && p.status === 'ordered' ? `<div class="rq-st-trk">📦 Tracking: ${typeof trackLink === 'function' ? trackLink(p.tracking) : esc(p.tracking)}</div>` : ''}</div>`;
-  };
-  rqBox().innerHTML = `<div class="rq"><div class="rq-brand">SERVPLUS</div>${rqTabsHtml('status')}
-    <h1>🔎 Request status</h1><div class="rq-sub">Supplies asked for in the last 60 days, and anything still open.</div>
-    <div class="fld"><label>Your name</label><input id="rqStName" value="${esc(name)}" placeholder="Type your name to see yours" autocomplete="name"></div>
+  const list = rqList.filter(p => !p.machine && (!mineOn || norm(p.by) === me)).sort((a, b) => (supStep(a)[0] === 4) - (supStep(b)[0] === 4) || (b.at || 0) - (a.at || 0));
+  rqShell(`${rqTabsHtml()}<h1>🔎 Request status</h1><div class="rq-sub">Supplies asked for in the last 60 days, and anything still open.</div>
+    ${rqNameBox('rqStName', 'Your name')}
     <div class="rq-who"><button type="button" class="${mineOn ? 'on' : ''}" data-rq-mine="1">Just mine</button><button type="button" class="${mineOn ? '' : 'on'}" data-rq-mine="0">Everyone’s</button></div>
-    ${list.map(card).join('') || `<div class="rq-msg">${mineOn ? 'No requests under that name yet.' : 'No supply requests right now.'}</div>`}
-    <button class="btn wide" id="rqRefresh" style="margin-top:10px">↻ Check again</button></div>`;
-  rqWireTabs();
+    ${list.map(p => supCard(p)).join('') || `<div class="rq-msg">${mineOn ? 'No requests under that name yet.' : 'No supply requests right now.'}</div>`}
+    <button class="btn wide" id="rqRefresh" style="margin-top:10px">↻ Check again</button>`);
   const nm = document.getElementById('rqStName');
   nm.addEventListener('change', () => { localStorage.setItem('office-req-name', nm.value.trim()); rqStatusDraw(nm.value.trim()); });
   rqBox().querySelectorAll('[data-rq-mine]').forEach(b => b.onclick = () => { rqMine = b.dataset.rqMine === '1'; localStorage.setItem('office-req-mine', rqMine ? 'mine' : 'all'); rqStatusDraw(nm.value.trim()); });
   document.getElementById('rqRefresh').onclick = rqStatus;
 }
-function rqWireTabs() { rqBox().querySelector('[data-rq-tab="new"]')?.addEventListener('click', () => rqDraw()); }
+// 🚚 Picked up: pick what you got (approved / ordered supplies AND machine parts), your name, Send. No "are you sure?":
+// tapping the card + "I picked it up" is the check (one window per action).
+async function rqPickup() {
+  rqPick = '';
+  rqShell(`${rqTabsHtml()}<div class="rq-msg">Looking up what’s waiting…</div>`);
+  const r = await rqLoad();
+  if (r.error) { rqShell(`${rqTabsHtml()}<div class="rq-msg">${esc(r.error)}</div><button class="btn pri wide" id="rqRetry">Try again</button>`); document.getElementById('rqRetry').onclick = rqPickup; return; }
+  rqPickupDraw();
+}
+function rqPickupDraw() {
+  const list = rqList.filter(supCanPick).sort((a, b) => (a.status === 'ordered') - (b.status === 'ordered') || (a.at || 0) - (b.at || 0));
+  rqShell(`${rqTabsHtml()}<h1>🚚 Picked up</h1><div class="rq-sub">Tap what you went and got, then press “I picked it up”.</div>
+    ${rqNameBox('rqPkName', 'Your name *')}
+    ${list.map(p => supCard(p, true)).join('') || '<div class="rq-msg">Nothing is waiting to be picked up. Only approved or ordered requests show here.</div>'}
+    ${list.length ? `<div class="fld"><label>Notes</label><input id="rqPkNote" placeholder="Optional, e.g. only got 3, left at the shop" autocomplete="off"></div>
+    <div class="rq-err" id="rqErr"></div><button class="btn pri wide rq-send" id="rqPkGo">✓ I picked it up</button>` : ''}`);
+  rqBox().querySelectorAll('[data-rq-pk]').forEach(c => c.onclick = () => { rqPick = c.dataset.rqPk; rqBox().querySelectorAll('[data-rq-pk]').forEach(x => x.classList.toggle('picked', x === c)); });
+  const go = document.getElementById('rqPkGo'); if (!go) return;
+  go.onclick = async () => {
+    const err = document.getElementById('rqErr'), name = document.getElementById('rqPkName').value.trim(), note = document.getElementById('rqPkNote').value.trim();
+    err.textContent = '';
+    if (!name) { err.textContent = 'Type your name.'; return document.getElementById('rqPkName').focus(); }
+    const p = rqList.find(x => x.id === rqPick); if (!p) { err.textContent = 'Tap what you picked up first.'; return; }
+    go.disabled = true; go.textContent = 'Sending…';
+    const r = await rqCall({ action: 'send', type: 'supplies', k: RQ.k, name, values: { act: 'pickup', part: p.id, note, item: '🚚 Picked up: ' + p.item } });
+    if (r.error) { go.disabled = false; go.textContent = '✓ I picked it up'; err.textContent = r.error; return; }
+    localStorage.setItem('office-req-name', name);
+    p.pickupSent = name;
+    rqHome(`✓ ${esc(p.item)} marked picked up. The office will see it.`);
+  };
+}
+// Office side: a "Picked up" from the QR page = that request is done (received, picked up by them)
+function qrPickupFile(r) {
+  if (db.staffReqs.some(x => x.id === r.id)) return;
+  const v = r.values || {}, at = r.at || Date.now(), p = byId(db.purchases, v.part);
+  if (p && p.status !== 'received') {
+    if (p.problem) { (p.problems ||= []).push({ problem: p.problem, note: p.problemNote || '', by: p.problemBy || '', at: p.problemAt || 0 }); delete p.problem; delete p.problemNote; }
+    Object.assign(p, { status: 'received', receivedAt: at, receivedBy: r.name, pickedUp: true, pickupNote: v.note || '', orderedAt: p.orderedAt || at });
+  }
+  db.staffReqs.push({ id: r.id, type: 'supplies', name: r.name, at, values: { item: '🚚 Picked up: ' + (p?.item || 'a request'), note: v.note || '' }, recId: p?.id || '' });
+}

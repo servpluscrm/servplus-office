@@ -50,6 +50,18 @@ Deno.serve(async (req) => {
   // (owner 2026-11-30: keep the database light); the request keeps only "pic:<file id>".
   const name = String(body.name || "").trim().slice(0, 60);
   if (!name) return reply({ error: "Type your name." }, 400);
+  // 🚚 Picked up (owner 2026-12-02): "the guy can indicate he actually went and picked up the part or supply"
+  if (body.type === "supplies" && body.values?.act === "pickup") {
+    const part = String(body.values.part || "").slice(0, 80), note = String(body.values.note || "").trim().slice(0, 500);
+    if (!part) return reply({ error: "Pick what you picked up." }, 400);
+    const id = crypto.randomUUID().replace(/-/g, "").slice(0, 14);
+    // item = "🚚 Picked up: …" so an office screen still on older code files it as a readable line, never a blank request
+    const item = String(body.values.item || "🚚 Picked up").slice(0, 200);
+    const rec = { id, type: "supplies", name, values: { act: "pickup", part, note, item }, at: Date.now() };
+    const { error: e3 } = await sb.from("office_rows").insert({ key: "qrIn|" + id, data: { pos: 0, v: rec }, deleted: false, updated_by: "qr|" + name });
+    if (e3) return reply({ error: "The office server had a problem. Nothing was sent. Try again in a minute." }, 500);
+    return reply({ ok: true });
+  }
   const values: Record<string, unknown> = {};
   for (const f of form.fields || []) {
     let v = body.values?.[f.name];
@@ -166,12 +178,16 @@ async function statusDoor(sb: any, body: any) {
   catch { return reply({ error: "The office server had a problem. Try again in a minute." }, 500); }
   const since = Date.now() - 60 * 86400000;
   const done = (p: any) => ["received", "declined"].includes(p.status) && !p.problem;
-  const list = pur.filter((p: any) => !p.equipId && p.item && (!done(p) || (p.receivedAt || p.decidedAt || p.at || 0) > since)).map((p: any) => ({
-    id: p.id, item: p.item, qty: p.qty || 1, by: p.by || "", at: p.at || 0, status: p.status || "pending", store: !!p.store,
-    approvedAt: p.approvedAt || 0, askedOwnerAt: p.askedOwnerAt || 0, orderedAt: p.orderedAt || 0, eta: p.eta || "", tracking: p.tracking || "",
-    receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || "", problem: p.problem || "", supplier: p.supplier || "",
-  }));
+  // Machine parts come too (machine = its name) so "Picked up" can list them; Check status shows supplies only
   const filed = new Set(sr.map((r: any) => r.id));
-  const sent = qin.filter((r: any) => r.type === "supplies" && !filed.has(r.id)).map((r: any) => ({ id: "qr_" + r.id, item: r.values?.item || "", qty: r.values?.qty || 1, by: r.name, at: r.at, status: "sent" }));
+  const waiting = qin.filter((r: any) => r.type === "supplies" && !filed.has(r.id));
+  const picked: Record<string, string> = {};
+  waiting.filter((r: any) => r.values?.act === "pickup").forEach((r: any) => { picked[r.values.part] = r.name; });
+  const list = pur.filter((p: any) => p.item && (!done(p) || (p.receivedAt || p.decidedAt || p.at || 0) > since)).map((p: any) => ({
+    id: p.id, item: p.item, qty: p.qty || 1, by: p.by || "", at: p.at || 0, status: p.status || "pending", store: !!p.store, machine: p.equipId ? p.equipment || "a machine" : "",
+    approvedAt: p.approvedAt || 0, askedOwnerAt: p.askedOwnerAt || 0, orderedAt: p.orderedAt || 0, eta: p.eta || "", tracking: p.tracking || "",
+    receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || "", pickedUp: !!p.pickedUp, pickupSent: picked[p.id] || "", problem: p.problem || "", supplier: p.supplier || "",
+  }));
+  const sent = waiting.filter((r: any) => r.values?.act !== "pickup").map((r: any) => ({ id: "qr_" + r.id, item: r.values?.item || "", qty: r.values?.qty || 1, by: r.name, at: r.at, status: "sent" }));
   return reply({ list: [...sent, ...list] });
 }
