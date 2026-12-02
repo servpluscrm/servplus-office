@@ -773,6 +773,8 @@ function purSiteSearch(web, q) {
   if (/amazon\.com/i.test(h)) return 'https://www.amazon.com/s?k=' + e;
   return h;
 }
+// ✨ Find the best price answer = a box that scrolls; drag its bottom corner to make it taller / shorter, kept on this computer (owner 2026-12-02: "taking up the whole page")
+function pfBodyH() { const h = Number(localStorage.getItem("office-pf-ai-h")); return h >= 120 && h <= 2000 ? h : 340; }
 // Our supplier websites as browser-style tabs in the request window's top bar (user 2026-12-02); a tab = that store's search for this item, new tab
 function purTabsHtml(p) {
   const q = [p.partNo, p.item].filter(Boolean).join(' ');
@@ -805,18 +807,18 @@ function purFileHtml(p, st, rep, busy) {
       <div class="pf-hs">Asked by ${esc(x.by || '—')}${x.store ? ' · 🏪 bought at the store' + (x.receivedBy ? ' by ' + esc(x.receivedBy) : '') : x.status === 'ordered' ? ' · 🚚 on the way' : x.receivedBy ? ' · received by ' + esc(x.receivedBy) : ''}${x.equipment ? ' · for ' + esc(x.equipment) : ''}</div></div>`).join('')}`
     : '<div class="empty">First time we’re buying this.</div>'}</div>`;
   const ai = `<div class="pf-ai"><div class="pf-h">✨ Find the best price</div>
-    ${p.priceInfo && !(pfAsk?.id === p.id) ? `<div class="pf-info"><b>📝 What you told it:</b> ${esc(p.priceInfo)}</div>` : ''}
+    ${p.priceInfo && !(pfAsk?.id === p.id) && !(pc && !busy) ? `<div class="pf-info"><b>📝 What you told it:</b> ${esc(p.priceInfo)}</div>` : ''}
     ${busy === 'check' ? '<div class="pf-busy">🤔 Checking if it knows enough to find the right one…</div>'
     : busy ? `<div class="pf-busy">🔎 Looking near us and online${busy === 'deep' ? ' (deeper look)' : ''}… this takes about 20–40 seconds.</div>`
     : pfAsk?.id === p.id ? `<div class="pf-ask"><div class="pf-askh">Before it searches, it needs to know:</div>
       ${pfAsk.questions.map((q, i) => `<label class="pf-q"><span>${esc(q.q)}</span><input data-pf-ans="${i}" placeholder="${esc(q.hint || 'Type the answer, or leave it empty')}" autocomplete="off"></label>`).join('')}
       <div class="pf-aib"><button class="btn pri" data-pf-go="answers">🔎 Search with these answers</button><button class="btn sm" data-pf-go="anyway">Search anyway</button><button class="btn sm" data-pf-go="cancel">Cancel</button></div></div>`
-    : pc ? `
+    : pc ? `<div class="pf-aibody" data-pf-body style="height:${pfBodyH()}px">${p.priceInfo ? `<div class="pf-info"><b>📝 What you told it:</b> ${esc(p.priceInfo)}</div>` : ''}
       ${pc.summary ? `<div class="pf-ais">${esc(pc.summary)}</div>` : ''}
       ${(pc.results || []).map((r, i) => (r.url ? `<a class="pf-res" href="${esc(r.url)}" target="_blank" rel="noopener">` : `<div class="pf-res pf-nolink" title="The search didn’t give a page for this one">`) + `<div><b>${esc(r.store || '')}</b>${r.where === 'local' ? ' <span class="pill grn">near us</span>' : ' <span class="pill blu">online</span>'}${r.best ? ' <span class="pill amb">best</span>' : ''}
         <div class="small">${[r.price !== '' && r.price != null ? money(r.price) + ' each' : 'price not shown', r.shipping, r.delivery, r.stock].filter(Boolean).map(esc).join(' · ')}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</div>${r.url ? "<span>↗</span></a>" : "<span class=\"muted small\">no link</span></div>"}${Number(r.price) > 0 ? (psSaved(p, r) ? `<div class="pf-kept">✓ On the price sheet</div>` : `<button class="pf-keep" data-pf-keep="${i}">+ Save this price to the price sheet</button>`) : ""}`).join('') || '<div class="small muted">No prices to save from this search. Try the store tabs at the top.</div>'}
       <button class="pf-keep pf-own" data-ps-add>+ Type in a price it found</button>
-      <div class="pf-aim">Checked ${fmtWhen(pc.at)} ${new Date(pc.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${pc.by ? ' by ' + esc(pc.by) : ''} · cost ${pc.cost != null ? '$' + Number(pc.cost).toFixed(2) : '—'}${pc.deep ? ' · deeper look' : ''}. Prices and stock can change: check the page before buying.</div>
+      <div class="pf-aim">Checked ${fmtWhen(pc.at)} ${new Date(pc.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${pc.by ? ' by ' + esc(pc.by) : ''} · cost ${pc.cost != null ? '$' + Number(pc.cost).toFixed(2) : '—'}${pc.deep ? ' · deeper look' : ''}. Prices and stock can change: check the page before buying.</div></div>
       <div class="pf-reply"><textarea data-pf-said rows="2" placeholder="Answer it or add details (model, size, part #, brand)…"></textarea></div>
       <div class="pf-aib"><button class="btn sm" data-pf-ai="quick">↻ Search again · ~6¢</button><button class="btn sm" data-pf-ai="deep">🔍 Dig deeper · ~20¢</button></div>`
     : `<div class="small">Near us (Portland / Vancouver) and online, with shipping and delivery.</div>
@@ -971,6 +973,7 @@ function purFileWin(p, btns, st, rep) {
     bg.innerHTML = `<div class="modal pur-file" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>🛒 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</h3>${purTabsHtml(p)}<button class="modal-x" data-x>✕ Close</button></div>
       <div class="pf-btns">${btns.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div><div class="modal-body"></div></div>`;
     const body = bg.querySelector('.modal-body');
+    bg.addEventListener('pointerup', () => { const b = bg.querySelector('[data-pf-body]'); if (b && Math.abs(b.offsetHeight - pfBodyH()) > 4) localStorage.setItem('office-pf-ai-h', String(b.offsetHeight)); });
     const draw = () => { if (bg.isConnected) { body.innerHTML = purFileHtml(p, st, rep, busy); const t = bg.querySelector('.pf-tabs'); if (t) t.outerHTML = purTabsHtml(p); window.fillDocPreviews?.(bg); } };
     const done = v => { bg.remove(); document.removeEventListener('keydown', key); res(v); };
     const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) done(null); };
