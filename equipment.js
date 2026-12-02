@@ -975,36 +975,83 @@ function manRowHtml(m) {
   return `<div class="man-row"><button type="button" class="man-open" data-man="open" data-id="${m.id}"><span class="man-ico">${ico}</span><span><b>${esc(m.title)}</b><small>${esc(lbl)}${m.size ? ' · ' + (m.size / 1048576).toFixed(1) + ' MB' : ''}${m.by ? ' · added by ' + esc(m.by) : ''}</small></span></button>
     <button type="button" class="btn sm" data-man="edit" data-id="${m.id}" title="Edit">✏️</button><button type="button" class="btn sm" data-man="del" data-id="${m.id}" title="Delete">🗑</button></div>`;
 }
+// 📘 Owner manuals = a board of machine FILES (owner 2026-12-01: "the picture is the file, you open it and paste all the
+// links in it… then go back and add another piece of equipment, it starts a new file… like all our other boards").
+// A machine = its picture record in db.manualPics { id, for, photo } (made by + Add machine, so a new file can be empty)
+// + every db.manuals entry with the same "for". Board → tap a tile = that machine's file (picture, links, add more).
+function manMachines() {
+  const names = new Map();
+  manPics().forEach(p => p.for && names.set(norm(p.for), p.for));
+  manList().forEach(m => { const g = m.for || 'Other'; if (!names.has(norm(g))) names.set(norm(g), g); });
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
+}
+function manOf(g) { return manList().filter(m => norm(m.for || 'Other') === norm(g)); }
 function manWin() {
-  let q = '';
+  let q = '', open = '';
   const w = eqWin('📘 Owner manuals', () => {
-    const all = manList().filter(m => !q || norm([m.title, m.for].join(' ')).includes(norm(q)));
-    const groups = {}; all.forEach(m => (groups[m.for || 'Other'] ||= []).push(m));
     const used = manList().reduce((a, m) => a + (m.size || 0), 0);
-    return `<div class="man-add"><button type="button" class="btn pri" data-man="add-file">📄 Add a PDF / file</button><button type="button" class="btn" data-man="add-video">▶️ Add a YouTube video</button><button type="button" class="btn" data-man="add-link">🌐 Add a website link</button></div>
-      <input class="man-q" data-man-q placeholder="🔎 Search manuals or machines" value="${esc(q)}">
-      ${Object.keys(groups).sort().map(g => `${manGroupHead(g)}${groups[g].sort((a, b) => a.title.localeCompare(b.title)).map(manRowHtml).join('')}`).join('') || `<div class="empty">${q ? 'Nothing matches.' : 'No manuals yet. Add a PDF, a YouTube video or a website link.'}</div>`}
-      <div class="hint" style="margin-top:12px">The shop sees these on the QR page under 📘 Owner manuals. YouTube videos and website links take no storage. Files use ${(used / 1048576).toFixed(1)} MB so far (the plan includes 100 GB; a manual is usually 1–10 MB).</div>`;
+    const foot = `<div class="hint" style="margin-top:12px">The shop sees these on the QR page under 📘 Owner manuals. YouTube videos and website links take no storage. Files use ${(used / 1048576).toFixed(1)} MB so far (the plan includes 100 GB; a manual is usually 1–10 MB).</div>`;
+    if (open) {
+      const p = manPicOf(open), list = manOf(open).sort((a, b) => a.title.localeCompare(b.title));
+      return `<button type="button" class="btn sm" data-man="board">‹ All machines</button>
+        <div class="manf-head">${p?.photo ? `<img class="manf-pic" ${picAttr(p.photo)} alt="">` : '<div class="manf-pic none">🖼<small>No picture yet</small></div>'}
+          <div class="manf-info"><h2>${esc(open)}</h2><div class="muted small">${list.length} video${list.length === 1 ? '' : 's'} / manual${list.length === 1 ? '' : 's'}</div>
+            <div class="manf-btns"><button type="button" class="btn sm" data-man="pic" data-g="${esc(open)}">🖼 ${p?.photo ? 'Change picture' : 'Add picture'}</button><button type="button" class="btn sm" data-man="rename">✏️ Rename</button><button type="button" class="btn sm red" data-man="delmachine">🗑 Delete machine</button></div></div></div>
+        <div class="man-add"><button type="button" class="btn pri" data-man="add-file">📄 Add a PDF / file</button><button type="button" class="btn" data-man="add-video">▶️ Add a YouTube video</button><button type="button" class="btn" data-man="add-link">🌐 Add a website link</button></div>
+        ${list.map(manRowHtml).join('') || '<div class="empty">Nothing in this file yet. Add a PDF, a YouTube video or a website link above.</div>'}${foot}`;
+    }
+    const all = manMachines().filter(g => !q || norm(g + ' ' + manOf(g).map(m => m.title).join(' ')).includes(norm(q)));
+    return `<input class="man-q" data-man-q placeholder="🔎 Search machines or manuals" value="${esc(q)}">
+      <div class="man-board"><button type="button" class="man-tile man-new" data-man="newmachine"><span class="man-tile-pic">＋</span><b>Add machine</b><small>Starts a new file</small></button>
+      ${all.map(g => { const p = manPicOf(g), n = manOf(g).length;
+        return `<button type="button" class="man-tile" data-man="openmachine" data-g="${esc(g)}">${p?.photo ? `<img class="man-tile-pic" ${picAttr(p.photo)} alt="">` : '<span class="man-tile-pic">📘</span>'}<b>${esc(g)}</b><small>${n} video${n === 1 ? '' : 's'} / manual${n === 1 ? '' : 's'}</small></button>`; }).join('')}</div>
+      ${!all.length && q ? '<div class="empty">Nothing matches.</div>' : ''}${foot}`;
   });
   w.bg.addEventListener('input', e => { if (e.target.matches('[data-man-q]')) { q = e.target.value; w.redraw(); const i = w.bg.querySelector('[data-man-q]'); i.focus(); i.setSelectionRange(q.length, q.length); } });
   w.bg.addEventListener('click', async e => {
     const b = e.target.closest('[data-man]'); if (!b) return;
     const k = b.dataset.man, m = b.dataset.id && byId(manList(), b.dataset.id);
+    if (k === 'board') { open = ''; return w.redraw(); }
+    if (k === 'openmachine') { open = b.dataset.g; return w.redraw(); }
+    if (k === 'newmachine') {
+      const v = await form('＋ Add machine', [{ name: 'name', label: 'Machine name', required: true, placeholder: 'e.g. Dehu 1200, Phoenix 200 Max, Air mover', list: manFors(), hint: 'Then add its picture and paste in its videos, manuals and links.' }], { saveLabel: 'Start the file' });
+      if (!v) return;
+      const name = v.name.trim(), have = manMachines().find(g => norm(g) === norm(name));
+      if (!have) { manPics().push({ id: uid(), for: name, photo: '', at: Date.now() }); await saveDb(); }
+      open = have || name; w.redraw();
+      if (!have) { if (await manSetPic(open)) w.redraw(); }
+      return;
+    }
     if (k === 'open') return manOpen(m.id);
     if (k === 'pic') { if (await manSetPic(b.dataset.g)) w.redraw(); return; }
-    if (k === 'add-video' || k === 'add-link') { if (await manEdit({ type: k === 'add-video' ? 'video' : 'link' })) w.redraw(); }
+    if (k === 'rename') {
+      const v = await form('✏️ Rename machine', [{ name: 'name', label: 'Machine name', required: true, value: open }]);
+      if (!v || !v.name.trim() || v.name.trim() === open) return;
+      const to = v.name.trim();
+      if (manMachines().some(g => norm(g) === norm(to) && norm(g) !== norm(open))) return ask('Already a machine with that name', `There is already a file called <b>${esc(to)}</b>. Pick another name.`, [{ label: 'OK', value: 1 }]);
+      manOf(open).forEach(x => { x.for = to; }); const p = manPicOf(open); if (p) p.for = to; else manPics().push({ id: uid(), for: to, photo: '', at: Date.now() });
+      await saveDb(); open = to; w.redraw(); return toast('Renamed');
+    }
+    if (k === 'delmachine') {
+      const list = manOf(open);
+      if (!(await ask('Delete this machine?', `<b>${esc(open)}</b> and everything in its file (${list.length} video${list.length === 1 ? '' : 's'} / manual${list.length === 1 ? '' : 's'}) come off the list. The shop won’t see it any more. The machines on the Equipment page are not touched.`, [{ label: 'Go back', value: false }, { label: '🗑 Delete machine', cls: 'red', value: true }]))) return;
+      list.forEach(x => { if (x.fileId) fileDel(x.fileId); });
+      db.manuals = manList().filter(x => !list.includes(x)); db.manualPics = manPics().filter(p => norm(p.for) !== norm(open));
+      await saveDb(); open = ''; w.redraw(); return toast('Deleted');
+    }
+    if (k === 'add-video' || k === 'add-link') { if (await manEdit({ type: k === 'add-video' ? 'video' : 'link', for: open })) w.redraw(); }
     if (k === 'add-file') {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pdf,application/pdf,image/*,.doc,.docx';
       inp.onchange = async () => {
         const f = inp.files[0]; if (!f) return;
         if (f.size > MAN_MAX_MB * 1048576) return ask('File too big', `This file is ${(f.size / 1048576).toFixed(0)} MB. Files can be up to ${MAN_MAX_MB} MB. Most manuals are on the maker’s website: add it as a 🌐 website link instead.`, [{ label: 'OK', value: 1 }]);
-        if (await manEdit({ type: 'file', title: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') }, f)) w.redraw();
+        if (await manEdit({ type: 'file', for: open, title: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') }, f)) w.redraw();
       };
       inp.click();
     }
     if (k === 'edit' && m) { if (await manEdit(m)) w.redraw(); }
     if (k === 'del' && m) {
-      if (!(await ask('Delete this manual?', `<b>${esc(m.title)}</b> comes off the list${m.type === 'file' ? ' and the file is deleted' : ''}. The shop won’t see it any more.`, [{ label: 'Go back', value: false }, { label: '🗑 Delete', cls: 'red', value: true }]))) return;
+      if (!(await ask('Delete this?', `<b>${esc(m.title)}</b> comes out of the file${m.type === 'file' ? ' and the file is deleted' : ''}. The shop won’t see it any more.`, [{ label: 'Go back', value: false }, { label: '🗑 Delete', cls: 'red', value: true }]))) return;
       db.manuals = manList().filter(x => x.id !== m.id); await saveDb(); if (m.fileId) fileDel(m.fileId); w.redraw(); toast('Deleted');
     }
   });
@@ -1013,17 +1060,17 @@ async function manEdit(m, file) {
   const isNew = !m.id, link = m.type !== 'file';
   const v = await form(isNew ? `${MAN_KIND[m.type][0]} Add ${MAN_KIND[m.type][1].toLowerCase()}` : '✏️ Edit manual', [
     { name: 'title', label: 'Title', required: true, value: m.title || '', placeholder: 'e.g. LGR 3500i owner manual' },
-    { name: 'for', label: 'Which machine or type', value: m.for || '', list: manFors(), hint: 'e.g. Dehumidifier, or one machine like Dehu #12. Manuals are grouped by this.' },
+    ...(m.for ? [] : [{ name: 'for', label: 'Which machine or type', value: '', list: manFors(), hint: 'e.g. Dehumidifier, or one machine like Dehu #12. Manuals are grouped by this.' }]),
     ...(link ? [{ name: 'url', label: m.type === 'video' ? 'YouTube link' : 'Website link', required: true, value: m.url || '', placeholder: 'Paste the link' }] : [])
   ], { saveLabel: isNew ? 'Add it' : 'Save' });
   if (!v) return false;
   if (link && !/\./.test(v.url)) { toast('⚠ That link doesn’t look right'); return false; }
   const who = typeof whoAmI === 'function' ? whoAmI() : '';
   if (isNew) {
-    const rec = { id: uid(), type: m.type, title: v.title.trim(), for: (v.for || '').trim(), url: link ? v.url.trim() : '', at: Date.now(), by: who };
+    const rec = { id: uid(), type: m.type, title: v.title.trim(), for: (v.for || m.for || '').trim(), url: link ? v.url.trim() : '', at: Date.now(), by: who };
     if (file) { rec.fileId = 'man_' + rec.id; rec.size = file.size; rec.mime = file.type; await fileSave({ id: rec.fileId, blob: file, name: file.name, type: file.type, at: Date.now() }); }
     manList().push(rec);
-  } else Object.assign(m, { title: v.title.trim(), for: (v.for || '').trim(), ...(link ? { url: v.url.trim() } : {}) });
+  } else Object.assign(m, { title: v.title.trim(), for: (v.for || m.for || '').trim(), ...(link ? { url: v.url.trim() } : {}) });
   await saveDb(); toast(isNew ? '📘 Added' : 'Saved'); return true;
 }
 // Shop QR page: 📘 Owner manuals (board.manuals from office-request: { id, title, for, type, url })
