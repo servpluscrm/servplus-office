@@ -1171,3 +1171,8 @@ body.req-page { background: #f1f5f9; display: block; }
 .eqf-facts small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
 .sh-fixbtn { margin-top: 8px; }
 .tfs-now { background: #fff3e0; color: #8a4b00; border-radius: 10px; padding: 1px 7px; font-size: 12px; font-weight: 600; }
+/* Needs you + Watching side by side on one row (owner 2026-12-01); stack on a phone */
+.eq-toprow { display: flex; gap: 10px; margin-bottom: 14px; align-items: stretch; }
+.eq-toprow > * { flex: 1 1 0; min-width: 0; margin: 0 !important; }
+.eq-toprow .eq-watch { font-size: 14px; padding: 10px 14px; }
+@media (max-width: 700px) { .eq-toprow { flex-direction: column; } }
