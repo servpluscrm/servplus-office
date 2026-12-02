@@ -41,7 +41,10 @@ function eqPartState(p) {
 }
 function eqCol(d, e) {
   if (!eqIsOpen(e)) return e.fixedAt && eqDaysOut(e.fixedAt) <= EQ_FIXED_DAYS ? 'fixed' : '';
-  return eqBoardParts(d, e).some(p => ['ordered', 'received'].includes(p.status) || p.problem) ? 'waiting' : 'broken';
+  const ps = eqBoardParts(d, e);
+  if (ps.some(p => ['ordered', 'received'].includes(p.status) || p.problem)) return 'waiting';
+  // owner 2026-12-01: 4 sections. Parts asked for but not bought yet = their own "Needs parts bought" column
+  return ps.some(p => !p.sent && ['pending', 'approved', 'owner'].includes(p.status)) ? 'buy' : 'broken';
 }
 function eqReady(d, e) { const ps = eqBoardParts(d, e).filter(p => !p.sent); return ps.length > 0 && ps.every(p => p.status === 'received' && !p.problem); }
 function eqCost(d, e, rid) { return eqBoardParts(d, e, rid).reduce((a, p) => a + purTotal(p), 0); }
@@ -117,7 +120,7 @@ function eqTile(e, col) {
       <button class="eqk-btn">📄 View file</button></div>`;
   }
   const s = eqStage(e), days = eqDaysOut(e.brokeAt);
-  return `<div class="eqk eqk-${col} click" data-action="eqOpen" data-id="${e.id}">${top(`<div class="eqk-badge ${col === 'broken' ? 'red' : 'amb'}"><b>${col === 'broken' ? '🔧 Broken' : '📦 Parts'}</b><span>${eqDaysTxt(days)} out</span></div>`)}
+  return `<div class="eqk eqk-${col} click" data-action="eqOpen" data-id="${e.id}">${top(`<div class="eqk-badge ${col === 'broken' ? 'red' : 'amb'}"><b>${col === 'broken' ? '🔧 Broken' : col === 'buy' ? '🛒 Buy parts' : '📦 Parts'}</b><span>${eqDaysTxt(days)} out</span></div>`)}
 ${eqAgainHtml(e)}    <div class="eqk-line"><b>Problem:</b> ${esc(e.note || '—')}</div>
     <div class="eqk-line"><b>Repair stage:</b> ${esc(s.stage)}</div>
     <div class="eqk-stage ${s.k}"><span class="eqk-si">${EQ_STAGE_ICO[s.k]}</span><div><b>${esc(s.title)}</b><span>${esc(s.sub)}</span></div><span class="eqk-ar">›</span></div>
@@ -125,8 +128,12 @@ ${eqAgainHtml(e)}    <div class="eqk-line"><b>Problem:</b> ${esc(e.note || '—'
 }
 views.shop = {
   html() {
-    const cols = { broken: [], waiting: [], fixed: [] };
+    const cols = { broken: [], buy: [], waiting: [], fixed: [] };
+    // The 4th column (2026-12-01) goes right after Broken in a box order saved before it existed
+    const lo = db.settings?.layout?.shop?.order;
+    if (lo?.length && !lo.includes('Needs parts bought')) { const i = lo.indexOf('Broken'); lo.splice(i < 0 ? 0 : i + 1, 0, 'Needs parts bought'); }
     db.equipment.forEach(e => { const c = eqCol(db, e); if (c) cols[c].push(e); });
+    cols.buy.sort((a, b) => (a.brokeAt || '').localeCompare(b.brokeAt || ''));
     cols.broken.sort((a, b) => (a.brokeAt || '').localeCompare(b.brokeAt || ''));
     const lateOf = e => eqBoardParts(db, e).some(p => eqPartState(p).k === 'late') ? 1 : 0;
     cols.waiting.sort((a, b) => eqReady(db, b) - eqReady(db, a) || lateOf(b) - lateOf(a) || (a.brokeAt || '').localeCompare(b.brokeAt || ''));
@@ -140,7 +147,7 @@ views.shop = {
       ${cols[k].map(e => eqTile(e, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
     return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
       <div class="eq-toprow">${bar}${wline}</div>${eqSitesHtml()}
-      <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
+      <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('buy', '🛒', 'Needs parts bought', 'amb', 'No parts to buy.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts bought and on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
       <div class="small muted" style="margin-top:8px">Parts are Purchasing requests: they count in the weekly shop budget and are approved and ordered there. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
   }
 };
