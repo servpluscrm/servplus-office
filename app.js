@@ -638,6 +638,15 @@ async function purNew(pre) {
   db.purchases.push({ id: uid(), ...v, status: 'pending', at: Date.now() });
   await saveDb(); render(); toast('✓ Request added');
 }
+// Approving needs a price (owner 2026-12-02: "if you drag it or move it you need to have a price on it… or an
+// estimated price"). No price yet = this ONE window asks for it; its button approves.
+function purNeedsPrice(p) { return !(Number(p.price) > 0); }
+async function purPriceAsk(p, label = 'Save · approve') {
+  return form('Approve · ' + p.item, [
+    { name: 'price', label: 'Price each (an estimate is OK)', type: 'money', required: true, half: true },
+    { name: 'qty', label: 'How many', type: 'number', half: true }
+  ], { price: '', qty: p.qty || 1 }, { saveLabel: label, top: '<div class="alert amb" style="margin:0 0 10px">💲 This request has no price yet. Put the price, or about what it costs, to approve it.</div>', check: v => Number(v.price) > 0 ? '' : 'Put a price above $0' });
+}
 async function purOpen(id, pick) {   // pick = do that action straight away (the machine file's part buttons)
   const p = byId(db.purchases, id); if (!p) return;
   // A part for a machine opens the whole machine file, right where you are (owner 2026-12-01: "the file is the file")
@@ -679,13 +688,14 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
     ], { price: p.price, supplier: p.supplier || '', boughtBy: 'Office Manager' }, { saveLabel: 'Save · bought it' });
     if (!when) return;
   }
+  if (a === 'approve' && purNeedsPrice(p)) { when = await purPriceAsk(p); if (!when) return; when.qty = Number(when.qty) || Number(p.qty) || 1; }
   if (a === 'owner') return apNew({ title: p.item + (p.qty > 1 ? ' × ' + p.qty : ''), kind: 'Purchase', detail: [p.supplier, p.equipment].filter(Boolean).join(' · '), amount: purTotal(p), purchaseId: p.id });
   const words = { approve: ['Approve this purchase?', 'Approve'], decline: ['Decline this purchase?', 'Decline'], order: ['Mark it as ordered?', 'Yes, ordered'], receive: ['Mark it as received?', 'Yes, received'], store: ['Bought it at the store?', 'Yes, it’s done'] }[a];
-  const extra = a === 'order' || a === 'store' || a === 'approve' ? purBudgetLines(p, when && when.price !== '' ? when.price * (Number(p.qty) || 1) : purTotal(p)) : [];
+  const extra = a === 'order' || a === 'store' || a === 'approve' ? purBudgetLines(p, when && when.price !== '' ? when.price * (Number(when.qty || p.qty) || 1) : purTotal(p)) : [];
   if (purShop(p) && (a === 'approve' || a === 'order' || a === 'store') && typeof spendWarnLines === 'function') extra.push(...spendWarnLines(purTotal(p), p.status === 'pending' ? p.id : null));
-  const whenLine = !when ? [] : a === 'store' ? [`🏪 ${esc(when.supplier || 'Store')}${when.boughtBy ? ' · bought by ' + esc(when.boughtBy) : ''} · goes straight to Done`] : [when.eta ? '📅 Coming ' + fmtDay(when.eta, true) : '📅 No delivery date yet'];
-  if (!(await sure(words[0], [`${esc(p.item)} · ${money(when && when.price !== '' ? when.price * (Number(p.qty) || 1) : purTotal(p))}`, ...extra, ...whenLine], words[1]))) return;
-  if (a === 'approve') { p.status = 'approved'; p.approvedAt = Date.now(); }
+  const whenLine = !when || a === 'approve' ? [] : a === 'store' ? [`🏪 ${esc(when.supplier || 'Store')}${when.boughtBy ? ' · bought by ' + esc(when.boughtBy) : ''} · goes straight to Done`] : [when.eta ? '📅 Coming ' + fmtDay(when.eta, true) : '📅 No delivery date yet'];
+  if (!(await sure(words[0], [`${esc(p.item)} · ${money(when && when.price !== '' ? when.price * (Number(when.qty || p.qty) || 1) : purTotal(p))}`, ...extra, ...whenLine], words[1]))) return;
+  if (a === 'approve') { if (when) { p.price = when.price; p.qty = when.qty; } p.status = 'approved'; p.approvedAt = Date.now(); }
   if (a === 'store') { const t = Date.now(); Object.assign(p, { status: 'received', store: true, orderedAt: t, receivedAt: t, receivedBy: when.boughtBy || 'Office', price: when.price === '' ? p.price : when.price, supplier: when.supplier }); delete p.eta; delete p.tracking; }
   if (a === 'decline') p.status = 'declined';
   if (a === 'order') { Object.assign(p, { status: 'ordered', orderedAt: p.problem ? Date.now() : p.orderedAt || Date.now(), eta: when.eta || '', price: when.price === '' ? p.price : when.price, supplier: when.supplier, link: when.link, tracking: (when.tracking || '').trim() }); if (p.problem) { (p.problems ||= []).push({ problem: p.problem, note: p.problemNote || '', by: p.problemBy || '', at: p.problemAt || 0 }); delete p.problem; delete p.problemNote; } }
@@ -877,7 +887,10 @@ async function apNew(pre = {}) {
 }
 async function apAnswer(a, how) {
   const words = { approved: ['Approve this?', 'Approve'], declined: ['Decline this?', 'Decline'] }[how];
-  if (!(await sure(words[0], [`<b>${esc(a.title)}</b>${a.amount ? ' · ' + money(a.amount) : ''}`], words[1]))) return;
+  const pp = a.purchaseId && byId(db.purchases, a.purchaseId);
+  let priced = null;
+  if (how === 'approved' && pp && pp.status === 'owner' && purNeedsPrice(pp)) { priced = await purPriceAsk(pp); if (!priced) return; pp.price = priced.price; pp.qty = Number(priced.qty) || Number(pp.qty) || 1; a.amount = purTotal(pp); }
+  else if (!(await sure(words[0], [`<b>${esc(a.title)}</b>${a.amount ? ' · ' + money(a.amount) : ''}`], words[1]))) return;
   a.status = how; a.answeredAt = Date.now();
   const p = a.purchaseId && byId(db.purchases, a.purchaseId);
   if (p && p.status === 'owner') { p.status = how === 'approved' ? 'approved' : 'declined'; if (how === 'approved') p.approvedAt = Date.now(); }
