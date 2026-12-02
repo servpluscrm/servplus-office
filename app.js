@@ -813,8 +813,9 @@ function purFileHtml(p, st, rep, busy) {
       <div class="pf-aib"><button class="btn pri" data-pf-go="answers">🔎 Search with these answers</button><button class="btn sm" data-pf-go="anyway">Search anyway</button><button class="btn sm" data-pf-go="cancel">Cancel</button></div></div>`
     : pc ? `
       ${pc.summary ? `<div class="pf-ais">${esc(pc.summary)}</div>` : ''}
-      ${(pc.results || []).map((r, i) => `<a class="pf-res" href="${esc(r.url || '#')}" target="_blank" rel="noopener"><div><b>${esc(r.store || '')}</b>${r.where === 'local' ? ' <span class="pill grn">near us</span>' : ' <span class="pill blu">online</span>'}${r.best ? ' <span class="pill amb">best</span>' : ''}
-        <div class="small">${[r.price !== '' && r.price != null ? money(r.price) + ' each' : 'price not shown', r.shipping, r.delivery, r.stock].filter(Boolean).map(esc).join(' · ')}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</div><span>↗</span></a>${Number(r.price) > 0 ? (psSaved(p, r) ? `<div class="pf-kept">✓ On the price sheet</div>` : `<button class="pf-keep" data-pf-keep="${i}">+ Save this price to the price sheet</button>`) : ""}`).join('') || '<div class="small muted">Nothing found. Try the websites above.</div>'}
+      ${(pc.results || []).map((r, i) => (r.url ? `<a class="pf-res" href="${esc(r.url)}" target="_blank" rel="noopener">` : `<div class="pf-res pf-nolink" title="The search didn’t give a page for this one">`) + `<div><b>${esc(r.store || '')}</b>${r.where === 'local' ? ' <span class="pill grn">near us</span>' : ' <span class="pill blu">online</span>'}${r.best ? ' <span class="pill amb">best</span>' : ''}
+        <div class="small">${[r.price !== '' && r.price != null ? money(r.price) + ' each' : 'price not shown', r.shipping, r.delivery, r.stock].filter(Boolean).map(esc).join(' · ')}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</div>${r.url ? "<span>↗</span></a>" : "<span class=\"muted small\">no link</span></div>"}${Number(r.price) > 0 ? (psSaved(p, r) ? `<div class="pf-kept">✓ On the price sheet</div>` : `<button class="pf-keep" data-pf-keep="${i}">+ Save this price to the price sheet</button>`) : ""}`).join('') || '<div class="small muted">No prices to save from this search. Try the store tabs at the top.</div>'}
+      <button class="pf-keep pf-own" data-ps-add>+ Type in a price it found</button>
       <div class="pf-aim">Checked ${fmtWhen(pc.at)} ${new Date(pc.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${pc.by ? ' by ' + esc(pc.by) : ''} · cost ${pc.cost != null ? '$' + Number(pc.cost).toFixed(2) : '—'}${pc.deep ? ' · deeper look' : ''}. Prices and stock can change: check the page before buying.</div>
       <div class="pf-reply"><textarea data-pf-said rows="2" placeholder="Answer it or add details (model, size, part #, brand)…"></textarea></div>
       <div class="pf-aib"><button class="btn sm" data-pf-ai="quick">↻ Search again · ~6¢</button><button class="btn sm" data-pf-ai="deep">🔍 Dig deeper · ~20¢</button></div>`
@@ -980,7 +981,7 @@ function purFileWin(p, btns, st, rep) {
       if (e.target.closest('[data-pf-fav]')) { await purAddFav(); return draw(); }
       if (await psClick(e, { item: p.item })) return draw();
       const kp = e.target.closest('[data-pf-keep]');
-      if (kp) { const r = (p.priceCheck?.results || [])[+kp.dataset.pfKeep]; if (r && await psAdd({ item: p.item, vendor: r.store, price: r.price, link: r.url, note: [r.shipping, r.delivery, r.stock].filter(Boolean).join(' · ') })) draw(); return; }
+      if (kp) { const r = (p.priceCheck?.results || [])[+kp.dataset.pfKeep]; if (r && await psAdd({ item: p.item, vendor: r.store, price: r.price, link: r.url || '', note: [r.note, r.shipping, r.delivery, r.stock].filter(Boolean).join(' · ') })) draw(); return; }
       const a = e.target.closest('[data-pf-ai]');
       const run = async deep => { pfAsk = null; busy = deep ? 'deep' : 'quick'; draw(); await purPriceCheck(p, deep); busy = ''; draw(); };
       if (a && !busy) {

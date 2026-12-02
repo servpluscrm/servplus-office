@@ -266,15 +266,32 @@ TODAY: ${String(body.today || "").slice(0, 10)}`;
       // deno-lint-ignore no-explicit-any
       const text = res.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
       const m = text.match(/\{[\s\S]*\}\s*$/) || text.match(/\{[\s\S]*"results"[\s\S]*\}/);
-      if (!m) return reply({ summary: text.trim().slice(0, 400), results: [], cost, searches });
       // deno-lint-ignore no-explicit-any
-      let j: any; try { j = JSON.parse(m[0].replace(/^[^{]*/, "")); } catch { return reply({ summary: "The search answered in a way the CRM couldn't read. Try again.", results: [], cost, searches }); }
+      let j: any = null; if (m) { try { j = JSON.parse(m[0].replace(/^[^{]*/, "")); } catch { j = null; } }
+      // The search wrote its findings as plain words (2026-12-02, MMR: "Home Depot 4-pack $36.25 a gallon… Walmart $129"
+      // came back with no cards to save): one cheap pass turns those words into result cards. Only prices in the words.
+      if ((!j || !Array.isArray(j.results) || !j.results.length) && /\$\s?\d/.test(text)) {
+        try {
+          const R = { type: "object", additionalProperties: false, required: ["store", "where", "price", "shipping", "delivery", "stock", "url", "note", "best"], properties: { store: { type: "string" }, where: { type: "string", enum: ["local", "online"] }, price: { type: "number" }, shipping: { type: "string" }, delivery: { type: "string" }, stock: { type: "string" }, url: { type: "string" }, note: { type: "string" }, best: { type: "boolean" } } };
+          const FIX_SCHEMA = { type: "object", additionalProperties: false, required: ["summary", "results"], properties: { summary: { type: "string" }, results: { type: "array", items: R } } };
+          const fix = await client.messages.create({ model: MODEL, max_tokens: 1500,
+            system: "Turn this price search write-up into JSON. summary = 1-3 short sentences. results = one card per store + price actually written in it (price = the price for ONE of the item as it's sold there, e.g. a 4-pack price, and say the pack size in note). url = the page address only if it is written in the text, else \"\". NEVER add a price or store that isn't in the text. best = true on the one the write-up calls best.",
+            messages: [{ role: "user", content: text.slice(0, 6000) }],
+            output_config: { format: { type: "json_schema", schema: FIX_SCHEMA } } } as any);
+          const fc = costOf(fix.usage, MODEL); cost += fc;
+          const u2 = await usageNow(); await putRow("ai_usage", { month: u2.month, cost: u2.cost + fc, calls: u2.calls });
+          // deno-lint-ignore no-explicit-any
+          const t2 = fix.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+          const j2 = JSON.parse(t2); if (Array.isArray(j2.results) && j2.results.length) j = { summary: (j && j.summary) || j2.summary, results: j2.results };
+        } catch { /* keep the words */ }
+      }
+      if (!j) return reply({ summary: text.trim().slice(0, 600), results: [], cost, searches });
       // deno-lint-ignore no-explicit-any
-      const results = (Array.isArray(j.results) ? j.results : []).filter((r: any) => /^https?:\/\//.test(String(r?.url || ""))).slice(0, 6).map((r: any) => ({
+      const results = (Array.isArray(j.results) ? j.results : []).filter((r: any) => r && r.store && (typeof r.price === "number" ? r.price > 0 : /\d/.test(String(r.price || "")))).slice(0, 6).map((r: any) => ({
         store: String(r.store || "").slice(0, 80), where: r.where === "local" ? "local" : "online",
         price: typeof r.price === "number" ? r.price : (Number(String(r.price || "").replace(/[$,]/g, "")) || ""),
         shipping: String(r.shipping || "").slice(0, 80), delivery: String(r.delivery || "").slice(0, 60), stock: String(r.stock || "").slice(0, 80),
-        url: String(r.url).slice(0, 600), note: String(r.note || "").slice(0, 160), best: !!r.best,
+        url: /^https?:\/\//.test(String(r.url || "")) ? String(r.url).slice(0, 600) : "", note: String(r.note || "").slice(0, 160), best: !!r.best,
       }));
       return reply({ summary: String(j.summary || "").slice(0, 500), results, cost, searches, model });
     } catch (err) {
