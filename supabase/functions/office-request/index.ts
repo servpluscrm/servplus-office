@@ -93,8 +93,8 @@ async function rowsLike(sb: any, prefix: string) {
 }
 async function shopDoor(sb: any, body: any) {
   if (body.action === "shop") {
-    let eq: any[], pur: any[], qin: any[], sr: any[], man: any[];
-    try { [eq, pur, qin, sr, man] = await Promise.all([rowsLike(sb, "equipment"), rowsLike(sb, "purchases"), rowsLike(sb, "qrIn"), rowsLike(sb, "staffReqs"), rowsLike(sb, "manuals")]); }
+    let eq: any[], pur: any[], qin: any[], sr: any[], man: any[], mpic: any[];
+    try { [eq, pur, qin, sr, man, mpic] = await Promise.all([rowsLike(sb, "equipment"), rowsLike(sb, "purchases"), rowsLike(sb, "qrIn"), rowsLike(sb, "staffReqs"), rowsLike(sb, "manuals"), rowsLike(sb, "manualPics")]); }
     catch { return reply({ error: "The office server had a problem. Try again in a minute." }, 500); }
     const open = (e: any) => ["repair", "schedule", "shop"].includes(e.status);
     const machines = eq.map((e: any) => ({
@@ -112,11 +112,14 @@ async function shopDoor(sb: any, body: any) {
     // Names typed before, so the name box can suggest them (nothing is remembered on the phone)
     const names = [...new Set(sr.map((r: any) => r.name).filter(Boolean))];
     // 📘 Owner manuals (2026-12-01): links as they are; a file gets a 1-hour link to the private file storage
-    const files = man.filter((m: any) => m.type === "file" && m.fileId).map((m: any) => m.fileId);
+    const picId = (p: any) => String(p.photo || "").startsWith("pic:") ? String(p.photo).slice(4) : "";
+    const files = [...man.filter((m: any) => m.type === "file" && m.fileId).map((m: any) => m.fileId), ...mpic.map(picId).filter(Boolean)];
     const signed: Record<string, string> = {};
     if (files.length) { const { data } = await sb.storage.from("office-files").createSignedUrls(files, 3600); (data || []).forEach((s: any) => { if (s.signedUrl) signed[s.path] = s.signedUrl; }); }
     const manuals = man.map((m: any) => ({ id: m.id, title: m.title || "", for: m.for || "", type: m.type || "link", url: m.type === "file" ? signed[m.fileId] || "" : m.url || "" })).filter((m: any) => m.url);
-    return reply({ board: { machines, parts, pending, names, manuals } });
+    // A picture per machine (the manuals screen starts with these)
+    const manPics = mpic.map((p: any) => ({ for: p.for || "", url: signed[picId(p)] || "" })).filter((p: any) => p.url);
+    return reply({ board: { machines, parts, pending, names, manuals, manPics } });
   }
   // send
   const name = String(body.name || "").trim().slice(0, 60);

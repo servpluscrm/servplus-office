@@ -549,7 +549,8 @@ function shopBoard(d) {
   const pending = (d.qrIn || []).filter(r => r.type === 'shop').map(r => ({ id: r.id, name: r.name, at: r.at, values: r.values }));
   const names = [...new Set((d.staffReqs || []).map(r => r.name).filter(Boolean))];
   const manuals = (d.manuals || []).filter(m => m.type !== 'file' && m.url).map(m => ({ id: m.id, title: m.title, for: m.for || '', type: m.type, url: m.url }));   // this computer only: files open from the live server
-  return { machines, parts, pending, names, manuals, today: ymd(Date.now()) };
+  const manPics = (d.manualPics || []).filter(p => String(p.photo || '').startsWith('data:')).map(p => ({ for: p.for, url: p.photo }));
+  return { machines, parts, pending, names, manuals, manPics, today: ymd(Date.now()) };
 }
 
 // ---------- The shop's page (QR code, no login) ----------
@@ -751,6 +752,8 @@ async function shAct(k, id, fm) {
   const needWho = () => need('who', 'Type your name.');
   if (k === 'retry') { await shLoad(); return shDraw(); }
   if (k === 'home') { await shLoad(); return shGo('home'); }
+  if (k === 'mang') { SH.manG = id || ''; shDraw(); return window.scrollTo(0, 0); }
+  if (k === 'manuals') { SH.manG = ''; SH.manQ = ''; }
   if (k === 'picdel') { shKeep(fm); SH.pic = ''; return shDraw(); }
   if (['broken', 'part', 'status', 'fixed', 'manuals'].includes(k)) { if (k === 'status' || k === 'manuals') await shLoad(); return shGo(k); }
   if (k === 'pickpart') return shGo('part', id);
@@ -980,7 +983,7 @@ function manWin() {
     const used = manList().reduce((a, m) => a + (m.size || 0), 0);
     return `<div class="man-add"><button type="button" class="btn pri" data-man="add-file">📄 Add a PDF / file</button><button type="button" class="btn" data-man="add-video">▶️ Add a YouTube video</button><button type="button" class="btn" data-man="add-link">🌐 Add a website link</button></div>
       <input class="man-q" data-man-q placeholder="🔎 Search manuals or machines" value="${esc(q)}">
-      ${Object.keys(groups).sort().map(g => `<div class="man-g">${esc(g)}</div>${groups[g].sort((a, b) => a.title.localeCompare(b.title)).map(manRowHtml).join('')}`).join('') || `<div class="empty">${q ? 'Nothing matches.' : 'No manuals yet. Add a PDF, a YouTube video or a website link.'}</div>`}
+      ${Object.keys(groups).sort().map(g => `${manGroupHead(g)}${groups[g].sort((a, b) => a.title.localeCompare(b.title)).map(manRowHtml).join('')}`).join('') || `<div class="empty">${q ? 'Nothing matches.' : 'No manuals yet. Add a PDF, a YouTube video or a website link.'}</div>`}
       <div class="hint" style="margin-top:12px">The shop sees these on the QR page under 📘 Owner manuals. YouTube videos and website links take no storage. Files use ${(used / 1048576).toFixed(1)} MB so far (the plan includes 100 GB; a manual is usually 1–10 MB).</div>`;
   });
   w.bg.addEventListener('input', e => { if (e.target.matches('[data-man-q]')) { q = e.target.value; w.redraw(); const i = w.bg.querySelector('[data-man-q]'); i.focus(); i.setSelectionRange(q.length, q.length); } });
@@ -988,6 +991,7 @@ function manWin() {
     const b = e.target.closest('[data-man]'); if (!b) return;
     const k = b.dataset.man, m = b.dataset.id && byId(manList(), b.dataset.id);
     if (k === 'open') return manOpen(m.id);
+    if (k === 'pic') { if (await manSetPic(b.dataset.g)) w.redraw(); return; }
     if (k === 'add-video' || k === 'add-link') { if (await manEdit({ type: k === 'add-video' ? 'video' : 'link' })) w.redraw(); }
     if (k === 'add-file') {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pdf,application/pdf,image/*,.doc,.docx';
@@ -1024,9 +1028,57 @@ async function manEdit(m, file) {
 }
 // Shop QR page: 📘 Owner manuals (board.manuals from office-request: { id, title, for, type, url })
 function shManualsHtml() {
-  const all = (SH.board?.manuals || []).filter(m => !SH.manQ || norm([m.title, m.for].join(' ')).includes(norm(SH.manQ)));
-  const groups = {}; all.forEach(m => (groups[m.for || 'Other'] ||= []).push(m));
-  return `<div class="fld"><input name="manq" value="${esc(SH.manQ || '')}" placeholder="🔎 Search a machine or manual" autocomplete="off"></div><div id="shMans">
-    ${Object.keys(groups).sort().map(g => `<div class="sh-lbl">${esc(g)}</div>${groups[g].map(m => `<a class="sh-man" href="${esc(manUrl(m.url))}" target="_blank" rel="noopener"><span>${(MAN_KIND[m.type] || MAN_KIND.link)[0]}</span><b>${esc(m.title)}</b><small>${m.type === 'video' ? 'Watch' : m.type === 'file' ? 'Open' : 'Open site'} ›</small></a>`).join('')}`).join('')
-      || `<div class="empty">${SH.manQ ? 'Nothing matches.' : 'No manuals yet. Ask the office to add them.'}</div>`}</div>`;
+  return `<div class="fld"><input name="manq" value="${esc(SH.manQ || '')}" placeholder="🔎 Search a machine or manual" autocomplete="off"></div><div id="shMans">${shManBody()}</div>`;
+}
+
+// ---------- 📘 Owner manuals: a picture per machine (owner 2026-12-01: "picture first, then you click on the picture to see
+// all the videos and PDFs") ----------
+// db.manualPics = [{ id, for, photo }] (photo = 'pic:<file id>' once picSweep moved it to file storage). Matched to a
+// manual group by its "Which machine or type" words (norm). Office: 🖼 Picture on each group header in 📘 Owner manuals.
+// Shop page: the manuals screen starts with one picture tile per machine; tap = that machine's videos / PDFs / links.
+function manPics() { return (db.manualPics ||= []); }
+function manPicOf(g) { return manPics().find(p => norm(p.for) === norm(g)); }
+function manGroupHead(g) {
+  const p = manPicOf(g);
+  return `<div class="man-g">${p?.photo ? `<img class="man-gpic" ${picAttr(p.photo)} alt="">` : '<span class="man-gpic none">🖼</span>'}<span>${esc(g)}</span>
+    ${g === 'Other' ? '' : `<button type="button" class="btn sm" data-man="pic" data-g="${esc(g)}">🖼 ${p?.photo ? 'Change picture' : 'Add picture'}</button>`}</div>`;
+}
+async function manSetPic(g) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  return new Promise(res => {
+    inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return res(false);
+      const photo = await shrinkPhoto(f, 900);
+      const p = manPicOf(g);
+      if (p) Object.assign(p, { photo, at: Date.now() }); else manPics().push({ id: uid(), for: g, photo, at: Date.now() });
+      await saveDb(); toast('🖼 Picture saved'); res(true);
+    };
+    inp.click();
+  });
+}
+// Shop page: the machine tiles, or one machine's manuals (SH.manG), or search results across all of them
+function shManGroups() {
+  const groups = {};
+  (SH.board?.manuals || []).forEach(m => (groups[m.for || 'Other'] ||= []).push(m));
+  return groups;
+}
+function shManPic(g) { return (SH.board?.manPics || []).find(p => norm(p.for) === norm(g))?.url || ''; }
+function shManItem(m) {
+  return `<a class="sh-man" href="${esc(manUrl(m.url))}" target="_blank" rel="noopener"><span>${(MAN_KIND[m.type] || MAN_KIND.link)[0]}</span><b>${esc(m.title)}</b><small>${m.type === 'video' ? 'Watch' : m.type === 'file' ? 'Open' : 'Open site'} ›</small></a>`;
+}
+function shManBody() {
+  const groups = shManGroups(), names = Object.keys(groups).sort();
+  if (SH.manQ) {
+    const hit = m => norm([m.title, m.for].join(' ')).includes(norm(SH.manQ));
+    const found = names.filter(g => groups[g].some(hit));
+    return found.map(g => `<div class="sh-lbl">${esc(g)}</div>${groups[g].filter(hit).map(shManItem).join('')}`).join('') || '<div class="empty">Nothing matches.</div>';
+  }
+  if (SH.manG && groups[SH.manG]) {
+    const pic = shManPic(SH.manG);
+    return `<button type="button" class="btn sh-back" data-sh="mang" data-id="">‹ All machines</button>
+      <div class="sh-manhead">${pic ? `<img src="${esc(pic)}" alt="">` : ''}<b>${esc(SH.manG)}</b></div>${groups[SH.manG].map(shManItem).join('')}`;
+  }
+  return names.length ? `<div class="sh-mangrid">${names.map(g => { const pic = shManPic(g), n = groups[g].length;
+    return `<button type="button" class="sh-mantile" data-sh="mang" data-id="${esc(g)}">${pic ? `<img src="${esc(pic)}" alt="">` : '<span class="sh-mantile-ico">📘</span>'}<b>${esc(g)}</b><small>${n} video${n === 1 ? '' : 's'} / manual${n === 1 ? '' : 's'}</small></button>`; }).join('')}</div>`
+    : '<div class="empty">No manuals yet. Ask the office to add them.</div>';
 }
