@@ -492,7 +492,7 @@ async function rqSend(fm) {
   let bad = null;
   if (!name) bad = fm.elements.__name;
   F.fields.forEach(f => {
-    const el = fm.elements[f.name];
+    const el = fm.elements.namedItem(f.name);
     let v = f.type === 'photo' ? (RQ.pics[RQ.slots.indexOf(f.name)] || '') : f.type === 'check' ? el.checked : el.value.trim();
     if (f.type === 'number' || f.type === 'money') v = numParse(v);
     if (f.required && v === '') { el.classList?.add('need'); bad ||= el; }

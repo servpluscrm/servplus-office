@@ -283,7 +283,7 @@ function tfShopTel(name) {
 }
 function tfMechSide(boxes) {
   return ctSidePanel('mechanics', { title: 'Our mechanics', pick: (c, fm) => {
-    const els = boxes.map(n => fm.elements[n]).filter(Boolean), name = ctTitle(c);
+    const els = boxes.map(n => fm.elements.namedItem(n)).filter(Boolean), name = ctTitle(c);
     if (els.some(el => norm(el.value) === norm(name))) return toast(name + ' is already in');
     const el = els.find(x => !x.value.trim()) || els[els.length - 1];
     el.value = name; el.dispatchEvent(new Event('input', { bubbles: true }));

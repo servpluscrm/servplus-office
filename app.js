@@ -223,7 +223,7 @@ function form(title, fields, values = {}, opts = {}) {
         const out = {};
         let bad = null;
         fields.filter(f => f.type !== 'head').forEach(f => {
-          const el = fm.elements[f.name];
+          const el = fm.elements.namedItem(f.name);
           let v = f.type === 'photo' ? (photos[f.name] ?? values[f.name] ?? '') : f.type === 'check' ? el.checked : el.value.trim();
           if (f.type === 'money') v = v === '' ? '' : moneyParse(v);
           if (f.type === 'number') v = numParse(v);
