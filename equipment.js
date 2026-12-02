@@ -148,7 +148,7 @@ views.shop = {
     return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="manWin">📘 Owner manuals</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
       <div class="eq-toprow">${bar}${wline}</div>${eqSitesHtml()}
       <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('buy', '🛒', 'Needs parts bought', 'amb', 'No parts to buy.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts bought and on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
-      <div class="small muted" style="margin-top:8px">Parts are Purchasing requests: they count in the weekly shop budget and are approved and ordered there. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
+      <div class="small muted" style="margin-top:8px">Parts are Purchase Requests: they count in the weekly shop budget and are approved and ordered there. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
   }
 };
 
@@ -398,15 +398,15 @@ async function eqPartNew(e, pre = {}) {
     { name: 'note', label: 'Notes', type: 'textarea' },
     { name: 'by', label: 'Asked by', list: ['Shop', 'Office Manager', 'Owner'] },
     { name: 'photo', label: 'Picture', type: 'photo' }
-  ], { qty: 1, by: 'Office Manager', ...pre }, { saveLabel: 'Send to Purchasing' });
+  ], { qty: 1, by: 'Office Manager', ...pre }, { saveLabel: 'Send to Purchase Requests' });
   if (!v) return;
   v.qty = Number(v.qty) || 1;
   const w = shopWeek(), cost = (v.price || 0) * v.qty;
-  const lines = [`📦 <b>${esc(v.item)}</b>${v.qty > 1 ? ' × ' + v.qty : ''}${cost ? ' · ' + money(cost) : ''}`, 'For ' + esc(e.name) + (e.serial ? ' · S/N ' + esc(e.serial) : ''), 'It goes into Purchasing to be approved and ordered.'];
+  const lines = [`📦 <b>${esc(v.item)}</b>${v.qty > 1 ? ' × ' + v.qty : ''}${cost ? ' · ' + money(cost) : ''}`, 'For ' + esc(e.name) + (e.serial ? ' · S/N ' + esc(e.serial) : ''), 'It goes into Purchase Requests to be approved and ordered.'];
   if (cost && w.left - cost < 0) lines.push(`⚠️ This puts this week over the ${money(w.budget)} shop budget.`);
   if (!(await sure('Ask for this part?', lines, 'Yes, send it'))) return;
   db.purchases.push({ id: uid(), ...v, equipment: e.name, equipId: e.id, repairId: e.repairId, status: 'pending', at: Date.now() });
-  await saveDb(); render(); toast('✓ Part request in Purchasing');
+  await saveDb(); render(); toast('✓ Part request in Purchase Requests');
 }
 // Part arrived (or came wrong / damaged)
 async function eqArrived(p, who = 'Office') {
@@ -441,14 +441,14 @@ async function eqFixed(id) {
   if (!v) return;
   const open = eqBoardParts(db, e).filter(p => p.status !== 'received');
   const lines = [esc(e.name), 'Fixed ' + eqDay(v.fixedAt) + ' by ' + esc(v.fixedBy), esc(v.fixedWhat)];
-  if (open.length) lines.push(`⚠️ ${open.length} part${open.length > 1 ? 's are' : ' is'} not here yet (${open.map(p => esc(p.item)).join(', ')}). ${open.length > 1 ? 'They stay' : 'It stays'} in Purchasing: cancel ${open.length > 1 ? 'them' : 'it'} there if not needed.`);
+  if (open.length) lines.push(`⚠️ ${open.length} part${open.length > 1 ? 's are' : ' is'} not here yet (${open.map(p => esc(p.item)).join(', ')}). ${open.length > 1 ? 'They stay' : 'It stays'} in Purchase Requests: cancel ${open.length > 1 ? 'them' : 'it'} there if not needed.`);
   if (!(await sure('Mark it fixed?', lines, 'Yes, it’s fixed'))) return;
   eqCloseRepair(e, v);
   await saveDb(); render(); toast('✓ Fixed and kept in its history');
 }
 async function eqEdit(e) {
   const v = await form('Machine details', eqFields().filter(f => f.name !== 'note'), e, { onDelete: async () => {
-    if (!(await sure('Delete this machine?', [esc(e.name), 'Its repair history is deleted too. Part requests stay in Purchasing.'], 'Delete'))) return false;
+    if (!(await sure('Delete this machine?', [esc(e.name), 'Its repair history is deleted too. Part requests stay in Purchase Requests.'], 'Delete'))) return false;
     db.equipment = db.equipment.filter(x => x !== e); await saveDb(); render(); return true; } });
   if (!byId(db.equipment, e.id)) return 'deleted';
   if (!v) return;

@@ -63,7 +63,7 @@ const PUR_STATUS = {
 };
 const BACKUP_ROLES = [
   ['coverage', 'Office coverage'],
-  ['purchasing', 'Purchasing'],
+  ['purchasing', 'Purchase Requests'],
   ['bills', 'Bills & payments'],
   ['coi', 'COI requests'],
   ['urgent', 'Urgent requests']
@@ -260,7 +260,7 @@ const PAGES = [
   ['dashboard', '🏠', 'Dashboard'],
   ['workday', '📅', 'Calendar'],
   ['requests', '🙋', 'Employee Requests'],
-  ['purchasing', '🛒', 'Purchasing'],
+  ['purchasing', '🛒', 'Purchase Requests'],
   ['approvals', '✅', 'Owner Approvals'],
   ['bills', '🧾', 'Bills & Payments'],
   ['shop', '🔧', 'Equipment'],
@@ -525,7 +525,7 @@ views.purchasing = {
       ${cols[k].map(p => purTile(p, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
     const tabs = [['received', 'Received'], ['declined', 'Declined'], ['all', 'All']];
     const list = db.purchases.filter({ received: p => p.status === 'received', declined: p => p.status === 'declined', all: () => true }[purTab]).sort((a, b) => b.at - a.at);
-    return `<div class="page-head"><h1>🛒 Purchasing</h1><span style="flex:1"></span><button class="btn pri" data-action="purNew">+ New purchase request</button></div>
+    return `<div class="page-head"><h1>🛒 Purchase Requests</h1><span style="flex:1"></span><button class="btn pri" data-action="purNew">+ New purchase request</button></div>
       ${budgetCard()}
       <div class="eq-cols" style="margin-top:16px">${col('req', '📝', 'Requested', 'amb', 'No new requests.')}${col('ok', '✅', 'Approved', 'blu', 'Nothing approved and waiting to be bought.')}${col('wait', '🚚', 'Waiting on order', 'blu', 'Nothing ordered and on the way.')}${col('done', '🟢', `Done (last ${PUR_DONE_DAYS} days)`, 'grn', 'Nothing bought lately.')}</div>
       <div class="card" style="margin-top:16px">${cardHead('🔁', 'Ordered again and again (last 30 days)')}${repeatsHtml()}</div>
@@ -719,7 +719,7 @@ async function purAddFav() {
   if (!(await sure('Add this website?', [`${esc(v.company)} · ${esc(ctWebShow(v.website))}`, 'It’s saved in Contacts → Suppliers.']))) return;
   const old = (db.contacts ||= []).find(c => c.section === 'suppliers' && norm(ctTitle(c)) === norm(v.company));
   if (old) Object.assign(old, { website: v.website, important: !!v.important || old.important });
-  else db.contacts.push({ id: uid(), section: 'suppliers', company: v.company, name: '', phone: '', email: '', website: v.website, notes: '', important: !!v.important, at: Date.now(), via: 'Purchasing' });
+  else db.contacts.push({ id: uid(), section: 'suppliers', company: v.company, name: '', phone: '', email: '', website: v.website, notes: '', important: !!v.important, at: Date.now(), via: 'Purchase Requests' });
   await saveDb(); toast('✓ Website added');
 }
 // ✨ Best price: the AI searches the web (office-assistant mode "price"). Nothing is bought; results are links to check.
@@ -1061,7 +1061,7 @@ function searchAll(q) {
   const hit = (...xs) => { const s = norm(xs.join(' ')); return words.every(w => s.includes(w)); };
   const out = [];
   PAGES.forEach(([id, ico, name]) => hit(name) && out.push({ t: ico + ' ' + name, w: 'Page', go: '#/' + id }));
-  db.purchases.forEach(p => hit(p.item, p.supplier, p.partNo, p.equipment) && out.push({ t: p.item, w: 'Purchasing · ' + PUR_STATUS[p.status].label, act: () => purOpen(p.id) }));
+  db.purchases.forEach(p => hit(p.item, p.supplier, p.partNo, p.equipment) && out.push({ t: p.item, w: 'Purchase Requests · ' + PUR_STATUS[p.status].label, act: () => purOpen(p.id) }));
   db.bills.forEach(b => hit(b.vendor, b.what) && out.push({ t: b.vendor + ' · ' + money(b.amount), w: 'Bills · ' + billState(b).label, act: () => billOpen(b.id) }));
   db.equipment.forEach(e => hit(e.name, e.kind, e.brand, e.model, e.serial) && out.push({ t: e.name, w: 'Equipment · ' + EQUIP_STATUS[e.status].label, act: () => eqOpen(e.id) }));
   if (typeof tfTrucks === 'function') tfTrucks().forEach(t => hit('truck', t.num, t.year, t.make, t.model, t.vin, t.plate) && out.push({ t: '🚚 Truck ' + trKey(t.num) + (tfName(t) ? ' · ' + tfName(t) : ''), w: 'Trucks/Cars', act: () => tfOpen(t.key) }));

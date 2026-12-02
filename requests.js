@@ -160,7 +160,7 @@ views.requests = {
         return `<div class="row click" data-action="srOpen" data-id="${r.id}"><span class="thumb">${T.ico}</span><div class="row-main"><div class="row-t">${esc(qrSummary(r.type, r.values || {}))}</div>
           <div class="row-s">${esc(T.label)} · from <b>${esc(r.name)}</b> · ${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div></div>
           ${r.seen ? '<span class="pill gry">Seen</span>' : `<span class="pill amb">New</span><button class="btn sm" data-action="srSeen" data-id="${r.id}">✓ Seen</button>`}</div>`; }).join('') || `<div class="empty">${srTab === 'new' ? 'No new requests.' : 'No requests yet.'} Staff send them by scanning a QR code on the office wall.</div>`}</div></div>
-      <div class="small muted" style="margin-top:8px">Each request is also filed in its own section: supplies in Purchasing, broken equipment in Equipment, trucks in Trucks/Cars, time off in Time Off.</div>`;
+      <div class="small muted" style="margin-top:8px">Each request is also filed in its own section: supplies in Purchase Requests, broken equipment in Equipment, trucks in Trucks/Cars, time off in Time Off.</div>`;
   }
 };
 
@@ -242,7 +242,7 @@ function qrCardHtml() {
           <label class="qrm-box on"><input type="checkbox" checked disabled> Their name</label>
           ${qrStaffFields(t).map(f => { const a = T.adjust?.[f.name] || {}, on = f.required || show.includes(f.name);
             return `<label class="qrm-box ${on ? 'on' : ''}"><input type="checkbox" data-qr-show="${f.name}" ${on ? 'checked' : ''} ${f.required ? 'disabled' : ''}> ${esc(a.label || f.label)}${f.required ? ' *' : ''}</label>`; }).join('')}
-        </div><div class="hint">These are the boxes of ${esc({ purchasing: 'Purchasing', shop: 'Equipment', vehicles: 'Trucks/Cars', calendar: 'Time Off' }[T.page])}. Change the section and the form changes with it. Codes already printed keep working.</div></div>
+        </div><div class="hint">These are the boxes of ${esc({ purchasing: 'Purchase Requests', shop: 'Equipment', vehicles: 'Trucks/Cars', calendar: 'Time Off' }[T.page])}. Change the section and the form changes with it. Codes already printed keep working.</div></div>
       </div>
       <div class="qrm-r">
         <div class="qr-sheet"><div class="qr-sheet-brand">SERVPLUS</div><div class="qr-sheet-t">${T.ico} ${esc(T.label)}${qrMk.fill ? ' · ' + esc(qrMk.fill) : ''}</div><div id="qrPrev" class="qr-prev">Drawing…</div><div class="qr-sheet-w">${esc(qrWordsFor(t))}</div></div>
