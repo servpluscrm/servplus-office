@@ -1306,3 +1306,13 @@ body.pur-drag-on .eq-col[data-pur-col] { transition: background .12s, box-shadow
 .pf-q { display: block; margin-bottom: 8px; } .pf-q span { display: block; font-size: 13px; font-weight: 700; color: #1e293b; margin-bottom: 3px; }
 .pf-q input { width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
 .pf-reply textarea { width: 100%; margin-top: 6px; padding: 7px 9px; border: 1px solid #c4b5fd; border-radius: 8px; font: inherit; font-size: 13px; resize: vertical; background: #fff; }
+/* Supplier websites as browser tabs in the request window's top bar (2026-12-02) */
+.pur-file .modal-head { align-items: flex-end; }
+.pur-file .modal-head h3 { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32%; align-self: center; }
+.pf-tabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 2px; margin: 0 10px -1px; overflow-x: auto; scrollbar-width: thin; padding-top: 6px; }
+.pf-tab { flex: 0 1 170px; min-width: 64px; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid #d5dde6; border-bottom: 0; border-radius: 10px 10px 0 0; background: #eef2f6; color: #33475b; text-decoration: none; font: inherit; font-size: 13px; cursor: pointer; }
+.pf-tab:hover { background: #fff; color: var(--brand-dark); }
+.pf-tab img, .pf-tab > span { width: 16px; height: 16px; flex: 0 0 16px; font-size: 13px; line-height: 16px; text-align: center; }
+.pf-tab b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-tab-add { flex: 0 0 auto; min-width: 34px; justify-content: center; background: transparent; border-color: transparent; color: var(--brand-dark); font-size: 16px; }
+.pf-tab-add:hover { background: #eef2f6; border-color: #d5dde6; }

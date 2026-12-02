@@ -773,6 +773,16 @@ function purSiteSearch(web, q) {
   if (/amazon\.com/i.test(h)) return 'https://www.amazon.com/s?k=' + e;
   return h;
 }
+// Our supplier websites as browser-style tabs in the request window's top bar (user 2026-12-02); a tab = that store's search for this item, new tab
+function purTabsHtml(p) {
+  const q = [p.partNo, p.item].filter(Boolean).join(' ');
+  const tabs = purFavs(p).map(c => {
+    let host = ''; try { host = new URL(ctWebHref(c.website)).hostname; } catch (e) {}
+    const ico = host ? `<img src="https://${esc(host)}/favicon.ico" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${c.important ? '⭐' : '🌐'}'}))">` : `<span>${c.important ? '⭐' : '🌐'}</span>`;
+    return `<a class="pf-tab" href="${esc(purSiteSearch(c.website, q))}" target="_blank" rel="noopener" title="${esc(ctTitle(c))} · ${esc(ctWebShow(c.website))}${/homedepot|lowes|grainger|amazon/i.test(c.website) ? ' · searches for this item' : ''}">${ico}<b>${esc(ctTitle(c))}</b></a>`;
+  }).join('');
+  return `<div class="pf-tabs">${tabs}<button class="pf-tab pf-tab-add" data-pf-fav title="Add a supplier website">＋${tabs ? '' : ' Add a website'}</button></div>`;
+}
 function purFileHtml(p, st, rep, busy) {
   const f = (l, v) => `<span>${l}</span><b>${v || '<span class="muted">—</span>'}</b>`;
   const hist = purHistory(p), qtyAll = hist.reduce((a, x) => a + (Number(x.qty) || 1), 0), spent = hist.reduce((a, x) => a + purTotal(x), 0);
@@ -811,9 +821,7 @@ function purFileHtml(p, st, rep, busy) {
     : `<div class="small">Near us (Portland / Vancouver) and online, with shipping and delivery.</div>
       <div class="pf-reply"><textarea data-pf-said rows="2" placeholder="Optional: model, size, part #, brand… (it will ask if it needs more)"></textarea></div>
       <div class="pf-aib"><button class="btn pri" data-pf-ai="quick">✨ Search · about 6¢</button><button class="btn sm" data-pf-ai="deep">🔍 Deeper · ~20¢</button></div>`}</div>`;
-  const right = `<div class="pf-side"><div class="pf-box"><div class="pf-h">⭐ Our websites</div>
-    ${favs.map(c => `<a class="pf-fav" href="${esc(purSiteSearch(c.website, q))}" target="_blank" rel="noopener" title="${esc(ctWebShow(c.website))}"><span>${c.important ? '⭐' : '🌐'}</span><b>${esc(ctTitle(c))}</b><span class="muted small">${/homedepot|lowes|grainger|amazon/i.test(c.website) ? 'search ↗' : '↗'}</span></a>`).join('') || '<div class="small muted">No supplier websites yet.</div>'}
-    <button class="pf-add" data-pf-fav>+ Add a website</button></div>${ai}</div>`;
+  const right = `<div class="pf-side">${ai}</div>`;
   return `<div class="pf-top"><span class="pill ${st.cls}">${st.label}</span><b class="pf-amt">${purTotal(p) ? money(purTotal(p)) : ''}</b></div><div class="pf-cols">${left}${mid}${right}</div>${psRequestHtml(p)}`;
 }
 // The window itself: resolves with the button pressed (same values as before: edit, approve, store, order…) or null
@@ -921,10 +929,10 @@ function purFileWin(p, btns, st, rep) {
   return new Promise(res => {
     let busy = '';
     const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.dataset.psRedraw = '1';
-    bg.innerHTML = `<div class="modal pur-file" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>🛒 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</h3><button class="modal-x" data-x>✕ Close</button></div>
+    bg.innerHTML = `<div class="modal pur-file" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>🛒 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</h3>${purTabsHtml(p)}<button class="modal-x" data-x>✕ Close</button></div>
       <div class="pf-btns">${btns.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div><div class="modal-body"></div></div>`;
     const body = bg.querySelector('.modal-body');
-    const draw = () => { if (bg.isConnected) { body.innerHTML = purFileHtml(p, st, rep, busy); window.fillDocPreviews?.(bg); } };
+    const draw = () => { if (bg.isConnected) { body.innerHTML = purFileHtml(p, st, rep, busy); const t = bg.querySelector('.pf-tabs'); if (t) t.outerHTML = purTabsHtml(p); window.fillDocPreviews?.(bg); } };
     const done = v => { bg.remove(); document.removeEventListener('keydown', key); res(v); };
     const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) done(null); };
     bg.addEventListener('click', async e => {
