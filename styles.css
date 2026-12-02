@@ -1369,3 +1369,10 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .pfd-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pfd-err { color: #b42318; font-weight: 700; font-size: 13px; margin-top: 10px; }
 @media (max-width: 900px) { .modal-bg.pf-side-on { padding-right: 16px; } }
+/* Request window opens tall with every box filling it (owner 2026-12-02: "make the default this size so you can see the entire request form");
+   a box someone resized keeps their size (inline height) */
+.modal.pur-file { height: 94vh; display: flex; flex-direction: column; }
+.pur-file > .modal-body { flex: 1 0 auto; display: flex; flex-direction: column; }
+.pur-file .pf-cols { flex: 1 0 auto; align-items: stretch; }
+.pur-file .pf-side { align-self: stretch; }
+.pur-file .pf-side > .pf-ai:not([style*="height"]) { flex: 1 0 auto; }
