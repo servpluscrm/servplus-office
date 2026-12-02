@@ -1225,3 +1225,15 @@ body.req-page { background: #f1f5f9; display: block; }
 .manf-pic.none small { font-size: 11px; }
 .manf-info h2 { margin: 0 0 2px; font-size: 22px; }
 .manf-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+/* Purchasing board (2026-12-02, owner Option 1: like the Equipment board) */
+.pill.blu { background: var(--brand-soft); color: var(--brand-dark); }
+.eqk-badge.pur-blu b, .eqk-badge.pur-blu span { background: var(--brand-soft); color: var(--brand-dark); }
+.pur-qty { font-weight: 600; font-size: 13px; color: var(--muted); }
+.pur-tile .eqk-top { flex-wrap: wrap; }
+.pur-tile .eqk-main { flex: 1 1 110px; }
+.pur-tile .eqk-pic { width: 52px; height: 52px; }
+.pur-tile .eqk-ico { font-size: 24px; }
+.pur-btn-done { background: #fff; color: var(--brand-dark); border: 1px solid #cfe0f0; }
+.pur-btn-done:hover { background: var(--brand-soft); }
+.pur-hist summary { cursor: pointer; font-weight: 700; color: var(--brand-deep); }

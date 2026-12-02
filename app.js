@@ -475,19 +475,64 @@ function carryOver() {
 }
 
 // ---------- Purchasing ----------
-let purTab = 'open';
+// Purchasing = 4 columns like the Equipment board (owner 2026-12-02, Option 1):
+// Requested → Approved → Waiting on order (skipped when bought at the store) → Done (last 30 days)
+let purTab = 'received', purHistOpen = false;
+const PUR_DONE_DAYS = 30;
+function purCol(p) {
+  if (['pending', 'owner'].includes(p.status)) return 'req';
+  if (p.status === 'approved') return 'ok';
+  if (p.status === 'ordered') return 'wait';
+  if (p.status === 'received' && (p.receivedAt || p.orderedAt || p.at) >= Date.now() - PUR_DONE_DAYS * 86400000) return 'done';
+  return '';
+}
+function purTile(p, col) {
+  const rep = repeatCount(p.item, p.id), cost = purTotal(p);
+  const badge = {
+    req: p.status === 'owner' ? ['amb', '👤 Owner', 'waiting ' + daysAgo(p.askedOwnerAt || p.at)] : ['amb', '📝 Requested', daysAgo(p.at)],
+    ok: ['blu', '✓ Approved', p.approvedAt ? fmtWhen(p.approvedAt) : ''],
+    wait: p.problem ? ['red', '⚠ Problem', p.problem === 'damaged' ? 'damaged' : 'wrong part'] : (() => { const late = p.eta && p.eta < today(); return [late ? 'red' : 'blu', late ? '⏰ Late' : '🚚 Ordered', p.eta ? 'coming ' + fmtDay(p.eta) : 'no date yet']; })(),
+    done: ['grn', p.store ? '🏪 Store' : '📦 Arrived', fmtWhen(p.receivedAt || p.orderedAt || p.at)]
+  }[col];
+  const pic = p.photo ? `<img class="eqk-pic" ${picAttr(p.photo)}>` : `<div class="eqk-pic eqk-ico">${p.equipId ? '🔧' : '📦'}</div>`;
+  const line = (l, v) => v ? `<div class="eqk-line"><b>${l}:</b> ${v}</div>` : '';
+  const stage = {
+    req: p.status === 'owner' ? ['amb', '👤', 'Waiting on the owner', 'Sent for the owner to approve'] : ['amb', '📝', 'Needs a yes or no', 'Approve, decline or send to the owner'],
+    ok: ['blu', '🛒', 'Go buy it or order it', 'Bought at the store = Done · ordered = Waiting'],
+    wait: p.problem ? ['red', '⚠', p.problem === 'damaged' ? 'Came damaged' : 'Wrong part', 'Order a new one'] : ['blu', '🚚', p.eta ? 'Coming ' + fmtDay(p.eta, true) : 'Ordered · no date yet', p.tracking ? 'Tracking ' + esc(p.tracking) : 'Mark it received when it comes'],
+    done: null
+  }[col];
+  return `<div class="eqk pur-tile click" data-action="purOpen" data-id="${p.id}">
+    <div class="eqk-top">${pic}<div class="eqk-main"><div class="eqk-name">${esc(p.item)}${Number(p.qty) > 1 ? ` <span class="pur-qty">× ${num(p.qty)}</span>` : ''}</div><div class="eqk-sn">${esc(p.supplier || 'No supplier yet')}${p.partNo ? ' · #' + esc(p.partNo) : ''}</div></div>
+      <div class="eqk-badge ${badge[0] === 'blu' ? 'pur-blu' : badge[0]}"><b>${badge[1]}</b>${badge[2] ? `<span>${esc(badge[2])}</span>` : ''}</div></div>
+    ${line('Price', cost ? money(cost) + (Number(p.qty) > 1 && p.price ? ` <span class="muted">(${money(p.price)} each)</span>` : '') : '<span class="muted">not set</span>')}
+    ${p.equipId && typeof eqPurNote === 'function' ? eqPurNote(p) : line('For', esc(p.equipment || ''))}
+    ${line('Asked by', esc(p.by || '—') + ' · ' + fmtWhen(p.at))}
+    ${col === 'done' ? line(p.store ? 'Bought' : 'Received', fmtWhen(p.receivedAt || p.orderedAt || p.at) + (p.receivedBy ? ' · ' + esc(p.receivedBy) : '')) : ''}
+    ${rep >= 2 ? `<div class="eqk-line" style="color:var(--warn)">🔁 Ordered ${rep}× in 30 days</div>` : ''}
+    ${stage ? `<div class="eqk-stage ${stage[0]}"><span class="eqk-si">${stage[1]}</span><div><b>${stage[2]}</b><span>${stage[3]}</span></div><span class="eqk-ar">›</span></div>` : ''}
+    <button class="eqk-btn${col === 'done' ? ' pur-btn-done' : ''}">📄 View request</button></div>`;
+}
 views.purchasing = {
   html() {
     const w = shopWeek();
-    const tabs = [['open', 'Open'], ['ordered', 'Ordered'], ['received', 'Received'], ['all', 'All']];
-    const f = { open: p => ['pending', 'owner', 'approved'].includes(p.status), ordered: p => p.status === 'ordered', received: p => p.status === 'received', all: () => true }[purTab];
-    const list = db.purchases.filter(f).sort((a, b) => b.at - a.at);
-    return `<div class="page-head"><h1>🛒 Purchasing</h1><button class="btn pri" data-action="purNew">+ New purchase request</button></div>
+    const cols = { req: [], ok: [], wait: [], done: [] };
+    db.purchases.forEach(p => { const c = purCol(p); if (c) cols[c].push(p); });
+    cols.req.sort((a, b) => a.at - b.at); cols.ok.sort((a, b) => (a.approvedAt || a.at) - (b.approvedAt || b.at));
+    cols.wait.sort((a, b) => (b.problem ? 1 : 0) - (a.problem ? 1 : 0) || (a.eta || '9').localeCompare(b.eta || '9'));
+    cols.done.sort((a, b) => (b.receivedAt || b.orderedAt || 0) - (a.receivedAt || a.orderedAt || 0));
+    const col = (k, ico, name, cls, empty) => `<div class="card eq-col">${cardHead(ico, name, `<span class="pill ${cls}">${cols[k].length}</span>`)}
+      ${cols[k].map(p => purTile(p, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
+    const tabs = [['received', 'Received'], ['declined', 'Declined'], ['all', 'All']];
+    const list = db.purchases.filter({ received: p => p.status === 'received', declined: p => p.status === 'declined', all: () => true }[purTab]).sort((a, b) => b.at - a.at);
+    return `<div class="page-head"><h1>🛒 Purchasing</h1><span style="flex:1"></span><button class="btn pri" data-action="purNew">+ New purchase request</button></div>
       ${budgetCard()}
-      <div class="card" style="margin-top:16px"><div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${purTab === k ? 'on' : ''}" data-action="purTab" data-k="${k}">${l}</button>`).join('')}</div>
-      ${list.length ? `<table class="tbl"><tr><th>Request</th><th class="ph-hide">Supplier</th><th class="ph-hide">Part number</th><th class="ph-hide">Photo</th><th>Price</th><th>Status</th><th class="ph-hide">Asked by</th></tr>${list.map(p => purRow(p, true)).join('')}</table>` : '<div class="empty">Nothing here.</div>'}</div>
+      <div class="eq-cols" style="margin-top:16px">${col('req', '📝', 'Requested', 'amb', 'No new requests.')}${col('ok', '✅', 'Approved', 'blu', 'Nothing approved and waiting to be bought.')}${col('wait', '🚚', 'Waiting on order', 'blu', 'Nothing ordered and on the way.')}${col('done', '🟢', `Done (last ${PUR_DONE_DAYS} days)`, 'grn', 'Nothing bought lately.')}</div>
       <div class="card" style="margin-top:16px">${cardHead('🔁', 'Ordered again and again (last 30 days)')}${repeatsHtml()}</div>
-      <div class="small muted" style="margin-top:8px">Budget week: ${fmtDay(w.from)} (Fri) – ${fmtDay(w.to)} (Thu). Purchases count in the week they were ordered.</div>`;
+      <details class="card pur-hist" style="margin-top:16px"${purHistOpen ? ' open' : ''} ontoggle="purHistOpen = this.open"><summary>🗂 Every request (history)</summary>
+      <div class="tabs" style="margin-top:10px">${tabs.map(([k, l]) => `<button class="tab ${purTab === k ? 'on' : ''}" data-action="purTab" data-k="${k}">${l}</button>`).join('')}</div>
+      ${list.length ? `<table class="tbl"><tr><th>Request</th><th class="ph-hide">Supplier</th><th class="ph-hide">Part number</th><th class="ph-hide">Photo</th><th>Price</th><th>Status</th><th class="ph-hide">Asked by</th></tr>${list.map(p => purRow(p, true)).join('')}</table>` : '<div class="empty">Nothing here.</div>'}</details>
+      <div class="small muted" style="margin-top:8px">Budget week: ${fmtDay(w.from)} (Fri) – ${fmtDay(w.to)} (Thu). Purchases count in the week they were ordered or bought.</div>`;
   }
 };
 function repeatsHtml() {
@@ -536,7 +581,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   const rep = repeatCount(p.item, p.id);
   const btns = [{ label: '✏️ Edit', value: 'edit' }];
   if (p.status === 'pending') btns.push({ label: 'Send to owner', value: 'owner' }, { label: '✗ Decline', cls: 'red', value: 'decline' }, { label: '✓ Approve', cls: 'ok', value: 'approve' });
-  if (p.status === 'approved') btns.push({ label: '🛒 Mark ordered', cls: 'pri', value: 'order' });
+  if (p.status === 'approved') btns.push({ label: '🏪 Bought it at the store', cls: 'ok', value: 'store' }, { label: '🛒 Ordered it', cls: 'pri', value: 'order' });
   if (p.status === 'ordered' && p.problem) btns.push({ label: '🛒 Ordered a new one', cls: 'pri', value: 'order' });
   else if (p.status === 'ordered') btns.push({ label: '📦 Mark received', cls: 'pri', value: 'receive' });
   const html = docPreviewHtml(p) + `<div style="display:flex;gap:12px">${p.photo ? `<img ${picAttr(p.photo)} style="width:120px;border-radius:10px">` : ''}<div>
@@ -572,12 +617,23 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
     ], { eta: p.problem ? '' : p.eta || '', price: p.price, supplier: p.supplier || '', tracking: p.problem ? '' : p.tracking || '', link: p.link || '' }, { saveLabel: 'Next' });
     if (!when) return;
   }
+  // Bought at the store (owner 2026-12-02): skips Waiting on order, straight to Done; counts in this week's budget
+  if (a === 'store') {
+    when = await form('Bought at the store · ' + p.item, [
+      { name: 'price', label: 'Price each', type: 'money', half: true },
+      { name: 'supplier', label: 'Store', half: true, list: [...new Set(db.purchases.map(x => x.supplier).filter(Boolean))] },
+      { name: 'boughtBy', label: 'Bought by', list: ['Office Manager', 'Shop', 'Owner'] }
+    ], { price: p.price, supplier: p.supplier || '', boughtBy: 'Office Manager' }, { saveLabel: 'Next' });
+    if (!when) return;
+  }
   if (a === 'owner') return apNew({ title: p.item + (p.qty > 1 ? ' × ' + p.qty : ''), kind: 'Purchase', detail: [p.supplier, p.equipment].filter(Boolean).join(' · '), amount: purTotal(p), purchaseId: p.id });
-  const words = { approve: ['Approve this purchase?', 'Approve'], decline: ['Decline this purchase?', 'Decline'], order: ['Mark it as ordered?', 'Yes, ordered'], receive: ['Mark it as received?', 'Yes, received'] }[a];
-  const extra = a === 'order' && shopWeek().spent + purTotal(p) > shopWeek().budget ? [`⚠️ This week will be over the ${money(shopWeek().budget)} budget.`] : [];
-  if ((a === 'approve' || a === 'order') && typeof spendWarnLines === 'function') extra.push(...spendWarnLines(purTotal(p), p.status === 'pending' ? p.id : null));
-  if (!(await sure(words[0], [`${esc(p.item)} · ${money(when && when.price !== '' ? when.price * (Number(p.qty) || 1) : purTotal(p))}`, ...extra, ...(when ? [when.eta ? '📅 Coming ' + fmtDay(when.eta, true) : '📅 No delivery date yet'] : [])], words[1]))) return;
-  if (a === 'approve') p.status = 'approved';
+  const words = { approve: ['Approve this purchase?', 'Approve'], decline: ['Decline this purchase?', 'Decline'], order: ['Mark it as ordered?', 'Yes, ordered'], receive: ['Mark it as received?', 'Yes, received'], store: ['Bought it at the store?', 'Yes, it’s done'] }[a];
+  const extra = (a === 'order' || a === 'store') && shopWeek().spent + purTotal(p) > shopWeek().budget ? [`⚠️ This week will be over the ${money(shopWeek().budget)} budget.`] : [];
+  if ((a === 'approve' || a === 'order' || a === 'store') && typeof spendWarnLines === 'function') extra.push(...spendWarnLines(purTotal(p), p.status === 'pending' ? p.id : null));
+  const whenLine = !when ? [] : a === 'store' ? [`🏪 ${esc(when.supplier || 'Store')}${when.boughtBy ? ' · bought by ' + esc(when.boughtBy) : ''} · goes straight to Done`] : [when.eta ? '📅 Coming ' + fmtDay(when.eta, true) : '📅 No delivery date yet'];
+  if (!(await sure(words[0], [`${esc(p.item)} · ${money(when && when.price !== '' ? when.price * (Number(p.qty) || 1) : purTotal(p))}`, ...extra, ...whenLine], words[1]))) return;
+  if (a === 'approve') { p.status = 'approved'; p.approvedAt = Date.now(); }
+  if (a === 'store') { const t = Date.now(); Object.assign(p, { status: 'received', store: true, orderedAt: t, receivedAt: t, receivedBy: when.boughtBy || 'Office', price: when.price === '' ? p.price : when.price, supplier: when.supplier }); delete p.eta; delete p.tracking; }
   if (a === 'decline') p.status = 'declined';
   if (a === 'order') { Object.assign(p, { status: 'ordered', orderedAt: p.problem ? Date.now() : p.orderedAt || Date.now(), eta: when.eta || '', price: when.price === '' ? p.price : when.price, supplier: when.supplier, link: when.link, tracking: (when.tracking || '').trim() }); if (p.problem) { (p.problems ||= []).push({ problem: p.problem, note: p.problemNote || '', by: p.problemBy || '', at: p.problemAt || 0 }); delete p.problem; delete p.problemNote; } }
   if (a === 'receive') { p.status = 'received'; p.receivedAt = Date.now(); }
@@ -610,7 +666,7 @@ async function apNew(pre = {}) {
   if (!v) return;
   if (!(await sure('Send this to the owner?', [`<b>${esc(v.title)}</b>${v.amount ? ' · ' + money(v.amount) : ''}`], 'Yes, send'))) return;
   db.approvals.push({ id: uid(), ...v, purchaseId: pre.purchaseId || '', billId: pre.billId || '', status: 'pending', askedAt: Date.now() });
-  if (pre.purchaseId) { const p = byId(db.purchases, pre.purchaseId); if (p) p.status = 'owner'; }
+  if (pre.purchaseId) { const p = byId(db.purchases, pre.purchaseId); if (p) { p.status = 'owner'; p.askedOwnerAt = Date.now(); } }
   await saveDb(); render(); toast('✓ Sent to the owner');
 }
 async function apAnswer(a, how) {
@@ -618,7 +674,7 @@ async function apAnswer(a, how) {
   if (!(await sure(words[0], [`<b>${esc(a.title)}</b>${a.amount ? ' · ' + money(a.amount) : ''}`], words[1]))) return;
   a.status = how; a.answeredAt = Date.now();
   const p = a.purchaseId && byId(db.purchases, a.purchaseId);
-  if (p && p.status === 'owner') p.status = how === 'approved' ? 'approved' : 'declined';
+  if (p && p.status === 'owner') { p.status = how === 'approved' ? 'approved' : 'declined'; if (how === 'approved') p.approvedAt = Date.now(); }
   await saveDb(); render(); toast(how === 'approved' ? '✓ Approved' : 'Declined');
 }
 async function apReview(id) {
@@ -941,7 +997,7 @@ const actions = {
   purNew, apNew: () => apNew(), billNew, eqNew: () => eqNew(), dpNew, rnNew, toNew, backups: editBackups,
   toTab: el => { TO.tab = el.dataset.k; render(); }, toView: el => toView(el.dataset.id), toEdit: el => toEdit(el.dataset.id), toMore: el => toMore(el.dataset.id),
   purOpen: el => purOpen(el.dataset.id),
-  purTab: el => { purTab = el.dataset.k; render(); },
+  purTab: el => { purTab = el.dataset.k; purHistOpen = true; render(); },
   apReview: el => apReview(el.dataset.id),
   apApprove: el => { const a = byId(db.approvals, el.dataset.id); if (a) apAnswer(a, 'approved'); },
   billOpen: el => billOpen(el.dataset.id),

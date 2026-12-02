@@ -247,7 +247,7 @@ function eqPartCard(e, p) {
   if (p.status === 'ordered' && !p.problem) menu.push(['p-order', '📅 Change date / tracking #']);
   if (['ordered', 'received'].includes(p.status)) menu.push(['p-bad', '⚠ Wrong or damaged']);
   if (p.status === 'pending') menu.push(['p-owner', '👤 Send to owner']);
-  if (toOrder) menu.push(['p-decline', '✗ Decline']);
+  if (toOrder) menu.push(['p-store', '🏪 Bought it at the store'], ['p-decline', '✗ Decline']);
   if (eqUseTodo(p)) menu.unshift(['p-usedone', p.shopUse === 'notneeded' ? '✓ Done · it was cancelled' : '✓ Done · it was sent back']);
   const cost = purTotal(p);
   const extra = [p.partNo ? 'Part # ' + esc(p.partNo) : '', p.supplier ? 'From ' + ctFileLink(p.supplier) : '', p.eta && p.status === 'ordered' ? '📅 Coming ' + fmtDay(p.eta, true) : '', p.tracking && p.status === 'ordered' ? '🚚 Tracking ' + trackLink(p.tracking) : '',
@@ -322,6 +322,7 @@ async function eqOpen(id, partId) {
     if (k === 'p-edit' && p) await purOpen(p.id, 'edit');
     if (k === 'p-owner' && p) await purOpen(p.id, 'owner');
     if (k === 'p-decline' && p) await purOpen(p.id, 'decline');
+    if (k === 'p-store' && p) await purOpen(p.id, 'store');
     if (k === 'part-new') await eqPartNew(e);
     if (k === 'note') await eqNote(e);
     if (k === 'fixed') await eqFixed(e.id);
