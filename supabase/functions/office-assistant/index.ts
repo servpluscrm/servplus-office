@@ -265,6 +265,24 @@ TODAY: ${String(body.today || "").slice(0, 10)}`;
       if (res.stop_reason === "refusal") return reply({ error: "The price search couldn't look this one up." });
       // deno-lint-ignore no-explicit-any
       const text = res.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+      // Every page the search actually looked at (search results + the pages its words cite), so each card can link
+      // to where its price came from (owner 2026-12-02: "it should lead me to where this information and price was pulled from")
+      const srcs: { url: string; title: string; cited: boolean }[] = [];
+      const addSrc = (url: string, title: string, cited: boolean) => { if (!/^https?:\/\//.test(url || "")) return; const o = srcs.find(s => s.url === url); if (o) { o.cited ||= cited; return; } srcs.push({ url, title: String(title || "").slice(0, 160), cited }); };
+      // deno-lint-ignore no-explicit-any
+      for (const b of [...messages.filter((x: any) => x.role === "assistant").flatMap((x: any) => x.content), ...res.content] as any[]) {
+        if (b?.type === "web_search_tool_result" && Array.isArray(b.content)) b.content.forEach((r: any) => addSrc(r.url, r.title, false));
+        if (b?.type === "text" && Array.isArray(b.citations)) b.citations.forEach((c: any) => addSrc(c.url, c.title, true));
+      }
+      const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
+      const squash = (s: string) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      // A card with no link gets the page from that store's own site that the search looked at (cited ones first)
+      const srcFor = (store: string) => {
+        const k = squash(store).replace(/^the/, ""); if (k.length < 3) return "";
+        const hit = (s: { url: string }) => { const h = squash(hostOf(s.url).split(".").slice(0, -1).join("")); return h.includes(k) || (h.length >= 4 && k.includes(h)); };
+        return (srcs.find(s => s.cited && hit(s)) || srcs.find(hit))?.url || "";
+      };
+      const srcList = srcs.slice(0, 30).map(s => `${s.title} — ${s.url}`).join("\n");
       const m = text.match(/\{[\s\S]*\}\s*$/) || text.match(/\{[\s\S]*"results"[\s\S]*\}/);
       // deno-lint-ignore no-explicit-any
       let j: any = null; if (m) { try { j = JSON.parse(m[0].replace(/^[^{]*/, "")); } catch { j = null; } }
@@ -275,8 +293,8 @@ TODAY: ${String(body.today || "").slice(0, 10)}`;
           const R = { type: "object", additionalProperties: false, required: ["store", "where", "price", "shipping", "delivery", "stock", "url", "note", "best"], properties: { store: { type: "string" }, where: { type: "string", enum: ["local", "online"] }, price: { type: "number" }, shipping: { type: "string" }, delivery: { type: "string" }, stock: { type: "string" }, url: { type: "string" }, note: { type: "string" }, best: { type: "boolean" } } };
           const FIX_SCHEMA = { type: "object", additionalProperties: false, required: ["summary", "results"], properties: { summary: { type: "string" }, results: { type: "array", items: R } } };
           const fix = await client.messages.create({ model: MODEL, max_tokens: 1500,
-            system: "Turn this price search write-up into JSON. summary = 1-3 short sentences. results = one card per store + price actually written in it (price = the price for ONE of the item as it's sold there, e.g. a 4-pack price, and say the pack size in note). url = the page address only if it is written in the text, else \"\". NEVER add a price or store that isn't in the text. best = true on the one the write-up calls best.",
-            messages: [{ role: "user", content: text.slice(0, 6000) }],
+            system: "Turn this price search write-up into JSON. summary = 1-3 short sentences. results = one card per store + price actually written in it (price = the price for ONE of the item as it's sold there, e.g. a 4-pack price, and say the pack size in note). url = that store's page for it: the address written in the text, else the matching page from SOURCES (same store's website), else \"\". NEVER add a price or store that isn't in the text. best = true on the one the write-up calls best.",
+            messages: [{ role: "user", content: text.slice(0, 6000) + (srcList ? "\n\nSOURCES (pages the search looked at):\n" + srcList : "") }],
             output_config: { format: { type: "json_schema", schema: FIX_SCHEMA } } } as any);
           const fc = costOf(fix.usage, MODEL); cost += fc;
           const u2 = await usageNow(); await putRow("ai_usage", { month: u2.month, cost: u2.cost + fc, calls: u2.calls });
@@ -291,7 +309,7 @@ TODAY: ${String(body.today || "").slice(0, 10)}`;
         store: String(r.store || "").slice(0, 80), where: r.where === "local" ? "local" : "online",
         price: typeof r.price === "number" ? r.price : (Number(String(r.price || "").replace(/[$,]/g, "")) || ""),
         shipping: String(r.shipping || "").slice(0, 80), delivery: String(r.delivery || "").slice(0, 60), stock: String(r.stock || "").slice(0, 80),
-        url: /^https?:\/\//.test(String(r.url || "")) ? String(r.url).slice(0, 600) : "", note: String(r.note || "").slice(0, 160), best: !!r.best,
+        url: (/^https?:\/\//.test(String(r.url || "")) ? String(r.url) : srcFor(String(r.store || ""))).slice(0, 600), note: String(r.note || "").slice(0, 160), best: !!r.best,
       }));
       return reply({ summary: String(j.summary || "").slice(0, 500), results, cost, searches, model });
     } catch (err) {
