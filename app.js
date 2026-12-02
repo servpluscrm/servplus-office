@@ -584,19 +584,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   if (p.status === 'approved') btns.push({ label: '🏪 Bought it at the store', cls: 'ok', value: 'store' }, { label: '🛒 Ordered it', cls: 'pri', value: 'order' });
   if (p.status === 'ordered' && p.problem) btns.push({ label: '🛒 Ordered a new one', cls: 'pri', value: 'order' });
   else if (p.status === 'ordered') btns.push({ label: '📦 Mark received', cls: 'pri', value: 'receive' });
-  const html = docPreviewHtml(p) + `<div style="display:flex;gap:12px">${p.photo ? `<img ${picAttr(p.photo)} style="width:120px;border-radius:10px">` : ''}<div>
-    <div style="font-size:18px;font-weight:700">${esc(p.item)}${p.qty > 1 ? ' × ' + p.qty : ''}</div>
-    <div>${money(purTotal(p))}${p.qty > 1 ? ` <span class="muted">(${money(p.price)} each)</span>` : ''} · <span class="pill ${st.cls}">${st.label}</span></div>
-    ${p.supplier ? `<div>Supplier: <b>${typeof ctFileLink === 'function' ? ctFileLink(p.supplier) : esc(p.supplier)}</b>${p.partNo ? ' · Part # ' + esc(p.partNo) : ''}</div>` : ''}
-    ${p.link ? `<div><a href="${esc(p.link)}" target="_blank" rel="noopener">Open the website ↗</a></div>` : ''}
-    ${p.equipId && typeof eqPurNote === 'function' ? eqPurNote(p) : p.equipment ? `<div>For: ${esc(p.equipment)}</div>` : ''}
-    ${p.eta ? `<div>📅 Expected delivery: <b>${fmtDay(p.eta, true)}</b></div>` : p.status === 'ordered' ? '<div class="muted">📅 No delivery date yet</div>' : ''}
-    ${p.tracking ? `<div>🚚 Tracking: ${trackLink(p.tracking)}</div>` : ''}
-    ${p.problem ? `<div class="alert red" style="margin:6px 0 0">⚠ ${p.problem === 'damaged' ? 'Came damaged' : 'Wrong part'}${p.problemBy ? ' · ' + esc(p.problemBy) : ''}${p.problemNote ? ': ' + esc(p.problemNote) : ''}</div>` : ''}
-    <div class="small muted">Asked by ${esc(p.by || '—')} on ${fmtWhen(p.at)}${p.orderedAt ? ' · ordered ' + fmtWhen(p.orderedAt) : ''}${p.receivedAt ? ' · received ' + fmtWhen(p.receivedAt) : ''}</div>
-    ${p.note ? `<div style="margin-top:6px">${esc(p.note)}</div>` : ''}
-    ${rep ? `<div class="alert amb" style="margin:8px 0 0">🔁 Ordered ${rep}× in the last 30 days.</div>` : ''}</div></div>`;
-  const a = pick || await ask('Purchase request', html, btns.concat([{ label: 'Close', value: null }]));
+  const a = pick || await purFileWin(p, btns, st, rep);
   if (!a) return;
   if (a === 'edit') {
     const v = await form('Edit purchase request', purFields(), p, { onDelete: async () => { if (await sure('Delete this request?', [esc(p.item)], 'Delete')) { db.purchases = db.purchases.filter(x => x !== p); await saveDb(); render(); return true; } } });
@@ -638,6 +626,112 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   if (a === 'order') { Object.assign(p, { status: 'ordered', orderedAt: p.problem ? Date.now() : p.orderedAt || Date.now(), eta: when.eta || '', price: when.price === '' ? p.price : when.price, supplier: when.supplier, link: when.link, tracking: (when.tracking || '').trim() }); if (p.problem) { (p.problems ||= []).push({ problem: p.problem, note: p.problemNote || '', by: p.problemBy || '', at: p.problemAt || 0 }); delete p.problem; delete p.problemNote; } }
   if (a === 'receive') { p.status = 'received'; p.receivedAt = Date.now(); }
   await saveDb(); render(); toast('✓ Saved');
+}
+
+// ---------- The purchase request "paper form" (owner 2026-12-02, picked Option 1) ----------
+// Left = the request; middle = every time we bought this before (how many, price, where, who); right = our supplier
+// websites (Contacts → Suppliers, starred first) + ✨ Find the best price (office-assistant mode "price", web search).
+function purHistory(p) {
+  const k = norm(p.item), pn = norm(p.partNo);
+  return db.purchases.filter(x => x !== p && ['ordered', 'received'].includes(x.status) && (norm(x.item) === k || (pn && norm(x.partNo) === pn)))
+    .sort((a, b) => (b.orderedAt || b.receivedAt || b.at) - (a.orderedAt || a.receivedAt || a.at));
+}
+function purFavs(p) {
+  const list = (db.contacts || []).filter(c => c.section === 'suppliers' && c.website);
+  const sup = norm(p.supplier);
+  return list.sort((a, b) => (norm(ctTitle(b)) === sup) - (norm(ctTitle(a)) === sup) || (b.important ? 1 : 0) - (a.important ? 1 : 0) || ctTitle(a).localeCompare(ctTitle(b))).slice(0, 10);
+}
+// A store's own search page for this item, when we know how that store searches; else its home page
+function purSiteSearch(web, q) {
+  const h = ctWebHref(web), e = encodeURIComponent(q || '');
+  if (!q) return h;
+  if (/homedepot\.com/i.test(h)) return 'https://www.homedepot.com/s/' + e;
+  if (/lowes\.com/i.test(h)) return 'https://www.lowes.com/search?searchTerm=' + e;
+  if (/grainger\.com/i.test(h)) return 'https://www.grainger.com/search?searchQuery=' + e;
+  if (/amazon\.com/i.test(h)) return 'https://www.amazon.com/s?k=' + e;
+  return h;
+}
+function purFileHtml(p, st, rep, busy) {
+  const f = (l, v) => `<span>${l}</span><b>${v || '<span class="muted">—</span>'}</b>`;
+  const hist = purHistory(p), qtyAll = hist.reduce((a, x) => a + (Number(x.qty) || 1), 0), spent = hist.reduce((a, x) => a + purTotal(x), 0);
+  const favs = purFavs(p), q = [p.partNo, p.item].filter(Boolean).join(' ');
+  const pc = p.priceCheck;
+  const left = `<div class="pf-box"><div class="pf-h">📄 The request</div>
+    <div class="pf-grid">${f('How many', num(p.qty || 1))}${f('Price each', p.price !== '' && p.price != null ? money(p.price) : '')}${f('Total', purTotal(p) ? money(purTotal(p)) : '')}
+      ${f('Supplier', p.supplier ? (typeof ctFileLink === 'function' ? ctFileLink(p.supplier) : esc(p.supplier)) : '')}${f('Part #', esc(p.partNo || ''))}
+      ${f('For', p.equipId && typeof eqPurNote === 'function' ? eqPurNote(p) : esc(p.equipment || ''))}${f('Asked by', esc(p.by || '') + ' · ' + fmtWhen(p.at))}
+      ${p.orderedAt ? f(p.store ? 'Bought' : 'Ordered', fmtWhen(p.orderedAt)) : ''}${p.receivedAt && !p.store ? f('Received', fmtWhen(p.receivedAt) + (p.receivedBy ? ' · ' + esc(p.receivedBy) : '')) : ''}
+      ${p.status === 'ordered' ? f('Delivery', p.eta ? fmtDay(p.eta, true) : 'no date yet') : ''}${p.tracking ? f('Tracking', trackLink(p.tracking)) : ''}
+      ${p.link ? f('Website', `<a href="${esc(p.link)}" target="_blank" rel="noopener">Open the page ↗</a>`) : ''}</div>
+    ${p.note ? `<div class="pf-note">📝 ${esc(p.note)}</div>` : ''}
+    ${p.problem ? `<div class="alert red" style="margin:8px 0 0">⚠ ${p.problem === 'damaged' ? 'Came damaged' : 'Wrong part'}${p.problemBy ? ' · ' + esc(p.problemBy) : ''}${p.problemNote ? ': ' + esc(p.problemNote) : ''}</div>` : ''}
+    ${rep ? `<div class="alert amb" style="margin:8px 0 0">🔁 Ordered ${rep}× in the last 30 days.</div>` : ''}
+    ${p.photo ? `<img class="pf-pic" ${picAttr(p.photo)}>` : ''}${docPreviewHtml(p)}</div>`;
+  const mid = `<div class="pf-box"><div class="pf-h">🕘 Bought before${hist.length ? ` · ${hist.length} time${hist.length > 1 ? 's' : ''}` : ''}</div>
+    ${hist.length ? `<div class="pf-sum">${num(qtyAll)} in all${spent ? ' · ' + money(spent) : ''} · last ${fmtWhen(hist[0].orderedAt || hist[0].receivedAt || hist[0].at)}</div>
+    ${hist.map(x => `<div class="pf-hrow click" data-pf-open="${x.id}"><div class="pf-hl"><b>${fmtWhen(x.orderedAt || x.receivedAt || x.at)} · ×${num(x.qty || 1)}</b><span>${x.price ? money(x.price) + ' each' : ''}${x.supplier ? ' · ' + esc(x.supplier) : ''}</span></div>
+      <div class="pf-hs">Asked by ${esc(x.by || '—')}${x.store ? ' · 🏪 bought at the store' + (x.receivedBy ? ' by ' + esc(x.receivedBy) : '') : x.status === 'ordered' ? ' · 🚚 on the way' : x.receivedBy ? ' · received by ' + esc(x.receivedBy) : ''}${x.equipment ? ' · for ' + esc(x.equipment) : ''}</div></div>`).join('')}`
+    : '<div class="empty">First time we’re buying this.</div>'}</div>`;
+  const ai = `<div class="pf-ai"><div class="pf-h">✨ Find the best price</div>
+    ${busy ? `<div class="pf-busy">🔎 Looking near us and online${busy === 'deep' ? ' (deeper look)' : ''}… this takes about 20–40 seconds.</div>` : pc ? `
+      ${pc.summary ? `<div class="pf-ais">${esc(pc.summary)}</div>` : ''}
+      ${(pc.results || []).map(r => `<a class="pf-res" href="${esc(r.url || '#')}" target="_blank" rel="noopener"><div><b>${esc(r.store || '')}</b>${r.where === 'local' ? ' <span class="pill grn">near us</span>' : ' <span class="pill blu">online</span>'}${r.best ? ' <span class="pill amb">best</span>' : ''}
+        <div class="small">${[r.price !== '' && r.price != null ? money(r.price) + ' each' : 'price not shown', r.shipping, r.delivery, r.stock].filter(Boolean).map(esc).join(' · ')}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</div><span>↗</span></a>`).join('') || '<div class="small muted">Nothing found. Try the websites above.</div>'}
+      <div class="pf-aim">Checked ${fmtWhen(pc.at)} ${new Date(pc.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${pc.by ? ' by ' + esc(pc.by) : ''} · cost ${pc.cost != null ? '$' + Number(pc.cost).toFixed(2) : '—'}${pc.deep ? ' · deeper look' : ''}. Prices and stock can change: check the page before buying.</div>
+      <div class="pf-aib"><button class="btn sm" data-pf-ai="quick">↻ Search again · ~6¢</button><button class="btn sm" data-pf-ai="deep">🔍 Dig deeper · ~20¢</button></div>`
+    : `<div class="small">Near us (Portland / Vancouver) and online, with shipping and delivery.</div>
+      <div class="pf-aib"><button class="btn pri" data-pf-ai="quick">✨ Search · about 6¢</button><button class="btn sm" data-pf-ai="deep">🔍 Deeper · ~20¢</button></div>`}</div>`;
+  const right = `<div class="pf-side"><div class="pf-box"><div class="pf-h">⭐ Our websites</div>
+    ${favs.map(c => `<a class="pf-fav" href="${esc(purSiteSearch(c.website, q))}" target="_blank" rel="noopener" title="${esc(ctWebShow(c.website))}"><span>${c.important ? '⭐' : '🌐'}</span><b>${esc(ctTitle(c))}</b><span class="muted small">${/homedepot|lowes|grainger|amazon/i.test(c.website) ? 'search ↗' : '↗'}</span></a>`).join('') || '<div class="small muted">No supplier websites yet.</div>'}
+    <button class="pf-add" data-pf-fav>+ Add a website</button></div>${ai}</div>`;
+  return `<div class="pf-top"><span class="pill ${st.cls}">${st.label}</span><b class="pf-amt">${purTotal(p) ? money(purTotal(p)) : ''}</b></div><div class="pf-cols">${left}${mid}${right}</div>`;
+}
+// The window itself: resolves with the button pressed (same values as before: edit, approve, store, order…) or null
+function purFileWin(p, btns, st, rep) {
+  return new Promise(res => {
+    let busy = '';
+    const bg = document.createElement('div'); bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal pur-file" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>🛒 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</h3><button class="modal-x" data-x>✕ Close</button></div>
+      <div class="pf-btns">${btns.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div><div class="modal-body"></div></div>`;
+    const body = bg.querySelector('.modal-body');
+    const draw = () => { if (bg.isConnected) { body.innerHTML = purFileHtml(p, st, rep, busy); window.fillDocPreviews?.(bg); } };
+    const done = v => { bg.remove(); document.removeEventListener('keydown', key); res(v); };
+    const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) done(null); };
+    bg.addEventListener('click', async e => {
+      const b = e.target.closest('[data-i]'); if (b) return done(btns[+b.dataset.i].value);
+      if (e.target.closest('[data-x]') || e.target === bg) return done(null);
+      const o = e.target.closest('[data-pf-open]'); if (o) return purOpen(o.dataset.pfOpen);
+      if (e.target.closest('[data-pf-fav]')) { await purAddFav(); return draw(); }
+      const a = e.target.closest('[data-pf-ai]');
+      if (a && !busy) { busy = a.dataset.pfAi; draw(); await purPriceCheck(p, busy === 'deep'); busy = ''; draw(); }
+    });
+    document.addEventListener('keydown', key);
+    modalRoot().appendChild(bg); draw();
+  });
+}
+async function purAddFav() {
+  const v = await form('Add a supplier website', [
+    { name: 'company', label: 'Store / supplier', required: true, list: [...new Set(db.purchases.map(x => x.supplier).filter(Boolean))] },
+    { name: 'website', label: 'Website', required: true, hint: 'e.g. homedepot.com' },
+    { name: 'important', label: 'Star it', type: 'check', text: '⭐ One of our favorites (shows first)', value: true }
+  ], { important: true });
+  if (!v) return;
+  if (!(await sure('Add this website?', [`${esc(v.company)} · ${esc(ctWebShow(v.website))}`, 'It’s saved in Contacts → Suppliers.']))) return;
+  const old = (db.contacts ||= []).find(c => c.section === 'suppliers' && norm(ctTitle(c)) === norm(v.company));
+  if (old) Object.assign(old, { website: v.website, important: !!v.important || old.important });
+  else db.contacts.push({ id: uid(), section: 'suppliers', company: v.company, name: '', phone: '', email: '', website: v.website, notes: '', important: !!v.important, at: Date.now(), via: 'Purchasing' });
+  await saveDb(); toast('✓ Website added');
+}
+// ✨ Best price: the AI searches the web (office-assistant mode "price"). Nothing is bought; results are links to check.
+async function purPriceCheck(p, deep) {
+  if (!window.officeCloud) { toast('The price search needs the CRM to be online.'); return; }
+  const hist = purHistory(p).slice(0, 5).map(x => ({ date: ymd(x.orderedAt || x.receivedAt || x.at), qty: x.qty, price: x.price, store: x.supplier || '' }));
+  try {
+    const r = await window.officeCloud.invoke('office-assistant', { mode: 'price', deep: !!deep, item: p.item, partNo: p.partNo || '', qty: Number(p.qty) || 1, supplier: p.supplier || '', link: p.link || '', note: p.note || '', equipment: p.equipment || '', history: hist, favorites: purFavs(p).map(c => ctTitle(c)), today: today() });
+    if (!r || r.error) { toast('⚠ ' + (r?.error || 'The price search didn’t answer.')); return; }
+    p.priceCheck = { at: Date.now(), by: window.officeCloud?.name?.() || 'Office', deep: !!deep, summary: r.summary || '', cost: r.cost, results: (r.results || []).slice(0, 8) };
+    await saveDb();
+  } catch (err) { toast('⚠ The price search didn’t work: ' + (err?.message || err)); }
 }
 
 // ---------- Owner approvals ----------

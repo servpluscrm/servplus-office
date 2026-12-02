@@ -147,6 +147,81 @@ summary = what the email is about, one or two plain sentences. next = the single
     }
   }
 
+  // mode "price" = 🛒 ✨ Find the best price (app.js purPriceCheck, 2026-12-02): searches the web for one shop item, near
+  // Portland / Vancouver and online. Quick = Haiku + up to 4 searches (~6¢); deep = Sonnet + up to 8 searches (~20¢).
+  // Web search costs $10 per 1,000 searches on top of tokens. Nothing is bought: the CRM shows links to check.
+  if (body.mode === "price") {
+    const deep = !!body.deep;
+    const model = deep ? "claude-sonnet-5-5" : MODEL;
+    const item = String(body.item || "").slice(0, 200);
+    if (!item.trim()) return reply({ error: "No item" }, 400);
+    const PRICE_SYSTEM = `You find where SERVPLUS (a water damage restoration company near Portland, Oregon / Vancouver, Washington) can buy ONE
+item for its shop at the best price. Use web search. Look at: stores near Portland OR / Vancouver WA where it can be picked up
+(Home Depot, Lowe's, Grainger, Ferguson, local supply houses…), and online stores that ship (Amazon, SupplyHouse, Grainger,
+the maker's site…). Match the part number when one is given; otherwise the same item and size. Prefer the stores in FAVORITES
+when they are close in price.
+RULES: Only list results you actually found in the search results, each with the real page URL. NEVER invent a price, stock
+or delivery time: leave it "" or null when the page didn't show it. Price = price for ONE unit in US dollars (number).
+shipping = "Free shipping" / "$6.99 shipping" / "Pick up in store" etc. delivery = "today", "2 days", "Dec 6" etc.
+stock = "In stock at Tigard", "Out of stock", "" if unknown. where = "local" (can be picked up near Portland / Vancouver)
+or "online". Mark best = true on the ONE result that is the best deal overall (price + shipping + how fast). Max 6 results,
+cheapest real deals first. summary = one or two plain sentences: the best option and how it compares to what we paid before
+(HISTORY). If you can't find the item, say so in summary and return no results.
+END your answer with ONLY a JSON object (no other text after it) shaped exactly like:
+{"summary":"…","results":[{"store":"…","where":"local","price":38.97,"shipping":"…","delivery":"…","stock":"…","url":"https://…","note":"…","best":true}]}`;
+    const ask = `ITEM: ${item}
+PART #: ${String(body.partNo || "").slice(0, 80)}
+HOW MANY: ${Number(body.qty) || 1}
+USUAL SUPPLIER: ${String(body.supplier || "").slice(0, 100)}
+LINK WE HAD: ${String(body.link || "").slice(0, 300)}
+NOTES: ${String(body.note || "").slice(0, 300)}
+FOR MACHINE: ${String(body.equipment || "").slice(0, 100)}
+HISTORY (what we paid before): ${JSON.stringify(Array.isArray(body.history) ? body.history.slice(0, 5) : []).slice(0, 1200)}
+FAVORITES: ${JSON.stringify(Array.isArray(body.favorites) ? body.favorites.slice(0, 10) : []).slice(0, 600)}
+TODAY: ${String(body.today || "").slice(0, 10)}`;
+    const client = new Anthropic({ apiKey: key });
+    const tool = deep
+      ? { type: "web_search_20260209", name: "web_search", max_uses: 8, user_location: { type: "approximate", city: "Portland", region: "Oregon", country: "US", timezone: "America/Los_Angeles" } }
+      : { type: "web_search_20250305", name: "web_search", max_uses: 4, user_location: { type: "approximate", city: "Portland", region: "Oregon", country: "US", timezone: "America/Los_Angeles" } };
+    // deno-lint-ignore no-explicit-any
+    const messages: any[] = [{ role: "user", content: ask }];
+    let cost = 0, searches = 0;
+    try {
+      // deno-lint-ignore no-explicit-any
+      let res: any;
+      for (let turn = 0; turn < 4; turn++) {   // web search can pause a long turn: send it back to let it finish
+        // deno-lint-ignore no-explicit-any
+        res = await client.messages.create({ model, max_tokens: 4000, system: PRICE_SYSTEM, tools: [tool as any], messages });
+        cost += costOf(res.usage, model);
+        searches += res.usage?.server_tool_use?.web_search_requests || 0;
+        if (res.stop_reason !== "pause_turn") break;
+        messages.push({ role: "assistant", content: res.content });
+      }
+      cost += searches * 0.01;
+      const after = await usageNow();
+      await putRow("ai_usage", { month: after.month, cost: after.cost + cost, calls: after.calls + 1 });
+      if (res.stop_reason === "refusal") return reply({ error: "The price search couldn't look this one up." });
+      // deno-lint-ignore no-explicit-any
+      const text = res.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+      const m = text.match(/\{[\s\S]*\}\s*$/) || text.match(/\{[\s\S]*"results"[\s\S]*\}/);
+      if (!m) return reply({ summary: text.trim().slice(0, 400), results: [], cost, searches });
+      // deno-lint-ignore no-explicit-any
+      let j: any; try { j = JSON.parse(m[0].replace(/^[^{]*/, "")); } catch { return reply({ summary: "The search answered in a way the CRM couldn't read. Try again.", results: [], cost, searches }); }
+      // deno-lint-ignore no-explicit-any
+      const results = (Array.isArray(j.results) ? j.results : []).filter((r: any) => /^https?:\/\//.test(String(r?.url || ""))).slice(0, 6).map((r: any) => ({
+        store: String(r.store || "").slice(0, 80), where: r.where === "local" ? "local" : "online",
+        price: typeof r.price === "number" ? r.price : (Number(String(r.price || "").replace(/[$,]/g, "")) || ""),
+        shipping: String(r.shipping || "").slice(0, 80), delivery: String(r.delivery || "").slice(0, 60), stock: String(r.stock || "").slice(0, 80),
+        url: String(r.url).slice(0, 600), note: String(r.note || "").slice(0, 160), best: !!r.best,
+      }));
+      return reply({ summary: String(j.summary || "").slice(0, 500), results, cost, searches, model });
+    } catch (err) {
+      if (err instanceof Anthropic.RateLimitError) return reply({ error: "The assistant is busy, try again in a moment." }, 429);
+      if (err instanceof Anthropic.APIError) return reply({ error: `Price search error ${err.status}` }, 502);
+      return reply({ error: "Price search error" }, 500);
+    }
+  }
+
   if (body.mode !== "scan") return reply({ error: "Unknown mode" }, 400);
   const mediaType = String(body.mediaType || "");
   const data = String(body.data || "");
