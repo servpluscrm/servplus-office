@@ -655,7 +655,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   const rep = repeatCount(p.item, p.id);
   const btns = [];   // ✏️ Edit is gone: the request box is typed into right in the window (owner 2026-12-02); 'edit' still works as a pick
   if (p.status === 'pending') btns.push({ label: 'Send to owner', value: 'owner' }, { label: '✗ Decline', cls: 'red', value: 'decline' }, { label: '✓ Approve', cls: 'ok', value: 'approve' });
-  if (p.status === 'approved') btns.push({ label: '🏪 Bought it at the store', cls: 'ok', value: 'store' }, { label: '🛒 Ordered it', cls: 'pri', value: 'order' });
+  if (p.status === 'approved') btns.push({ label: p.pickup ? '🚚 Pick-up: ' + (p.pickup.store || 'details') : '🚚 Approved for pick up', cls: 'pick', value: 'pickup' }, { label: '🏪 Bought it at the store', cls: 'ok', value: 'store' }, { label: '🛒 Ordered it', cls: 'pri', value: 'order' });
   if (p.status === 'ordered' && p.problem) btns.push({ label: '🛒 Ordered a new one', cls: 'pri', value: 'order' });
   else if (p.status === 'ordered') btns.push({ label: '📦 Mark received', cls: 'pri', value: 'receive' });
   const got = pick || await purFileWin(p, btns, st, rep);
@@ -691,6 +691,7 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   }
   if (a === 'approve' && side && side.price) when = { ...side };
   else if (a === 'approve' && purNeedsPrice(p)) { when = await purPriceAsk(p); if (!when) return; when.qty = Number(when.qty) || Number(p.qty) || 1; }
+  if (a === 'pickup' && side) return purSetPickup(p, side);
   if (a === 'owner' && side) return apSave(side, { purchaseId: p.id });
   if (a === 'owner') return apNew({ title: p.item + (p.qty > 1 ? ' × ' + p.qty : ''), kind: 'Purchase', detail: [p.partNo ? 'Part # ' + p.partNo : '', p.equipment].filter(Boolean).join(' · '), amount: purTotal(p), supplier: p.supplier || '', link: p.link || '', purchaseId: p.id });
   const words = { approve: ['Approve this purchase?', 'Approve'], decline: ['Decline this purchase?', 'Decline'], order: ['Mark it as ordered?', 'Yes, ordered'], receive: ['Mark it as received?', 'Yes, received'], store: ['Bought it at the store?', 'Yes, it’s done'] }[a];
@@ -833,6 +834,7 @@ function purFileHtml(p, st, rep, busy, d) {
       </div>
     <div class="pf-edbar${d && pfDirty(p, d) ? ' on' : ''}"><button class="btn sm" data-pf-undo>Undo</button><button class="btn pri sm" data-pf-save>💾 Save changes</button></div>
     ${p.problem ? `<div class="alert red" style="margin:8px 0 0">⚠ ${p.problem === 'damaged' ? 'Came damaged' : 'Wrong part'}${p.problemBy ? ' · ' + esc(p.problemBy) : ''}${p.problemNote ? ': ' + esc(p.problemNote) : ''}</div>` : ''}
+    ${p.pickup && p.status === 'approved' ? `<div class="alert pfk" style="margin:8px 0 0">🚚 <b>Approved for pick up</b> at ${esc(p.pickup.store)}${p.pickup.address ? ` · <a href="${esc(mapHref(p.pickup.address))}" target="_blank" rel="noopener">${esc(p.pickup.address)}</a>` : ''}${p.pickup.who ? ` · ${esc(p.pickup.who)} goes` : ''}${p.pickup.note ? `<div class="small">${esc(p.pickup.note)}</div>` : ''}</div>` : ''}
     ${rep ? `<div class="alert amb" style="margin:8px 0 0">🔁 Ordered ${rep}× in the last 30 days.</div>` : ''}
     ${p.photo ? `<img class="pf-pic" ${picAttr(p.photo)}>` : ''}${docPreviewHtml(p)}<button class="pf-del" data-pf-del>🗑 Delete this request</button></div>`;
   const mid = `<div class="pf-box pf-bef" data-rs="bef" ${pfRs('bef')}><div class="pf-h">🕘 Bought before${hist.length ? ` · ${hist.length} time${hist.length > 1 ? 's' : ''}` : ''}</div>
@@ -1012,6 +1014,7 @@ async function purGroupSync(force) {
 // what's on it can be read or copied while filling this in (owner 2026-12-02). The panel's button is the check (one window).
 function pfSideClose(bg) { bg.querySelector('.pf-drawer')?.remove(); bg.classList.remove('pf-side-on'); }
 function pfSideOpen(bg, p, kind, onDone) {
+  if (kind === 'pickup') return pfPickupSide(bg, p, onDone);
   pfSideClose(bg);
   const qty = Number(p.qty) || 1, needPrice = kind === 'approve' && purNeedsPrice(p);
   const inp = (name, label, val, extra = '') => `<label class="pfd-f"><span>${label}</span><input name="${name}" value="${esc(val ?? '')}" ${extra}></label>`;
@@ -1082,7 +1085,7 @@ function purFileWin(p, btns, st, rep) {
       if (b) {
         if (dirty() && !(await pfSaveDraft(p, d))) return; d = null;   // an action button keeps the typing first
         const val = btns[+b.dataset.i].value;
-        if (val === 'owner' || val === 'approve') { return pfSideOpen(bg, p, val, v => done({ a: val, v })); }   // a panel from the side, the request stays in view (owner 2026-12-02)
+        if (val === 'owner' || val === 'approve' || val === 'pickup') { return pfSideOpen(bg, p, val, v => done({ a: val, v })); }   // a panel from the side, the request stays in view (owner 2026-12-02)
         return done(val);
       }
       if (e.target.closest('[data-pf-side-x]')) return pfSideClose(bg);
@@ -1722,3 +1725,53 @@ function toHistHtml(all) {
       ${t.kind ? `<div class="muted small">${esc(t.kind)}</div>` : ''}</div>`).join('') || '<div class="small muted">No finished time off yet.</div>'}</div></div>`;
 }
 document.addEventListener('change', e => { const s = e.target.closest?.('[data-to-who]'); if (!s) return; TO.who = s.value; render(); });
+// 📍 An address → a map link (Apple Maps on iPhone / iPad, Google Maps elsewhere), opens in a new tab
+function mapHref(a) { const q = encodeURIComponent(String(a || '').trim()); return /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'https://maps.apple.com/?q=' + q : 'https://www.google.com/maps/search/?api=1&query=' + q; }
+
+// 🚚 Approved for pick up (owner 2026-12-02: "sometimes the office doesn't get it and wants the guy to go get it himself;
+// sometimes it's ordered and sometimes the office picks it up"): the office says where to get it; the address comes
+// from the supplier's contact (a typed address goes on that contact when it has none). The guys see "🚚 Approved to go
+// get it" on the supplies QR page's Check status / Picked up with the place, address (map link), number and note.
+// p.pickup = { store, address, phone, who, note, at, by }; the request stays Approved until someone picks it up.
+function purSupContact(name) { return name ? (typeof contacts === 'function' ? contacts() : db.contacts || []).find(c => c.section === 'suppliers' && norm(ctTitle(c)) === norm(name)) : null; }
+function pfPickupSide(bg, p, onDone) {
+  pfSideClose(bg);
+  const k = p.pickup || {}, store = k.store || p.supplier || '', c = purSupContact(store);
+  const inp = (name, label, val, extra = '') => `<label class="pfd-f"><span>${label}</span><input name="${name}" value="${esc(val ?? '')}" ${extra}></label>`;
+  const dr = document.createElement('div'); dr.className = 'pf-drawer'; dr.setAttribute('role', 'dialog');
+  dr.innerHTML = `<div class="pfd-head"><b>🚚 Approved for pick up</b><button class="modal-x" data-pf-side-x>✕</button></div>
+    <div class="pfd-body"><div class="pfd-sum"><b>${esc(p.item)}</b>${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}<div class="muted small">The guys see this on the supplies QR page as “🚚 Approved to go get it”, with where to go.</div></div>
+      ${inp('store', 'Where to pick it up *', store, 'list="pfdSupList" placeholder="Store or supplier"')}<datalist id="pfdSupList">${pfSuppliers().map(s => `<option value="${esc(s)}">`).join('')}</datalist>
+      ${inp('address', 'Address', k.address || c?.address || '', 'placeholder="Fills in from the contact"')}<div class="pfd-hint" data-pfd-addr></div>
+      ${inp('phone', 'Their number', k.phone || c?.phone || '', 'placeholder="Optional"')}
+      ${inp('who', 'Who should go get it', k.who || '', 'placeholder="Optional, anyone if empty"')}
+      <label class="pfd-f"><span>Note for the guy</span><textarea name="note" rows="3" placeholder="e.g. It’s under ServPlus, order #12345. Pickup desk in the back.">${esc(k.note || '')}</textarea></label>
+      ${p.pickup ? '<button type="button" class="pf-del" data-pfd-off>Take it off pick up</button>' : ''}<div class="pfd-err"></div></div>
+    <div class="pfd-foot"><button class="btn" data-pf-side-x>Cancel</button><button class="btn pick" data-pfd-go>🚚 ${p.pickup ? 'Save pick-up' : 'Approve for pick up'}</button></div>`;
+  bg.appendChild(dr); bg.classList.add('pf-side-on');
+  const el = n => dr.querySelector(`[name="${n}"]`), hint = dr.querySelector('[data-pfd-addr]');
+  let autoA = el('address').value, autoP = el('phone').value;
+  const showHint = () => { const ct = purSupContact(el('store').value.trim()); hint.textContent = !ct ? (el('store').value.trim() ? 'Not in Contacts yet. Type the address here.' : '') : ct.address ? `From ${ctTitle(ct)} in Contacts` : `${ctTitle(ct)} has no address in Contacts yet. What you type here is saved there.`; };
+  el('store').addEventListener('input', () => {
+    const ct = purSupContact(el('store').value.trim());
+    if (el('address').value === autoA) { autoA = ct?.address || ''; el('address').value = autoA; }
+    if (el('phone').value === autoP) { autoP = ct?.phone || ''; el('phone').value = autoP; }
+    showHint();
+  });
+  showHint();
+  dr.querySelector('[data-pfd-off]')?.addEventListener('click', () => onDone({ off: true }));
+  dr.querySelector('[data-pfd-go]').addEventListener('click', () => {
+    if (!el('store').value.trim()) { dr.querySelector('.pfd-err').textContent = 'Type where to pick it up.'; return el('store').focus(); }
+    onDone({ store: el('store').value.trim(), address: el('address').value.trim(), phone: el('phone').value.trim(), who: el('who').value.trim(), note: dr.querySelector('[name="note"]').value.trim() });
+  });
+  setTimeout(() => el(store ? 'note' : 'store')?.focus(), 60);
+}
+async function purSetPickup(p, v) {
+  if (v.off) { delete p.pickup; await saveDb(); render(); toast('Taken off pick up'); return; }
+  p.pickup = { ...v, at: Date.now(), by: window.officeCloud?.name?.() || 'Office' };
+  if (!p.supplier) p.supplier = v.store;
+  const c = purSupContact(v.store);
+  if (c && !c.address && v.address) c.address = v.address;        // the contact learns the address once
+  if (c && !c.phone && v.phone) c.phone = v.phone;
+  await saveDb(); render(); toast('🚚 Approved for pick up at ' + v.store);
+}

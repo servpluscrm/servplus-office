@@ -85,6 +85,7 @@ function ctFields(sec) {
     { name: 'phone', label: 'Number', type: 'tel', half: true },
     { name: 'email', label: 'Email', type: 'email', half: true },
     { name: 'website', label: 'Website', placeholder: 'lesschwab.com' },
+    { name: 'address', label: 'Address', placeholder: 'Street, city (where to pick things up)' },
     { name: 'notes', label: 'Notes', type: 'textarea' },
     { name: 'important', label: 'Important', type: 'check', text: '⭐ Mark as important (shows first)' }
   ];
@@ -233,6 +234,7 @@ function ctDrawFile() {
         ${row('👤', 'Point of contact', c.name && c.name !== c.company ? esc(c.name) : '')}
         ${row('📞', 'Number', c.phone ? `<a href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}">${esc(ctPhoneFmt(c.phone))}</a>` : '')}
         ${row('✉️', 'Email', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '')}
+        ${row('📍', 'Address', c.address ? `<a href="${esc(mapHref(c.address))}" target="_blank" rel="noopener">${esc(c.address)}</a>` : '')}
         ${row('🌐', 'Website', c.website ? `<a href="${esc(ctWebHref(c.website))}" target="_blank" rel="noopener">${esc(ctWebShow(c.website))}</a>` : '')}
         ${c.notes ? `<div class="ctf-notes">${esc(c.notes)}</div>` : ''}</div>
       <h4 class="ctf-h">What they’re involved in <span class="pill gry">${total}</span></h4>
@@ -265,6 +267,7 @@ views.contacts = {
         ${c.phone ? `<div class="ct-l">📞 <a href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}" data-stop>${esc(ctPhoneFmt(c.phone))}</a></div>` : ''}
         ${c.email ? `<div class="ct-l">✉️ <a href="mailto:${esc(c.email)}" data-stop>${esc(c.email)}</a></div>` : ''}
         ${c.website ? `<div class="ct-l">🌐 <a href="${esc(ctWebHref(c.website))}" target="_blank" rel="noopener" data-stop>${esc(ctWebShow(c.website))}</a></div>` : ''}
+        ${c.address ? `<div class="ct-l">📍 <a href="${esc(mapHref(c.address))}" target="_blank" rel="noopener" data-stop>${esc(c.address)}</a></div>` : ''}
         <div class="ct-inv ${prev ? '' : 'none'}">${prev || 'Nothing in the CRM yet'}</div>
       </div>`;
     };

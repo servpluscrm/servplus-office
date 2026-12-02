@@ -187,6 +187,7 @@ async function statusDoor(sb: any, body: any) {
     id: p.id, item: p.item, qty: p.qty || 1, by: p.by || "", at: p.at || 0, status: p.status || "pending", store: !!p.store, machine: p.equipId ? p.equipment || "a machine" : "",
     approvedAt: p.approvedAt || 0, askedOwnerAt: p.askedOwnerAt || 0, orderedAt: p.orderedAt || 0, eta: p.eta || "", tracking: p.tracking || "",
     receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || "", pickedUp: !!p.pickedUp, pickupSent: picked[p.id] || "", problem: p.problem || "", supplier: p.supplier || "",
+    pickup: p.status === "approved" && p.pickup ? { store: p.pickup.store || "", address: p.pickup.address || "", phone: p.pickup.phone || "", who: p.pickup.who || "", note: p.pickup.note || "" } : null,
   }));
   const sent = waiting.filter((r: any) => r.values?.act !== "pickup").map((r: any) => ({ id: "qr_" + r.id, item: r.values?.item || "", qty: r.values?.qty || 1, by: r.name, at: r.at, status: "sent" }));
   return reply({ list: [...sent, ...list] });
