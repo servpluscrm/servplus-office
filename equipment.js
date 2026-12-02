@@ -146,9 +146,9 @@ views.shop = {
     const col = (k, ico, name, cls, empty) => `<div class="card eq-col">${cardHead(ico, name, `<span class="pill ${cls}">${cols[k].length}</span>`)}
       ${cols[k].map(e => eqTile(e, k)).join('') || `<div class="empty">${empty}</div>`}</div>`;
     return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="manWin">📘 Owner manuals</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
-      <div class="eq-toprow">${bar}${wline}</div>${eqSitesHtml()}
+      <div class="eq-toprow">${bar}${wline}</div>${equipBudgetCard()}${eqSitesHtml()}
       <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('buy', '🛒', 'Needs parts bought', 'amb', 'No parts to buy.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts bought and on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
-      <div class="small muted" style="margin-top:8px">Parts are ordered right here in each machine’s file (not on Purchase Requests); they still count in the weekly shop budget. The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
+      <div class="small muted" style="margin-top:8px">Parts are ordered right here in each machine’s file (not on Purchase Requests) and count in the weekly equipment budget (Management → Budgets). The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
   }
 };
 
@@ -401,9 +401,9 @@ async function eqPartNew(e, pre = {}) {
   ], { qty: 1, by: 'Office Manager', ...pre }, { saveLabel: 'Add part request' });
   if (!v) return;
   v.qty = Number(v.qty) || 1;
-  const w = shopWeek(), cost = (v.price || 0) * v.qty;
-  const lines = [`📦 <b>${esc(v.item)}</b>${v.qty > 1 ? ' × ' + v.qty : ''}${cost ? ' · ' + money(cost) : ''}`, 'For ' + esc(e.name) + (e.serial ? ' · S/N ' + esc(e.serial) : ''), 'It shows in this machine’s file to be ordered (it counts in the weekly shop budget).'];
-  if (cost && w.left - cost < 0) lines.push(`⚠️ This puts this week over the ${money(w.budget)} shop budget.`);
+  const cost = (v.price || 0) * v.qty;
+  const lines = [`📦 <b>${esc(v.item)}</b>${v.qty > 1 ? ' × ' + v.qty : ''}${cost ? ' · ' + money(cost) : ''}`, 'For ' + esc(e.name) + (e.serial ? ' · S/N ' + esc(e.serial) : ''), 'It shows in this machine’s file to be ordered (it counts in the weekly equipment budget).'];
+  lines.push(...purBudgetLines({ equipId: e.id }, cost));
   if (!(await sure('Ask for this part?', lines, 'Yes, send it'))) return;
   db.purchases.push({ id: uid(), ...v, equipment: e.name, equipId: e.id, repairId: e.repairId, status: 'pending', at: Date.now() });
   await saveDb(); render(); toast('✓ Part request added to the machine');

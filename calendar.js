@@ -181,7 +181,7 @@ async function calRuleOpen(k, day) {
   if (k === 'shop') {
     const w = shopWeek(day);
     title = '🛒 Purchasing day · ' + nice;
-    html = `<div class="tfw">${row('📅 Budget week', `Fri ${fmtDay(w.from)} – Thu ${fmtDay(w.to, true)}`)}${row('💰 Weekly budget', money(w.budget))}${row('🛒 Bought this week', money(w.spent))}${row('⏳ Waiting to be bought', money(w.pending))}${row(w.left < 0 ? '⚠ Over budget' : '✓ Left', `<span style="color:${w.left < 0 ? 'var(--bad, #dc2626)' : '#047857'}">${money(Math.abs(w.left))}</span>`)}</div>
+    html = `<div class="tfw">${row('📅 Budget week', `Fri ${fmtDay(w.from)} – Thu ${fmtDay(w.to, true)}`)}${row('💰 Purchase budget', w.budget == null ? w.pct + '% of collected' : money(Math.floor(w.budget)) + ' (' + w.pct + '% of ' + money(Math.round(w.collected)) + ')')}${row('🛒 Bought this week', money(w.spent))}${row('⏳ Waiting to be bought', money(w.pending))}${w.left == null ? '' : row(w.left < 0 ? '⚠ Over budget' : '✓ Left', `<span style="color:${w.left < 0 ? 'var(--bad, #dc2626)' : '#047857'}">${money(Math.abs(Math.round(w.left)))}</span>`)}</div>
       <div class="tfw-sec" style="margin-top:12px"><b>Open requests (${w.open.length})</b></div>${calPurRows(w.open) || '<div class="muted small">No open shop requests.</div>'}
       ${w.bought.length ? `<div class="tfw-sec" style="margin-top:12px"><b>Bought this week (${w.bought.length})</b></div>${calPurRows(w.bought)}` : ''}`;
     btns = [{ label: 'Close', value: null }, { label: '+ New purchase request', cls: 'pri', value: 'new' }];

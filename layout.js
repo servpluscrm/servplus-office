@@ -42,9 +42,11 @@ function layApply() {
   }
   const order = st.order || [];
   info.sort((a, b) => {
-    const ia = order.indexOf(a.k), ib = order.indexOf(b.k);
-    if (ia === -1 && ib === -1) return 0;
-    if (ia === -1) return 1; if (ib === -1) return -1;
+    // A box new to a saved layout goes last, unless it is marked data-lay-first (then it goes on top)
+    const pos = (x, i) => i !== -1 ? i : x.c.dataset.layFirst ? -1 : null;
+    const ia = pos(a, order.indexOf(a.k)), ib = pos(b, order.indexOf(b.k));
+    if (ia === null && ib === null) return 0;
+    if (ia === null) return 1; if (ib === null) return -1;
     return ia - ib;
   });
   info.forEach(({ c, k, span }) => {

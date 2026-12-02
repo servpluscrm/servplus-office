@@ -1275,3 +1275,10 @@ body.req-page { background: #f1f5f9; display: block; }
 .pur-tile.pur-dragging { opacity: .45; }
 body.pur-drag-on .eq-col[data-pur-col] { transition: background .12s, box-shadow .12s; }
 .eq-col.pur-over { background: var(--brand-soft); box-shadow: inset 0 0 0 2.5px var(--brand); }
+/* Equipment budget card (2026-12-02) */
+.eqb-bar { position: relative; height: 22px; border-radius: 11px; background: #eef2f7; margin-top: 12px; overflow: hidden; }
+.eqb-fill { height: 100%; border-radius: 11px; }
+.eqb-fill.grn { background: #10b981; } .eqb-fill.amb { background: #f59e0b; } .eqb-fill.red { background: #ef4444; }
+.eqb-mark { position: absolute; top: 0; bottom: 0; border-left: 2px dashed #334155; }
+.eqb-under { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted, #64748b); margin-top: 6px; }
+.bset { display: grid; gap: 8px; } .bset > div { display: flex; flex-direction: column; } .bset span { font-size: 13px; color: var(--muted, #64748b); } .bset b { font-size: 17px; }

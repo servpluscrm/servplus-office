@@ -71,7 +71,8 @@ const BACKUP_ROLES = [
 
 function migrate() {
   db.settings ||= {};
-  db.settings.weeklyBudget ??= 500;
+  db.settings.weeklyBudget ??= 500;   // old single budget, no longer used (2026-12-02)
+  db.settings.purPct ??= 15; db.settings.equipLow ??= 500; db.settings.equipHigh ??= 700;
   db.settings.workday ||= DEFAULT_WORKDAY.map(t => ({ id: uid(), text: t }));
   db.settings.backups ||= {};
   db.purchases ||= [];
@@ -301,15 +302,45 @@ function purTotal(p) { return (Number(p.price) || 0) * (Number(p.qty) || 1); }
 // Equipment parts (equipId) are their own thing (owner 2026-12-02: "these are 2 different things"): they live in the
 // machine file on the Equipment page, NOT on Purchase Requests. They still count in the weekly shop budget.
 function purShop(p) { return !p.equipId; }
-function shopWeek(s = today()) {
+// Two budgets (owner 2026-12-02, Option 1; numbers in Management → Budgets because "sometimes it does change"):
+//   Purchase Requests = a share (db.settings.purPct, 15%) of what was COLLECTED that Fri–Thu week (read from the
+//   ServPlus CRM through stats.js; grows as money comes in). Equipment parts (equipId) = their own $500–$700 a week
+//   (db.settings.equipLow / equipHigh).
+function purWeekBase(s, keep) {
   const from = weekStart(s), to = weekEnd(s);
   const inWeek = p => p.orderedAt && ymd(p.orderedAt) >= from && ymd(p.orderedAt) <= to;
-  const bought = db.purchases.filter(p => ['ordered', 'received'].includes(p.status) && inWeek(p));
-  const open = db.purchases.filter(p => ['pending', 'owner', 'approved'].includes(p.status));
-  const budget = Number(db.settings.weeklyBudget) || 0;
-  const spent = bought.reduce((a, p) => a + purTotal(p), 0);
-  const pending = open.reduce((a, p) => a + purTotal(p), 0);
-  return { from, to, budget, spent, pending, left: budget - spent - pending, bought, open };
+  const bought = db.purchases.filter(p => keep(p) && ['ordered', 'received'].includes(p.status) && inWeek(p));
+  const open = db.purchases.filter(p => keep(p) && ['pending', 'owner', 'approved'].includes(p.status));
+  const spent = bought.reduce((a, p) => a + purTotal(p), 0), pending = open.reduce((a, p) => a + purTotal(p), 0);
+  return { from, to, bought, open, spent, pending };
+}
+// What was collected in the budget week (null = not known yet: not online / still loading)
+function purCollected(from, to) {
+  if (typeof stData === 'undefined' || !stData || typeof stMaster !== 'function') { if (typeof spendEnsure === 'function') spendEnsure(); return null; }
+  const a = dayOf(from), b = dayOf(to); b.setDate(b.getDate() + 1);
+  try { return stMaster(a, b).collected || 0; } catch { return null; }
+}
+function shopWeek(s = today()) {
+  const w = purWeekBase(s, purShop);
+  const pct = Number(db.settings.purPct) || 0, collected = purCollected(w.from, w.to);
+  const budget = collected == null ? null : Math.round(collected * pct) / 100;
+  return { ...w, pct, collected, budget, left: budget == null ? null : budget - w.spent - w.pending };
+}
+function equipWeek(s = today()) {
+  const w = purWeekBase(s, p => !purShop(p));
+  const low = Number(db.settings.equipLow) || 0, high = Number(db.settings.equipHigh) || low;
+  return { ...w, low, high, budget: high, left: high - w.spent - w.pending, toLow: low - w.spent - w.pending };
+}
+// "Are you sure?" lines for spending this amount (p = the request, or { equipId } for a new part)
+function purBudgetLines(p, amount) {
+  if (!(amount > 0)) return [];
+  if (!purShop(p)) {
+    const w = equipWeek(), used = w.spent + w.pending + (p.id && w.open.includes(p) ? 0 : amount);
+    return used > w.high ? [`⚠️ This puts equipment over the ${money(w.high)} weekly top (${money(used)}).`] : used > w.low ? [`🔧 Equipment this week will be ${money(used)}: past the ${money(w.low)} target, under the ${money(w.high)} top.`] : [];
+  }
+  const w = shopWeek(); if (w.budget == null) return [];
+  const used = w.spent + w.pending + (p.id && w.open.includes(p) ? 0 : amount);
+  return used > w.budget ? [`⚠️ This puts this week over the purchase budget (${w.pct}% of ${money(w.collected)} collected = ${money(w.budget)}).`] : [];
 }
 // How many times this item was ordered in the last 30 days
 function repeatCount(item, notId) {
@@ -360,22 +391,41 @@ views.dashboard = {
 };
 function budgetCard() {
   const w = shopWeek();
-  const over = w.left < 0;
-  const pct = n => w.budget ? Math.round(n / w.budget * 100) : 0;
-  const total = Math.max(w.budget, w.spent + w.pending) || 1;
-  const seg = (n, cls, txt) => n > 0 ? `<div class="${cls}" style="width:${n / total * 100}%" title="${esc(txt)}">${esc(txt)}</div>` : '';
-  return `<div class="card">${cardHead('🛒', 'Weekly Shop Budget', `<span class="week-lbl">📅 Fri, ${fmtDay(w.from)} – Thu, ${fmtDay(w.to)}</span>`)}
-    <div class="bud-boxes">
-      <div class="bud-box"><div class="lbl">Weekly budget</div><div class="num">${money(w.budget)}</div></div>
+  const head = cardHead('🛒', 'This week’s purchase budget', `<span class="week-lbl">📅 Fri, ${fmtDay(w.from)} – Thu, ${fmtDay(w.to)}</span>`);
+  const used = w.spent + w.pending;
+  if (w.budget == null) return `<div class="card">${head}
+    <div class="bud-boxes"><div class="bud-box"><div class="lbl">Budget</div><div class="num">${w.pct}% of collected</div></div>
       <div class="bud-box b-buy"><div class="lbl">Purchased</div><div class="num">${money(w.spent)}</div></div>
-      <div class="bud-box b-pen"><div class="lbl">Pending</div><div class="num">${money(w.pending)}</div></div>
-      <div class="bud-box ${over ? 'b-over' : 'b-left'}"><div class="lbl">${over ? 'Over budget after pending' : 'Remaining after pending'}</div><div class="num">${money(Math.abs(w.left))}</div></div>
+      <div class="bud-box b-pen"><div class="lbl">Pending</div><div class="num">${money(w.pending)}</div></div></div>
+    <div class="small muted" style="margin-top:8px">${window.officeCloud ? '⏳ Loading this week’s collected money from the ServPlus CRM…' : 'The budget shows once you’re signed in online (it reads what was collected in the ServPlus CRM).'}</div></div>`;
+  const over = w.left < 0;
+  const total = Math.max(w.budget, used) || 1;
+  const pct = n => w.budget ? Math.round(n / w.budget * 100) : 0;
+  const seg = (n, cls, txt) => n > 0 ? `<div class="${cls}" style="width:${n / total * 100}%" title="${esc(txt)}">${esc(txt)}</div>` : '';
+  return `<div class="card">${head}
+    <div class="bud-boxes">
+      <div class="bud-box"><div class="lbl">Collected this week</div><div class="num">${money(Math.round(w.collected))}</div></div>
+      <div class="bud-box b-buy"><div class="lbl">Budget (${w.pct}%)</div><div class="num">${money(Math.floor(w.budget))}</div></div>
+      <div class="bud-box b-pen"><div class="lbl">Bought + pending</div><div class="num">${money(used)}</div></div>
+      <div class="bud-box ${over ? 'b-over' : 'b-left'}"><div class="lbl">${over ? 'Over budget' : 'Left'}</div><div class="num">${money(over ? Math.ceil(-w.left) : Math.floor(w.left))}</div></div>
     </div>
-    <div class="bud-bar">${seg(w.spent, 'bb-buy', `${money(w.spent)} purchased (${pct(w.spent)}%)`)}${seg(w.pending, 'bb-pen', `${money(w.pending)} pending (${pct(w.pending)}%)`)}${over ? '' : seg(w.left, 'bb-left', `${money(w.left)} left (${pct(w.left)}%)`)}</div>
-    ${over ? `<div class="alert red" style="margin:10px 0 0">Buying everything pending puts this week ${money(-w.left)} over the ${money(w.budget)} budget.</div>` : ''}
-    ${(() => { const pt = w.bought.concat(w.open).filter(p => !purShop(p)).reduce((a, p) => a + purTotal(p), 0); return pt ? `<div class="small muted" style="margin-top:8px">🔧 Includes ${money(pt)} of equipment parts (those are handled on the Equipment page).</div>` : ''; })()}
+    <div class="bud-bar">${seg(w.spent, 'bb-buy', `${money(w.spent)} bought (${pct(w.spent)}%)`)}${seg(w.pending, 'bb-pen', `${money(w.pending)} pending (${pct(w.pending)}%)`)}${over ? '' : seg(w.left, 'bb-left', `${money(Math.floor(w.left))} left (${pct(w.left)}%)`)}</div>
+    ${over ? `<div class="alert red" style="margin:10px 0 0">Buying everything pending puts this week ${money(Math.ceil(-w.left))} over the budget (${w.pct}% of ${money(Math.round(w.collected))} collected).</div>`
+      : `<div class="alert amb" style="margin:10px 0 0">The budget grows as more money is collected during the week.</div>`}
     ${typeof spendBudgetLine === 'function' ? spendBudgetLine(w.pending) : ''}
   </div>`;
+}
+// Equipment page: parts only, $500 target / $700 top a week
+function equipBudgetCard() {
+  const w = equipWeek(), used = w.spent + w.pending, top = Math.max(w.high, used) || 1;
+  const cls = used > w.high ? 'red' : used > w.low ? 'amb' : 'grn';
+  const msg = used > w.high ? `🛑 ${money(used - w.high)} over the ${money(w.high)} top this week.`
+    : used > w.low ? `Past the ${money(w.low)} target · ${money(w.high - used)} until the ${money(w.high)} top.`
+    : `${money(w.low - used)} until ${money(w.low)} · ${money(w.high - used)} until the ${money(w.high)} top.`;
+  return `<div class="card eqb-card" data-lay-first="1">${cardHead('🔧', 'This week’s equipment budget', `<span class="week-lbl">${money(w.low)} – ${money(w.high)} · Fri, ${fmtDay(w.from)} – Thu, ${fmtDay(w.to)}</span>`)}
+    <div class="eqb-bar"><div class="eqb-fill ${cls}" style="width:${Math.min(100, used / top * 100)}%"></div><div class="eqb-mark" style="left:${w.low / top * 100}%" title="${money(w.low)} target"></div></div>
+    <div class="eqb-under"><span>${money(w.spent)} bought + ${money(w.pending)} pending = <b>${money(used)}</b></span><span>${money(w.low)} target · ${money(w.high)} top</span></div>
+    <div class="alert ${cls}" style="margin:10px 0 0">${msg}</div></div>`;
 }
 function approvalsCard() {
   const list = pendingApprovals();
@@ -571,7 +621,7 @@ async function purNew(pre) {
   const w = shopWeek();
   const lines = [`<b>${esc(v.item)}</b>${v.qty > 1 ? ' × ' + v.qty : ''} · ${money((v.price || 0) * v.qty)}`];
   if (rep) lines.push(`🔁 <b>Ordered ${rep} time${rep > 1 ? 's' : ''} in the last 30 days.</b> Check the shop before ordering more.`);
-  if (w.left - (v.price || 0) * v.qty < 0) lines.push(`⚠️ This puts this week over the ${money(w.budget)} budget.`);
+  lines.push(...purBudgetLines({}, (v.price || 0) * v.qty));
   if (typeof spendWarnLines === 'function') lines.push(...spendWarnLines((v.price || 0) * v.qty));
   if (!(await sure('Add this purchase request?', lines))) return;
   db.purchases.push({ id: uid(), ...v, status: 'pending', at: Date.now() });
@@ -620,8 +670,8 @@ async function purOpen(id, pick) {   // pick = do that action straight away (the
   }
   if (a === 'owner') return apNew({ title: p.item + (p.qty > 1 ? ' × ' + p.qty : ''), kind: 'Purchase', detail: [p.supplier, p.equipment].filter(Boolean).join(' · '), amount: purTotal(p), purchaseId: p.id });
   const words = { approve: ['Approve this purchase?', 'Approve'], decline: ['Decline this purchase?', 'Decline'], order: ['Mark it as ordered?', 'Yes, ordered'], receive: ['Mark it as received?', 'Yes, received'], store: ['Bought it at the store?', 'Yes, it’s done'] }[a];
-  const extra = (a === 'order' || a === 'store') && shopWeek().spent + purTotal(p) > shopWeek().budget ? [`⚠️ This week will be over the ${money(shopWeek().budget)} budget.`] : [];
-  if ((a === 'approve' || a === 'order' || a === 'store') && typeof spendWarnLines === 'function') extra.push(...spendWarnLines(purTotal(p), p.status === 'pending' ? p.id : null));
+  const extra = a === 'order' || a === 'store' || a === 'approve' ? purBudgetLines(p, when && when.price !== '' ? when.price * (Number(p.qty) || 1) : purTotal(p)) : [];
+  if (purShop(p) && (a === 'approve' || a === 'order' || a === 'store') && typeof spendWarnLines === 'function') extra.push(...spendWarnLines(purTotal(p), p.status === 'pending' ? p.id : null));
   const whenLine = !when ? [] : a === 'store' ? [`🏪 ${esc(when.supplier || 'Store')}${when.boughtBy ? ' · bought by ' + esc(when.boughtBy) : ''} · goes straight to Done`] : [when.eta ? '📅 Coming ' + fmtDay(when.eta, true) : '📅 No delivery date yet'];
   if (!(await sure(words[0], [`${esc(p.item)} · ${money(when && when.price !== '' ? when.price * (Number(p.qty) || 1) : purTotal(p))}`, ...extra, ...whenLine], words[1]))) return;
   if (a === 'approve') { p.status = 'approved'; p.approvedAt = Date.now(); }
@@ -1075,7 +1125,7 @@ async function editBackups() {
 views.management = {
   html() {
     return `<div class="page-head"><h1>⚙️ Management</h1></div>
-      <div class="grid g-top"><div class="card">${cardHead('💵', 'Weekly shop budget')}<div style="font-size:24px;font-weight:800">${money(db.settings.weeklyBudget)} <span class="muted" style="font-size:14px">Friday – Thursday</span></div><button class="btn" style="margin-top:8px" data-action="setBudget">✏️ Change</button></div>
+      <div class="grid g-top"><div class="card">${cardHead('💵', 'Budgets · each week Friday – Thursday')}<div class="bset"><div><span>🛒 Purchase Requests</span><b>${num(db.settings.purPct)}% of what was collected that week</b></div><div><span>🔧 Equipment parts</span><b>${money(db.settings.equipLow)} – ${money(db.settings.equipHigh)} a week</b></div></div><button class="btn" style="margin-top:8px" data-action="setBudget">✏️ Change</button></div>
       <div class="card">${cardHead('☑️', 'My Workday everyday list')}${db.settings.workday.map((w, i) => `<div class="row"><div class="row-main">${esc(w.text)}</div><button class="btn sm" data-action="wdUp" data-i="${i}">↑</button><button class="btn sm" data-action="wdDel" data-i="${i}">✕</button></div>`).join('')}
         <div style="display:flex;gap:8px;margin-top:10px"><input id="wdTpl" placeholder="Add an everyday item" style="flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:8px"><button class="btn pri" data-action="wdTplAdd">+ Add</button></div></div></div>
       <div class="card">${cardHead('💾', 'Backup')}<div class="btn-row"><button class="btn" data-action="download">⬇ Download backup</button><button class="btn red" data-action="clearSamples">Remove practice data</button></div>
@@ -1189,10 +1239,21 @@ const actions = {
     const l = db.settings.workday; [l[i - 1], l[i]] = [l[i], l[i - 1]]; await saveDb(); render();
   },
   setBudget: async () => {
-    const v = await form('Weekly shop budget', [{ name: 'weeklyBudget', label: 'Budget each week (Friday – Thursday)', type: 'money', required: true }], db.settings);
+    const s = db.settings;
+    const v = await form('Budgets', [
+      { name: 'purPct', label: '🛒 Purchase Requests: % of what was collected that week', type: 'number', required: true, hint: 'Everything except equipment parts. Example: 15 = 15% of the money collected Friday – Thursday.' },
+      { name: 'equipLow', label: '🔧 Equipment: weekly target', type: 'money', required: true, half: true },
+      { name: 'equipHigh', label: '🔧 Equipment: weekly top', type: 'money', required: true, half: true, hint: 'Parts for machines only.' }
+    ], { purPct: s.purPct, equipLow: s.equipLow, equipHigh: s.equipHigh });
     if (!v) return;
-    if (!(await sure('Change the weekly budget?', [`${money(db.settings.weeklyBudget)} → <b>${money(v.weeklyBudget)}</b>`]))) return;
-    db.settings.weeklyBudget = v.weeklyBudget; await saveDb(); render(); toast('✓ Saved');
+    v.purPct = Number(v.purPct) || 0;
+    if (Number(v.equipHigh) < Number(v.equipLow)) [v.equipLow, v.equipHigh] = [v.equipHigh, v.equipLow];
+    const ch = [];
+    if (v.purPct !== Number(s.purPct)) ch.push(`🛒 Purchase Requests: ${num(s.purPct)}% → <b>${num(v.purPct)}%</b> of collected`);
+    if (Number(v.equipLow) !== Number(s.equipLow) || Number(v.equipHigh) !== Number(s.equipHigh)) ch.push(`🔧 Equipment: ${money(s.equipLow)} – ${money(s.equipHigh)} → <b>${money(v.equipLow)} – ${money(v.equipHigh)}</b>`);
+    if (!ch.length) return toast('Nothing changed');
+    if (!(await sure('Change the budgets?', ch))) return;
+    Object.assign(s, { purPct: v.purPct, equipLow: Number(v.equipLow), equipHigh: Number(v.equipHigh) }); await saveDb(); render(); toast('✓ Saved');
   },
   download: () => {
     const a = document.createElement('a');
