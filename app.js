@@ -775,6 +775,10 @@ function purSiteSearch(web, q) {
 }
 // ✨ Find the best price answer = a box that scrolls; drag its bottom corner to make it taller / shorter, kept on this computer (owner 2026-12-02: "taking up the whole page")
 function pfBodyH() { const h = Number(localStorage.getItem("office-pf-ai-h")); return h >= 120 && h <= 2000 ? h : 340; }
+// Every box in the request window: drag its bottom-right corner to resize; heights kept on this computer (double-click the corner = normal)
+function pfRsAll() { try { return JSON.parse(localStorage.getItem("office-pf-boxes") || "{}"); } catch { return {}; } }
+function pfRs(k) { const h = pfRsAll()[k]; return h >= 60 && h <= 3000 ? `style="height:${h}px"` : ""; }
+function pfRsSave(k, h) { const a = pfRsAll(); if (h) a[k] = Math.round(h); else delete a[k]; localStorage.setItem("office-pf-boxes", JSON.stringify(a)); }
 // Our supplier websites as browser-style tabs in the request window's top bar (user 2026-12-02); a tab = that store's search for this item, new tab
 function purTabsHtml(p) {
   const q = [p.partNo, p.item].filter(Boolean).join(' ');
@@ -790,7 +794,7 @@ function purFileHtml(p, st, rep, busy) {
   const hist = purHistory(p), qtyAll = hist.reduce((a, x) => a + (Number(x.qty) || 1), 0), spent = hist.reduce((a, x) => a + purTotal(x), 0);
   const favs = purFavs(p), q = [p.partNo, p.item].filter(Boolean).join(' ');
   const pc = p.priceCheck;
-  const left = `<div class="pf-box"><div class="pf-h">📄 The request</div>
+  const left = `<div class="pf-box pf-req" data-rs="req" ${pfRs('req')}><div class="pf-h">📄 The request</div>
     <div class="pf-grid">${f('How many', num(p.qty || 1))}${f('Price each', p.price !== '' && p.price != null ? money(p.price) : '')}${f('Total', purTotal(p) ? money(purTotal(p)) : '')}
       ${f('Supplier', p.supplier ? (typeof ctFileLink === 'function' ? ctFileLink(p.supplier) : esc(p.supplier)) : '')}${f('Part #', esc(p.partNo || ''))}
       ${f('For', p.equipId && typeof eqPurNote === 'function' ? eqPurNote(p) : esc(p.equipment || ''))}${f('Asked by', esc(p.by || '') + ' · ' + fmtWhen(p.at))}
@@ -801,7 +805,7 @@ function purFileHtml(p, st, rep, busy) {
     ${p.problem ? `<div class="alert red" style="margin:8px 0 0">⚠ ${p.problem === 'damaged' ? 'Came damaged' : 'Wrong part'}${p.problemBy ? ' · ' + esc(p.problemBy) : ''}${p.problemNote ? ': ' + esc(p.problemNote) : ''}</div>` : ''}
     ${rep ? `<div class="alert amb" style="margin:8px 0 0">🔁 Ordered ${rep}× in the last 30 days.</div>` : ''}
     ${p.photo ? `<img class="pf-pic" ${picAttr(p.photo)}>` : ''}${docPreviewHtml(p)}</div>`;
-  const mid = `<div class="pf-box"><div class="pf-h">🕘 Bought before${hist.length ? ` · ${hist.length} time${hist.length > 1 ? 's' : ''}` : ''}</div>
+  const mid = `<div class="pf-box pf-bef" data-rs="bef" ${pfRs('bef')}><div class="pf-h">🕘 Bought before${hist.length ? ` · ${hist.length} time${hist.length > 1 ? 's' : ''}` : ''}</div>
     ${hist.length ? `<div class="pf-sum">${num(qtyAll)} in all${spent ? ' · ' + money(spent) : ''} · last ${fmtWhen(hist[0].orderedAt || hist[0].receivedAt || hist[0].at)}</div>
     ${hist.map(x => `<div class="pf-hrow click" data-pf-open="${x.id}"><div class="pf-hl"><b>${fmtWhen(x.orderedAt || x.receivedAt || x.at)} · ×${num(x.qty || 1)}</b><span>${x.price ? money(x.price) + ' each' : ''}${x.supplier ? ' · ' + esc(x.supplier) : ''}</span></div>
       <div class="pf-hs">Asked by ${esc(x.by || '—')}${x.store ? ' · 🏪 bought at the store' + (x.receivedBy ? ' by ' + esc(x.receivedBy) : '') : x.status === 'ordered' ? ' · 🚚 on the way' : x.receivedBy ? ' · received by ' + esc(x.receivedBy) : ''}${x.equipment ? ' · for ' + esc(x.equipment) : ''}</div></div>`).join('')}`
@@ -825,7 +829,7 @@ function purFileHtml(p, st, rep, busy) {
       <div class="pf-reply"><textarea data-pf-said rows="2" placeholder="Optional: model, size, part #, brand… (it will ask if it needs more)"></textarea></div>
       <div class="pf-aib"><button class="btn pri" data-pf-ai="quick">✨ Search · about 6¢</button><button class="btn sm" data-pf-ai="deep">🔍 Deeper · ~20¢</button></div>`}</div>`;
   const right = `<div class="pf-side">${ai}</div>`;
-  return `<div class="pf-top"><span class="pill ${st.cls}">${st.label}</span><b class="pf-amt">${purTotal(p) ? money(purTotal(p)) : ''}</b></div><div class="pf-cols">${left}${mid}${right}</div>${psRequestHtml(p)}`;
+  return `<div class="pf-top"><span class="pill ${st.cls}">${st.label}</span><b class="pf-amt">${purTotal(p) ? money(purTotal(p)) : ''}</b></div><div class="pf-cols">${left}${mid}${right}<div class="pf-ps" data-rs="ps" ${pfRs('ps')}>${psRequestHtml(p)}</div></div>`;
 }
 // The window itself: resolves with the button pressed (same values as before: edit, approve, store, order…) or null
 
@@ -973,7 +977,8 @@ function purFileWin(p, btns, st, rep) {
     bg.innerHTML = `<div class="modal pur-file" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>🛒 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</h3>${purTabsHtml(p)}<button class="modal-x" data-x>✕ Close</button></div>
       <div class="pf-btns">${btns.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div><div class="modal-body"></div></div>`;
     const body = bg.querySelector('.modal-body');
-    bg.addEventListener('pointerup', () => { const b = bg.querySelector('[data-pf-body]'); if (b && Math.abs(b.offsetHeight - pfBodyH()) > 4) localStorage.setItem('office-pf-ai-h', String(b.offsetHeight)); });
+    bg.addEventListener('pointerup', () => { const b = bg.querySelector('[data-pf-body]'); if (b && Math.abs(b.offsetHeight - pfBodyH()) > 4) localStorage.setItem('office-pf-ai-h', String(b.offsetHeight)); bg.querySelectorAll('[data-rs]').forEach(el => { if (el.style.height) pfRsSave(el.dataset.rs, el.offsetHeight); }); });
+    bg.addEventListener('dblclick', e => { const el = e.target.closest('[data-rs]'); if (!el) return; const r = el.getBoundingClientRect(); if (e.clientX > r.right - 18 && e.clientY > r.bottom - 18) { el.style.height = ''; pfRsSave(el.dataset.rs, 0); } });
     const draw = () => { if (bg.isConnected) { body.innerHTML = purFileHtml(p, st, rep, busy); const t = bg.querySelector('.pf-tabs'); if (t) t.outerHTML = purTabsHtml(p); window.fillDocPreviews?.(bg); } };
     const done = v => { bg.remove(); document.removeEventListener('keydown', key); res(v); };
     const key = e => { if (e.key === 'Escape' && modalRoot().lastElementChild === bg) done(null); };

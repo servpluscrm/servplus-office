@@ -1324,3 +1324,11 @@ body.pur-drag-on .eq-col[data-pur-col] { transition: background .12s, box-shadow
 .pf-own { margin-top: 8px; }
 /* Price search answer scrolls in its own box; bottom corner drags it taller / shorter (2026-12-02) */
 .pf-aibody { overflow: auto; resize: vertical; min-height: 120px; max-height: 80vh; padding-right: 4px; margin-bottom: 8px; border-bottom: 1px dashed #c9c2f2; }
+/* Request window: price sheet under The request + Bought before; every box resizes from its corner (user 2026-12-02) */
+.pf-cols { grid-template-areas: "req bef ai" "ps ps ai"; grid-template-rows: auto 1fr; }
+.pf-req { grid-area: req; } .pf-bef { grid-area: bef; } .pf-cols > .pf-side { grid-area: ai; }
+.pf-ps { grid-area: ps; min-width: 0; }
+.pf-ps > .ps-card { margin-top: 0; height: 100%; box-sizing: border-box; }
+.pf-req, .pf-bef, .pf-ps, .pf-side > .pf-box { resize: vertical; overflow: auto; min-height: 80px; }
+.pf-ps { overflow: auto; resize: vertical; }
+@media (max-width: 1000px) { .pf-cols { grid-template-areas: "req" "bef" "ai" "ps"; grid-template-rows: none; } }
