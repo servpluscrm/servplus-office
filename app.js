@@ -960,7 +960,7 @@ const PS_ICO = {
   edit: '<svg viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg>',
   del: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'
 };
-const psBtn = (kind, label, attrs, tag = 'button') => `<${tag} class="ps-btn ps-b-${kind}" ${attrs}>${PS_ICO[kind]}<span>${label}</span></${tag}>`;
+const psBtn = (kind, label, attrs, tag = 'button') => `<${tag} class="ps-btn ps-b-${kind}" ${attrs}>${label}</${tag}>`;   // words only, 2 × 2 (owner 2026-12-02)
 const psLink = r => { const h = psOrderHref(r); return h ? psBtn('visit', 'Visit site', `href="${esc(h)}" target="_blank" rel="noopener" title="Open this store’s page"`, 'a') : ''; };
 const psPrice = r => `<b class="ps-pr">${money(r.price)}</b>${r.saved ? ` <span class="ps-saved" title="Saved by ${esc(r.saved.by || '')}">saved price</span>${r.saved.note ? `<div class="muted small">${esc(r.saved.note)}</div>` : ''}` : r.real ? '' : ' <span class="ps-est" title="Asked for, not bought yet">est.</span>'}`;
 const psDelBtn = r => { const ref = r.saved ? 's:' + r.saved.id : 'p:' + r.p.id; return psBtn('edit', 'Edit', `data-ps-edit="${ref}" title="Change this price"`) + psBtn('del', 'Delete', `data-ps-rm="${ref}" title="Take it off the price sheet"`); };

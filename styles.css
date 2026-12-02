@@ -1384,3 +1384,6 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .ps-b-visit { background: #eaf3ff; border-color: #5b9be6; color: #0b5cb8; }
 .ps-b-edit { background: #fff; border-color: #cfd6df; color: #1f2937; }
 .ps-b-del { background: #fff3f3; border-color: #ef9a9a; color: #c62828; }
+/* 2 × 2, smaller, no icons (owner 2026-12-02) */
+.ps-acts { display: grid; grid-template-columns: auto auto; gap: 5px; width: auto; justify-content: end; }
+.ps-btn { justify-content: center; padding: 3px 9px; font-size: 12px; border-width: 1px; border-radius: 7px; }
