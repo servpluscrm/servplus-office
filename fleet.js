@@ -98,7 +98,7 @@ views.vehicles = {
     const list = tfTrucks();
     const open = db.truckReqs.filter(r => r.status !== 'done').length;
     return `<div class="page-head"><h1>🚚 Trucks/Cars</h1><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-action="tfAdd">+ Add truck</button><button class="btn pri" data-action="trNew">+ New truck request</button></div></div>
-      <div class="tf-sub muted">${list.length} truck${list.length === 1 ? '' : 's'} · ${open} open request${open === 1 ? '' : 's'}</div>
+      ${tfShopsBarHtml()}<div class="tf-sub muted">${list.length} truck${list.length === 1 ? '' : 's'} · ${open} open request${open === 1 ? '' : 's'}</div>
       <div class="tf-grid">${list.map(tfTileHtml).join('') || '<div class="card empty">No trucks yet. Tap + Add truck.</div>'}</div>`;
   }
 };
@@ -775,3 +775,31 @@ function tfCalMap() {
   return (tfCalMemo = { at: Date.now(), sv: db.savedAt, map }).map;
 }
 function tfCalItems(day) { return tfCalMap()[day] || []; }
+
+// ---------- 🔧 Our shops bar (owner 2026-12-01: "do the same thing for the trucks but have the shop's name… a contact card
+// that pulls up this card like in the contacts… it all should be connected") ----------
+// The Contacts page's 🔧 Mechanics, ⭐ starred first. Tap a shop = its contact card (ctOpen), the same one as on Contacts.
+// "🚚 N there now" = trucks at that shop right now (requests / scheduled services set to At mechanic). Nothing stored here.
+function tfShopNow() {
+  const at = {};
+  const put = (shop, t) => { const n = norm(shop || ''); if (n) (at[n] ||= new Set()).add(trKey(t)); };
+  db.truckReqs.forEach(r => { if (r.status === 'repair') put(r.mech?.shop, r.truck); });
+  tfTrucks().forEach(t => tfDue(t).forEach(d => { const o = (d.req || d.s).round; if (o?.status === 'repair') put(o.mech?.shop, t.num); }));
+  return at;
+}
+function tfShopsBarHtml() {
+  if (typeof contacts !== 'function') return '';
+  const at = tfShopNow();
+  const list = contacts().filter(c => c.section === 'mechanics')
+    .sort((a, b) => (b.important ? 1 : 0) - (a.important ? 1 : 0) || ctTitle(a).localeCompare(ctTitle(b)));
+  const chip = c => {
+    const here = [norm(c.company || ''), norm(c.name || ''), norm(ctTitle(c))].reduce((s, k) => { (at[k] || []).forEach(x => s.add(x)); return s; }, new Set());
+    return `<a href="#" class="eqs-chip${c.important ? ' star' : ''}" data-action="ctOpen" data-id="${c.id}" title="Open their contact card">${c.important ? '⭐ ' : '🔧 '}${esc(ctTitle(c))}${here.size ? ` <span class="tfs-now" title="At this shop now: Truck ${[...here].join(', Truck ')}">🚚 ${here.size} there now</span>` : ''}</a>`;
+  };
+  return `<div class="eq-sites"><b>🔧 Our shops</b>${list.map(chip).join('') || '<span class="muted small">None yet. Add the mechanics and shops you take the trucks to.</span>'}<button class="eqs-add" data-tf-shop-add>+ Add shop</button></div>`;
+}
+document.addEventListener('click', async e => {
+  if (!e.target.closest('[data-tf-shop-add]')) return;
+  e.preventDefault();
+  if (await ctNew({ section: 'mechanics' })) render();
+});
