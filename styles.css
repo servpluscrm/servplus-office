@@ -1282,3 +1282,14 @@ body.pur-drag-on .eq-col[data-pur-col] { transition: background .12s, box-shadow
 .eqb-mark { position: absolute; top: 0; bottom: 0; border-left: 2px dashed #334155; }
 .eqb-under { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted, #64748b); margin-top: 6px; }
 .bset { display: grid; gap: 8px; } .bset > div { display: flex; flex-direction: column; } .bset span { font-size: 13px; color: var(--muted, #64748b); } .bset b { font-size: 17px; }
+/* 💲 Price sheet (2026-12-02) */
+.ps-card { background: #fff; border: 1px solid var(--line, #e2e8f0); border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
+.ps-h { font-weight: 800; color: var(--brand-deep, #0b3a66); margin-bottom: 8px; }
+.ps-tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ps-tbl th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted, #64748b); padding: 4px 8px; border-bottom: 1px solid #e2e8f0; }
+.ps-tbl td { padding: 8px; border-bottom: 1px solid #eef2f7; vertical-align: top; }
+.ps-tbl tr:last-child td { border-bottom: 0; }
+.ps-pr { font-size: 15px; }
+.ps-est { font-size: 11px; color: #92400e; background: #fef3c7; border-radius: 6px; padding: 1px 6px; }
+.ps-best { font-size: 11px; color: #14532d; background: #dcfce7; border-radius: 6px; padding: 2px 7px; font-weight: 700; }
+.ps-order { font-weight: 700; white-space: nowrap; }

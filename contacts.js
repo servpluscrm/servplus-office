@@ -205,7 +205,7 @@ function ctOpen(id) {
     const go = e.target.closest('[data-ctf-go]');
     if (go) { const it = ctFileItems[+go.dataset.ctfGo]; it?.open?.(); }
   });
-  modalRoot().appendChild(bg); ctDrawFile();
+  modalRoot().appendChild(bg); ctDrawFile(); purGroupSync();
 }
 function ctDrawFile() {
   const bg = document.getElementById('ctFile'); if (!bg) return;
@@ -230,6 +230,7 @@ function ctDrawFile() {
         ${g.head ? `<div class="ctf-ghead">${g.head}</div>` : ''}
         ${g.items.map(it => { const i = ctFileItems.push(it) - 1; return `<button class="ctf-item" data-ctf-go="${i}"><span class="ctf-it"><b>${it.title}</b>${it.sub ? `<span class="muted">${it.sub}</span>` : ''}</span><span class="ctf-day">${it.day ? ctDay(it.day) : ''} ›</span></button>`; }).join('')}</div>`).join('')
         : `<div class="empty">Nothing in the CRM mentions ${esc(ctTitle(c))} yet. When their name is on a repair, bill, purchase, renewal or email, it shows up here.</div>`}
+      ${psContactHtml(c)}
       <div class="hint" style="margin-top:10px">Found by their company name${c.name && c.company ? ' and point of contact' : ''} wherever it is typed in the CRM. Tap a line to open it.</div>
     </div></div>`;
 }

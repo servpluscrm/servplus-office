@@ -75,7 +75,7 @@ function migrate() {
   db.settings.purPct ??= 15; db.settings.equipLow ??= 500; db.settings.equipHigh ??= 700;
   db.settings.workday ||= DEFAULT_WORKDAY.map(t => ({ id: uid(), text: t }));
   db.settings.backups ||= {};
-  db.purchases ||= [];
+  db.purchases ||= []; db.itemGroups ||= [];
   db.approvals ||= [];
   db.bills ||= [];
   db.equipment ||= [];
@@ -806,13 +806,81 @@ function purFileHtml(p, st, rep, busy) {
   const right = `<div class="pf-side"><div class="pf-box"><div class="pf-h">⭐ Our websites</div>
     ${favs.map(c => `<a class="pf-fav" href="${esc(purSiteSearch(c.website, q))}" target="_blank" rel="noopener" title="${esc(ctWebShow(c.website))}"><span>${c.important ? '⭐' : '🌐'}</span><b>${esc(ctTitle(c))}</b><span class="muted small">${/homedepot|lowes|grainger|amazon/i.test(c.website) ? 'search ↗' : '↗'}</span></a>`).join('') || '<div class="small muted">No supplier websites yet.</div>'}
     <button class="pf-add" data-pf-fav>+ Add a website</button></div>${ai}</div>`;
-  return `<div class="pf-top"><span class="pill ${st.cls}">${st.label}</span><b class="pf-amt">${purTotal(p) ? money(purTotal(p)) : ''}</b></div><div class="pf-cols">${left}${mid}${right}</div>`;
+  return `<div class="pf-top"><span class="pill ${st.cls}">${st.label}</span><b class="pf-amt">${purTotal(p) ? money(purTotal(p)) : ''}</b></div><div class="pf-cols">${left}${mid}${right}</div>${psRequestHtml(p)}`;
 }
 // The window itself: resolves with the button pressed (same values as before: edit, approve, store, order…) or null
+
+// ---------- 💲 Price sheet (owner 2026-12-02, Option 1 "tables") ----------
+// Built from every purchase with a price and a supplier (nothing extra is typed). Same product, different names
+// ("Filters", "Air filters", "AC filter") = one group: db.itemGroups [{ id: psKey(name), name, group }], answered once
+// per new name by office-assistant mode "items" (Haiku). Until then only the same name (plural / case aside) matches.
+function psKey(s) { return norm(s).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').map(w => w.length > 3 ? w.replace(/(es|s)$/, '') : w).join(' '); }
+function psGroupOf(name) { const k = psKey(name); return (db.itemGroups || []).find(g => g.id === k)?.group || k; }
+const psSame = (a, b) => psKey(psGroupOf(a)) === psKey(psGroupOf(b));
+function psRows() {
+  return (db.purchases || []).filter(p => !p.sample || location.hostname === 'localhost').filter(p => p.status !== 'declined' && Number(p.price) > 0 && p.supplier && p.item)
+    .map(p => ({ p, item: p.item, group: psGroupOf(p.item), sup: p.supplier, price: Number(p.price), at: p.receivedAt || p.orderedAt || p.at || 0, real: ['ordered', 'received'].includes(p.status) }));
+}
+function psOrderHref(r) {
+  if (r.p.link) return r.p.link;
+  const c = (typeof contacts === 'function' ? contacts() : db.contacts || []).find(x => x.website && norm(ctTitle(x)) === norm(r.sup));
+  return c ? purSiteSearch(c.website, [r.p.partNo, r.item].filter(Boolean).join(' ')) : '';
+}
+// Latest row per key, with how many times
+function psLatest(rows, keyOf) {
+  const m = new Map();
+  rows.sort((a, b) => b.at - a.at).forEach(r => { const k = keyOf(r), o = m.get(k); if (o) o.n++; else m.set(k, { ...r, n: 1, names: new Set([r.item]) }); m.get(k).names.add(r.item); });
+  return [...m.values()];
+}
+const psLink = r => { const h = psOrderHref(r); return h ? `<a class="ps-order" href="${esc(h)}" target="_blank" rel="noopener">Order ↗</a>` : '<span class="muted small">no link</span>'; };
+const psPrice = r => `<b class="ps-pr">${money(r.price)}</b>${r.real ? '' : ' <span class="ps-est" title="Asked for, not bought yet">est.</span>'}`;
+// Contact page: what this supplier charges for each item
+function psContactHtml(c) {
+  const name = norm(ctTitle(c));
+  const rows = psLatest(psRows().filter(r => norm(r.sup) === name), r => psKey(r.group));
+  if (!rows.length) return '';
+  return `<div class="ps-card"><div class="ps-h">💲 ${esc(ctTitle(c))} price sheet</div>
+    <table class="ps-tbl"><tr><th>Item</th><th>Price each</th><th>Last time</th><th></th></tr>
+    ${rows.sort((a, b) => a.item.localeCompare(b.item)).map(r => `<tr><td><b>${esc(r.item)}</b>${r.p.equipment ? ` <span class="muted small">· for ${esc(r.p.equipment)}</span>` : ''}${r.names.size > 1 ? `<div class="muted small">also called ${[...r.names].filter(x => x !== r.item).map(esc).join(', ')}</div>` : ''}</td>
+      <td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)} · ${r.n} time${r.n > 1 ? 's' : ''}</td><td>${psLink(r)}</td></tr>`).join('')}</table></div>`;
+}
+// Request window: every vendor that sold this item (any name for it) and their price, cheapest marked
+function psRequestHtml(p) {
+  const rows = psLatest(psRows().filter(r => r.p !== p && psSame(r.item, p.item)), r => norm(r.sup));
+  const names = [...new Set(psRows().filter(r => psSame(r.item, p.item)).map(r => r.item))].filter(x => norm(x) !== norm(p.item));
+  const head = `<div class="ps-h">💲 Price sheet · ${esc(p.item)}${names.length ? ` <span class="muted small">(also “${names.map(esc).join('”, “')}”)</span>` : ''}</div>`;
+  if (!rows.length) return `<div class="ps-card">${head}<div class="empty">No vendor prices for this yet. Once it’s bought with a price and a supplier, it shows here.</div></div>`;
+  const low = Math.min(...rows.map(r => r.price));
+  return `<div class="ps-card">${head}
+    <table class="ps-tbl"><tr><th>Vendor</th><th>Item as we called it</th><th>Price each</th><th>When</th><th></th></tr>
+    ${rows.sort((a, b) => a.price - b.price).map(r => `<tr><td><b>${esc(r.sup)}</b>${r.price === low && rows.length > 1 ? ' <span class="ps-best">Cheapest</span>' : ''}</td>
+      <td class="muted">${[...r.names].map(esc).join(', ')}</td><td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.n > 1 ? ` · ${r.n} times` : ''}</td><td>${psLink(r)}</td></tr>`).join('')}</table></div>`;
+}
+// ✨ New names get their group from the AI once (online only), then the open screen redraws
+let psSyncAt = 0, psSyncing = false;
+async function purGroupSync(force) {
+  if (!window.officeCloud?.invoke || psSyncing || (!force && Date.now() - psSyncAt < 60000)) return;
+  db.itemGroups ||= [];
+  const known = new Set(db.itemGroups.map(g => g.id));
+  const fresh = [...new Map((db.purchases || []).filter(p => p.item && !p.sample).map(p => [psKey(p.item), p.item])).entries()].filter(([k]) => !known.has(k));
+  psSyncAt = Date.now();
+  if (!fresh.length) return;
+  psSyncing = true;
+  try {
+    const groups = [...new Set(db.itemGroups.map(g => g.group))];
+    const r = await window.officeCloud.invoke('office-assistant', { mode: 'items', names: fresh.map(x => x[1]).slice(0, 60), groups });
+    if (r?.error || !Array.isArray(r?.matches)) return;
+    const byName = new Map(r.matches.map(m => [psKey(m.name), m.group]));
+    fresh.slice(0, 60).forEach(([k, name]) => { const g = byName.get(k); if (g) db.itemGroups.push({ id: k, name, group: String(g).slice(0, 80) }); });
+    await saveDb();
+    if (typeof ctDrawFile === 'function') ctDrawFile();
+    document.querySelectorAll('[data-ps-redraw]').forEach(el => el.dispatchEvent(new Event('ps-redraw')));
+  } catch (e) { console.warn('Price sheet names', e); } finally { psSyncing = false; }
+}
 function purFileWin(p, btns, st, rep) {
   return new Promise(res => {
     let busy = '';
-    const bg = document.createElement('div'); bg.className = 'modal-bg';
+    const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.dataset.psRedraw = '1';
     bg.innerHTML = `<div class="modal pur-file" role="dialog"><div class="modal-head"><button class="modal-x" data-x title="Back">‹</button><h3>🛒 ${esc(p.item)}${Number(p.qty) > 1 ? ' × ' + num(p.qty) : ''}</h3><button class="modal-x" data-x>✕ Close</button></div>
       <div class="pf-btns">${btns.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div><div class="modal-body"></div></div>`;
     const body = bg.querySelector('.modal-body');
@@ -828,7 +896,8 @@ function purFileWin(p, btns, st, rep) {
       if (a && !busy) { busy = a.dataset.pfAi; draw(); await purPriceCheck(p, busy === 'deep'); busy = ''; draw(); }
     });
     document.addEventListener('keydown', key);
-    modalRoot().appendChild(bg); draw();
+    bg.addEventListener('ps-redraw', () => draw());
+    modalRoot().appendChild(bg); draw(); purGroupSync();
   });
 }
 async function purAddFav() {

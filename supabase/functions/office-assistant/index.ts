@@ -147,6 +147,40 @@ summary = what the email is about, one or two plain sentences. next = the single
     }
   }
 
+  // mode "items" = 💲 Price sheet name matching (app.js purGroupSync, 2026-12-02): people call the same thing different
+  // names ("Filters", "Air filters", "AC filter"). Gets NEW item names + the groups already known, answers which group each
+  // new name belongs to (or a new group). Haiku, a fraction of a cent; the CRM remembers the answer (db.itemGroups).
+  if (body.mode === "items") {
+    const names = (Array.isArray(body.names) ? body.names : []).map((x: unknown) => String(x).slice(0, 80)).filter(Boolean).slice(0, 60);
+    const groups = (Array.isArray(body.groups) ? body.groups : []).map((x: unknown) => String(x).slice(0, 80)).filter(Boolean).slice(0, 400);
+    if (!names.length) return reply({ matches: [] });
+    const SYS = `You sort shop supply / part names for a water damage restoration company into product groups so prices from different stores can be compared.
+For each NEW name, answer the group it belongs to:
+- If it is the same product as one of the KNOWN groups (different wording, plural, abbreviation, small typo, brand left off), answer that group EXACTLY as written.
+- If two NEW names are the same product, give them the same group.
+- Otherwise answer a short clear group name for it (e.g. "Air filter").
+Same product means a buyer would compare their prices: "Filters", "Air filters", "AC filter" = "Air filter". Different sizes or different things are NOT the same ("Pump" vs "Pump hose", "2\\" camlock" vs "3\\" camlock").`;
+    const SCHEMA = { type: "object", additionalProperties: false, required: ["matches"], properties: { matches: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "group"], properties: { name: { type: "string" }, group: { type: "string" } } } } } };
+    try {
+      const client = new Anthropic({ apiKey: key });
+      const res = await client.messages.create({
+        model: MODEL, max_tokens: 2000,
+        output_config: { format: { type: "json_schema", schema: SCHEMA } },
+        system: SYS,
+        messages: [{ role: "user", content: `KNOWN groups: ${JSON.stringify(groups)}\nNEW names: ${JSON.stringify(names)}` }],
+      });
+      const after = await usageNow();
+      await putRow("ai_usage", { month: after.month, cost: after.cost + costOf(res.usage, MODEL), calls: after.calls + 1 });
+      const out = res.content.find((b) => b.type === "text");
+      if (!out || out.type !== "text") return reply({ error: "No answer" }, 502);
+      const j = JSON.parse(out.text);
+      return reply({ matches: (j.matches || []).filter((m: any) => m && m.name && m.group), cost: costOf(res.usage, MODEL) });
+    } catch (err) {
+      if (err instanceof Anthropic.APIError) return reply({ error: `Assistant error ${err.status}` }, 502);
+      return reply({ error: "Assistant error" }, 500);
+    }
+  }
+
   // mode "price" = 🛒 ✨ Find the best price (app.js purPriceCheck, 2026-12-02): searches the web for one shop item, near
   // Portland / Vancouver and online. Quick = Haiku + up to 4 searches (~6¢); deep = Sonnet + up to 8 searches (~20¢).
   // Web search costs $10 per 1,000 searches on top of tokens. Nothing is bought: the CRM shows links to check.
