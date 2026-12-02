@@ -402,7 +402,6 @@ async function eqArrived(p, who = 'Office') {
     if (!v) return;
     Object.assign(p, { problem: v.problem, problemNote: v.note || '', problemBy: who, problemAt: Date.now() });
   } else {
-    if (!(await sure('Mark the part as here?', [esc(p.item) + ' · ' + esc(p.equipment || '')], 'Yes, it’s here'))) return;
     Object.assign(p, { status: 'received', receivedAt: Date.now(), receivedBy: who });
     delete p.problem;
   }
