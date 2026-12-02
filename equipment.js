@@ -672,9 +672,7 @@ function shDraw() {
       <div class="rq-err" id="rqErr"></div><button type="button" class="btn pri wide" data-sh="send-part">Send to the office</button>`}`;
   } else if (SH.scr === 'status') {
     const open = shOpenList(d);
-    const fixed = d.equipment.filter(m => !eqIsOpen(m) && m.fixedAt && eqDaysOut(m.fixedAt) <= 14).sort((a, b) => b.fixedAt.localeCompare(a.fixedAt));
     h = `${back}<h1>🔎 Status</h1>${SH.msg ? `<div class="sh-ok">${SH.msg}</div>` : ''}${shWhoHtml('Your name (for “Part arrived”)')}<div class="rq-err" id="rqErr"></div>${open.map(m => shMachineCard(d, m)).join('') || '<div class="empty">Nothing broken right now. 👍</div>'}
-      ${fixed.length ? `<div class="sh-lbl">Fixed lately</div>${fixed.map(m => `<div class="sh-m"><div class="sh-m-n">✓ ${esc(m.name)}</div><div class="muted small">Fixed ${eqDay(m.fixedAt)}${m.fixedBy ? ' by ' + esc(m.fixedBy) : ''} · ${esc(m.fixedWhat)}</div></div>`).join('')}` : ''}
       <div class="sh-lbl">Look up a machine</div><div class="fld"><input name="look" placeholder="Name, number or serial #" autocomplete="off"><div class="sh-sug" id="shSug"></div></div><div id="shLook"></div>`;
   } else if (SH.scr === 'fixed') {
     const m = SH.m && d.equipment.find(x => x.id === SH.m);
