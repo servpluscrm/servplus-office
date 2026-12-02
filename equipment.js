@@ -548,7 +548,7 @@ function shopBoard(d) {
     orderedAt: p.orderedAt || 0, eta: p.eta || '', receivedAt: p.receivedAt || 0, receivedBy: p.receivedBy || '', problem: p.problem || '', tracking: p.tracking || '' }));
   const pending = (d.qrIn || []).filter(r => r.type === 'shop').map(r => ({ id: r.id, name: r.name, at: r.at, values: r.values }));
   const names = [...new Set((d.staffReqs || []).map(r => r.name).filter(Boolean))];
-  const manuals = (d.manuals || []).filter(m => m.type !== 'file' && m.url).map(m => ({ id: m.id, title: m.title, for: m.for || '', type: m.type, url: m.url }));   // this computer only: files open on the real server
+  const manuals = (d.manuals || []).filter(m => m.type !== 'file' && m.url).map(m => ({ id: m.id, title: m.title, for: m.for || '', type: m.type, url: m.url }));   // this computer only: files open from the live server
   return { machines, parts, pending, names, manuals, today: ymd(Date.now()) };
 }
 
