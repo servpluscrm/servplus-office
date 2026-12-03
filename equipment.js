@@ -148,7 +148,7 @@ views.shop = {
     return `<div class="page-head"><h1>🔧 Equipment</h1><span style="flex:1"></span><button class="btn" data-action="eqFind">🔎 Find a machine</button><button class="btn" data-action="manWin">📘 Owner manuals</button><button class="btn" data-action="eqQr">🖨 Print QR code</button><button class="btn pri" data-action="eqNew">+ Broken equipment</button></div>
       <div class="eq-toprow">${bar}${wline}</div>${equipBudgetCard()}${eqSitesHtml()}
       <div class="eq-cols">${col('broken', '🔴', 'Broken', 'red', 'Nothing broken.')}${col('buy', '🛒', 'Needs parts bought', 'amb', 'No parts to buy.')}${col('waiting', '📦', 'Waiting on parts', 'amb', 'No parts bought and on the way.')}${col('fixed', '🟢', `Fixed (last ${EQ_FIXED_DAYS} days)`, 'grn', 'Nothing fixed lately.')}</div>
-      <div class="small muted" style="margin-top:8px">Parts are ordered right here in each machine’s file (not on Purchase Requests) and count in the weekly equipment budget (Management → Budgets). The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
+      <div class="small muted" style="margin-top:8px">Parts are ordered right here in each machine’s file (not on Purchase Requests) and count in the weekly equipment budget (Settings → Budgets). The shop uses one QR code to report broken equipment, ask for parts, say a part arrived and mark it fixed.</div>`;
   }
 };
 

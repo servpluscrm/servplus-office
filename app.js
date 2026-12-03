@@ -285,7 +285,7 @@ const PAGES = [
   ['meetings', '🗣️', 'Company Meetings'],
   ['contacts', '👤', 'Contacts'],
   ['vault', '🗄️', 'Vault'],
-  ['management', '⚙️', 'Management']
+  ['management', '⚙️', 'Settings']
 ];
 // Pages that live inside another menu item (owner 2026-11-26: Passwords + Employees = one "Vault" section;
 // Smart Scan is only in the top bar now). The menu lights up the parent while one of them is open.
@@ -526,7 +526,7 @@ views.workday = {
     return `<div class="page-head"><h1>📅 Calendar</h1><span class="pill grn">${done} of ${items.length} done</span></div>
       <div class="grid g-mid"><div class="card">${cardHead('📝', 'Today')}${workdayList(items, d)}
         <div style="display:flex;gap:8px;margin-top:12px"><input id="wdAdd" placeholder="Add something for today only" style="flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:8px"><button class="btn pri" data-action="wdAdd">+ Add</button></div>
-        <div class="small muted" style="margin-top:10px">The everyday list is changed in ⚙️ Management. Ticks save as you go; tomorrow starts fresh.</div></div>
+        <div class="small muted" style="margin-top:10px">The everyday list is changed in ⚙️ Settings. Ticks save as you go; tomorrow starts fresh.</div></div>
       <div class="card">${cardHead('⏭️', 'Still open from earlier days')}${carryOver() || '<div class="empty">Nothing left over. Nice.</div>'}</div></div>`;
   }
 };
@@ -1463,7 +1463,7 @@ async function editBackups() {
 // ---------- Management ----------
 views.management = {
   html() {
-    return `<div class="page-head"><h1>⚙️ Management</h1></div>
+    return `<div class="page-head"><h1>⚙️ Settings</h1></div>
       <div class="grid g-top"><div class="card">${cardHead('💵', 'Budgets · each week Friday – Thursday')}<div class="bset"><div><span>🛒 Purchase Requests</span><b>${num(db.settings.purPct)}% of what was collected that week</b></div><div><span>🔧 Equipment parts</span><b>${money(db.settings.equipLow)} – ${money(db.settings.equipHigh)} a week</b></div></div><button class="btn" style="margin-top:8px" data-action="setBudget">✏️ Change</button></div>
       <div class="card">${cardHead('☑️', 'My Workday everyday list')}${db.settings.workday.map((w, i) => `<div class="row"><div class="row-main">${esc(w.text)}</div><button class="btn sm" data-action="wdUp" data-i="${i}">↑</button><button class="btn sm" data-action="wdDel" data-i="${i}">✕</button></div>`).join('')}
         <div style="display:flex;gap:8px;margin-top:10px"><input id="wdTpl" placeholder="Add an everyday item" style="flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:8px"><button class="btn pri" data-action="wdTplAdd">+ Add</button></div></div></div>
