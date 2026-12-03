@@ -1222,15 +1222,34 @@ function apDraw() {
     </div><div class="small muted ap-foot">Newest on top. Click a tile to open it. Approved and declined show the last ${AP_DAYS} days.</div></div>`;
   bg.querySelectorAll('.ap-sec').forEach((s, i) => { s.scrollTop = keep[i] || 0; });
 }
-async function apNew(pre = {}) {
-  const v = await form('Ask the owner', [
+function apFields(a = {}) {
+  const kinds = ['Purchase', 'Bill', 'Equipment', 'Insurance', 'Other'];
+  if (a.kind && !kinds.includes(a.kind)) kinds.push(a.kind);   // e.g. Truck repair from the Trucks page
+  return [
     { name: 'title', label: 'What needs approval', required: true },
-    { name: 'kind', label: 'Kind', type: 'select', options: ['Purchase', 'Bill', 'Equipment', 'Insurance', 'Other'], half: true },
+    { name: 'kind', label: 'Kind', type: 'select', options: kinds, half: true },
     { name: 'amount', label: 'Amount', type: 'money', half: true },
     { name: 'supplier', label: 'From which supplier', half: true, list: pfSuppliers(), hint: 'Optional. Leave it blank if you couldn’t find one.' },
     { name: 'link', label: 'Their website link', half: true, hint: 'Optional. The page to buy it from.' },
     { name: 'detail', label: 'Details', type: 'textarea' }
-  ], pre, { saveLabel: 'Save and send' });
+  ];
+}
+// ✏️ Edit in the approval's file (owner 2026-12-03): the same boxes as Ask the owner; its button saves (one window)
+async function apEdit(a) {
+  const keys = ['title', 'kind', 'amount', 'supplier', 'link', 'detail'];
+  const v = await form('Edit · ' + a.title, apFields(a), a, { saveLabel: 'Save changes' });
+  if (!v) return;
+  const lbl = { title: 'Name', kind: 'Kind', amount: 'Amount', supplier: 'Supplier', link: 'Link', detail: 'Details' };
+  const changed = keys.filter(k => String(v[k] ?? '') !== String(a[k] ?? ''));
+  if (!changed.length) return toast('Nothing changed');
+  changed.forEach(k => { a[k] = v[k]; });
+  (a.log ||= []).push({ at: Date.now(), text: '✏️ Edited: ' + changed.map(k => lbl[k]).join(', ') });
+  const p = a.purchaseId && byId(db.purchases, a.purchaseId);
+  if (p) { if (changed.includes('supplier') && v.supplier) p.supplier = v.supplier.trim(); if (changed.includes('link') && v.link) p.link = v.link.trim(); }
+  await saveDb(); render(); toast('✓ Saved');
+}
+async function apNew(pre = {}) {
+  const v = await form('Ask the owner', apFields(), pre, { saveLabel: 'Save and send' });
   if (!v) return;
   if (!(await sure('Send this to the owner?', [`<b>${esc(v.title)}</b>${v.amount ? ' · ' + money(v.amount) : ''}`], 'Yes, send'))) return;
   return apSave(v, pre);
@@ -1295,6 +1314,7 @@ function apFileHtml(a) {
   const pur = a.purchaseId && byId(db.purchases, a.purchaseId), bill = a.billId && byId(db.bills, a.billId);
   const acts = open ? `<button class="btn ok" data-apf="approve">✓ Approve</button><button class="btn amb-btn" data-apf="more">🕒 More action needed</button><button class="btn red" data-apf="decline">✗ Decline</button>`
     : `<button class="btn" data-apf="back">↩ Back to pending</button>`;
+  const editBtn = `<button class="btn" data-apf="edit">✏️ Edit</button>`;
   const left = `<div class="eqf-card eqf-top">
       <div class="eqf-head"><div class="eqf-pic eqf-ico">${ico}</div>
         <div class="eqf-id"><div class="eqf-name">${esc(a.title)}</div><div class="eqf-kind">${esc(a.kind || 'Other')}</div></div>
@@ -1302,7 +1322,7 @@ function apFileHtml(a) {
       <div class="eqf-facts">${facts.map(([i, l, v]) => `<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div>
       ${a.status === 'more' && a.moreWhat ? `<div class="ap-fwhy amb"><b>🕒 What more action is needed</b><div>${esc(a.moreWhat)}</div></div>` : ''}
       ${a.status === 'declined' && a.declineWhy ? `<div class="ap-fwhy red"><b>✗ Why it was declined</b><div>${esc(a.declineWhy)}</div></div>` : ''}
-      <div class="eqf-acts">${acts}</div></div>
+      <div class="eqf-acts">${acts}${editBtn}</div></div>
     ${card('📝', 'Details', '', `${a.detail ? `<div class="ap-detail">${esc(a.detail)}</div>` : '<div class="eqf-empty">No details written.</div>'}
       ${a.link ? `<div style="margin-top:8px"><a class="btn sm" href="${esc(ctWebHref(a.link))}" target="_blank" rel="noopener">↗ Open the page</a></div>` : ''}
       ${pur ? `<div style="margin-top:8px"><button class="btn sm" data-action="purOpen" data-id="${pur.id}">🛒 Open the purchase request</button></div>` : ''}
@@ -1326,6 +1346,7 @@ function apFileOpen(id) {
     if (k === 'more') await apMore(a);
     if (k === 'back') await apBack(a);
     if (k === 'note') await apNote(a);
+    if (k === 'edit') await apEdit(a);
     w.redraw();
   });
 }
