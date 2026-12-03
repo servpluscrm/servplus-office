@@ -1211,8 +1211,7 @@ function apDraw() {
       ${sec('ap-more', '🕒', 'More action', more, 'Nothing set aside for later.')}
       ${sec('ap-ok', '✅', 'Approved', ans('approved'), `Nothing approved in the last ${AP_DAYS} days.`)}
       ${sec('ap-no', '✗', 'Declined', ans('declined'), `Nothing declined in the last ${AP_DAYS} days.`)}
-      <div class="small muted" style="padding:4px 2px">Newest on top. Approved and declined show the last ${AP_DAYS} days.</div>
-    </div></div>`;
+    </div><div class="small muted ap-foot">Newest on top. Approved and declined show the last ${AP_DAYS} days.</div></div>`;
   bg.querySelector('.modal').scrollTop = keep;
 }
 async function apNew(pre = {}) {

@@ -1440,3 +1440,16 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .ap-row { align-items: center; }
 .ap-tag { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 600px) { .ap-row { flex-wrap: wrap; } .ap-tag { width: 100%; justify-content: flex-start; } }
+/* Vertical style (owner 2026-12-03): the four sections are columns side by side, each scrolls on its own */
+.modal.ap-file { width: min(1400px, 100%); height: 92vh; display: flex; flex-direction: column; overflow: hidden; }
+.ap-body { flex: 1; min-height: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; }
+.ap-sec { border-left-width: 1px; border-top: 5px solid var(--brand); display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.ap-sec.ap-pend { border-top-color: #f59e0b; border-left-color: #e2e8f0; }
+.ap-sec.ap-more { border-top-color: #6366f1; border-left-color: #e2e8f0; }
+.ap-sec.ap-ok { border-top-color: #16a34a; border-left-color: #e2e8f0; }
+.ap-sec.ap-no { border-top-color: #dc2626; border-left-color: #e2e8f0; }
+.ap-sh { position: sticky; top: -10px; background: #fff; z-index: 1; padding-top: 4px; }
+.ap-row { flex-direction: column; align-items: stretch; gap: 6px; }
+.ap-tag { justify-content: flex-start; }
+.ap-foot { padding: 0 16px 12px; }
+@media (max-width: 900px) { .modal.ap-file { height: auto; max-height: 100vh; overflow-y: auto; } .ap-body { grid-template-columns: 1fr; } .ap-sec { overflow: visible; } }
