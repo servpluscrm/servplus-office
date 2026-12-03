@@ -1503,7 +1503,9 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .eqp-win .modal-split { grid-template-columns: minmax(0, 1fr) 420px; }
 .eqp-win .modal-head .pf-tabs { flex: 1; min-width: 0; margin: 0 8px; }
 .eqp { display: flex; flex-direction: column; gap: 10px; }
-.eqp-ai { background: #fff; border: 1px solid #c7d2fe; border-radius: 12px; padding: 10px; }
+.eqp-win .modal-side .eqp, .eqp-win .modal-side .eqp-ai { flex: 1 1 auto; }
+.eqp-psbox { margin-top: 2px; }
+.eqp-psbox .ps-card { margin-top: 14px; }
 .eqp-what { display: grid; gap: 3px; font-size: 12px; color: var(--muted); margin: 6px 0; }
 .eqp-what input { font-size: 14px; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; color: inherit; }
 .eqp-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }

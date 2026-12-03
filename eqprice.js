@@ -143,7 +143,7 @@ const _eqpContact = psContactHtml; psContactHtml = function (c) {
 // ----- The machine file's side: ✨ Find the best price + 💲 Parts price sheet -----
 const EQP = new Map();   // per machine while the CRM is open: { item, busy, ask }
 const eqpSides = new Set();
-function eqpRedraw() { eqpSides.forEach(s => s.box?.isConnected ? s.redraw() : eqpSides.delete(s)); }
+function eqpRedraw() { eqpSides.forEach(s => s.box?.isConnected ? s.redraw() : eqpSides.delete(s)); if (typeof eqRedrawAll === 'function') eqRedrawAll(); }
 function eqpParts(e) { return db.purchases.filter(p => p.equipId === e.id && eqIsOpen(e) && ['pending', 'approved', 'owner'].includes(p.status) && !p.sent); }
 function eqpState(e) {
   let s = EQP.get(e.id);
@@ -184,20 +184,25 @@ function eqpSideHtml(e) {
     : `<div class="small">Near us (Portland / Vancouver) and online, with shipping and delivery. It knows the machine (${esc([e.brand, e.model].filter(Boolean).join(' ') || e.kind || e.name)}).</div>
       <div class="pf-reply"><textarea data-eqp-said rows="2" placeholder="Optional: part #, size, what it does… (it will ask if it needs more)"></textarea></div>
       <div class="pf-aib"><button class="btn pri" data-eqp-ai="quick">✨ Search · about 6¢</button><button class="btn sm" data-eqp-ai="deep">🔍 Deeper · ~20¢</button></div>`}</div>`;
-  // Price sheet: this machine's parts (and machines of the same brand + model), cheapest per part first
+  return `<div class="eqp" data-eq-price>${ai}</div>`;
+}
+// 💲 Parts price sheet = a full-width table under the machine file's two columns, like the purchase window's price sheet
+// (owner 2026-12-03, from their picture): this machine's parts (and machines of the same brand + model), cheapest per part first
+function eqpSheetHtml(e) {
+  const s = eqpState(e);
   const rows = eqPsRows().filter(r => eqpSameMachine(r, e) || (s.item && psSame(r.item, s.item)));
   const groups = new Map();
   psLatest(rows, r => psKey(r.group) + '|' + norm(r.sup)).forEach(r => { const k = psKey(r.group); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
-  const sheet = `<div class="ps-card eqp-ps"><div class="ps-h"><span class="ps-hl">💲 Parts price sheet</span><button class="btn sm ps-add" data-ps-add>➕ Add price</button></div>
-    ${groups.size ? [...groups.values()].sort((a, b) => (psSame(b[0].item, s.item) ? 1 : 0) - (psSame(a[0].item, s.item) ? 1 : 0) || a[0].item.localeCompare(b[0].item)).map(list => {
-      const low = Math.min(...list.map(r => r.price));
-      return `<div class="eqp-grp"><div class="eqp-gh">📦 ${esc(list[0].item)}</div>${list.sort((a, b) => a.price - b.price).map(r => `<div class="eqp-row">
-        <div class="eqp-rl">${eqpVendor(r.sup)}${r.price === low && list.length > 1 ? ' <span class="ps-best">Cheapest</span>' : ''}<div class="muted small">${fmtWhen(r.at)}${r.machine && norm(r.machine) !== norm(e.name) ? ' · for ' + esc(r.machine) : ''}${r.saved?.note ? ' · ' + esc(r.saved.note) : ''}</div></div>
-        <div class="eqp-rp">${psPrice({ ...r, saved: r.saved && { ...r.saved, note: '' } })}</div>
-        <div class="ps-acts">${psBtn('fill', 'Order this', `data-eqp-order="${eqpRef(r)}" title="Put this vendor, price and link on the part request"`)}${eqpBtns(r)}</div></div>`).join('')}</div>`;
-    }).join('') : '<div class="empty">No part prices for this machine yet. Press ➕ Add price, save one from ✨ Find the best price, or it fills in once a part is bought with a price and a supplier.</div>'}</div>`;
-  return `<div class="eqp" data-eq-price>${ai}${sheet}</div>`;
+  const head = `<div class="ps-h"><span class="ps-hl">💲 Parts price sheet · ${esc(e.name)}</span><button class="btn sm ps-add" data-ps-add>➕ Add price</button></div>`;
+  if (!groups.size) return `<div class="ps-card eqp-ps" data-eq-price>${head}<div class="empty">No part prices for this machine yet. Press ➕ Add price, save one from ✨ Find the best price, or it fills in by itself once a part is bought with a price and a supplier.</div></div>`;
+  const list = [...groups.values()].sort((a, b) => (psSame(b[0].item, s.item) ? 1 : 0) - (psSame(a[0].item, s.item) ? 1 : 0) || a[0].item.localeCompare(b[0].item));
+  return `<div class="ps-card eqp-ps" data-eq-price>${head}<table class="ps-tbl"><tr><th>Part</th><th>Vendor</th><th>Price each</th><th>When</th><th></th></tr>
+    ${list.map(g => { const low = Math.min(...g.map(r => r.price)); return g.sort((a, b) => a.price - b.price).map(r => `<tr><td><b>${esc(r.item)}</b>${r.machine && norm(r.machine) !== norm(e.name) ? `<div class="muted small">for ${esc(r.machine)}</div>` : ''}</td>
+      <td>${eqpVendor(r.sup)}${r.price === low && g.length > 1 ? ' <span class="ps-best">Cheapest</span>' : ''}</td><td>${psPrice(r)}</td><td class="muted small">${fmtWhen(r.at)}${r.n > 1 && !r.saved ? ` · ${r.n} times` : ''}</td>
+      <td><div class="ps-acts">${psBtn('fill', 'Order this', `data-eqp-order="${eqpRef(r)}" title="Put this vendor, price and link on the part request"`)}${eqpBtns(r)}</div></td></tr>`).join(''); }).join('')}</table></div>`;
 }
+const _eqpFile = eqFileHtml;
+eqFileHtml = function (e) { return _eqpFile(e) + `<div class="eqp-psbox">${eqpSheetHtml(e)}</div>`; };
 // Put a vendor + price + link on the open part request (asks first), or ask for the part if there is none
 async function eqpUse(e, item, vals) {
   const p = eqpParts(e).find(x => psSame(x.item, item));
@@ -283,6 +288,12 @@ eqOpen = function (id, partId) {
   if (w?.bg) {
     w.bg.querySelector('.modal')?.classList.add('eqp-win');
     const box = w.bg.querySelector('.modal-side'); if (box) eqpTabsDraw(box, e);
+    w.bg.querySelector('.modal-body')?.addEventListener('click', async ev => {
+      if (!ev.target.closest('.eqp-psbox')) return;
+      if (await psClick(ev, { item: eqpState(e).item, machine: e.name })) return w.redraw();
+      const od = ev.target.closest('[data-eqp-order]');
+      if (od) { const r = psRowOf(od.dataset.eqpOrder); if (r) await eqpUse(e, r.item, { supplier: r.sup, price: r.price, link: r.link || '', partNo: r.partNo || '' }); w.redraw(); }
+    });
     w.bg.addEventListener('click', async ev => { if (ev.target.closest('.pf-tabs [data-pf-fav]')) { ev.stopPropagation(); await eqAddFav(); eqpTabsDraw(box, e); } }, true);
     const rd = w.redraw; w.redraw = () => { rd(); if (box?.isConnected && !box.contains(document.activeElement)) { side.redraw?.(); eqpTabsDraw(box, e); } };
   }
