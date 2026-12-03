@@ -1481,3 +1481,21 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .tfr-req { margin: 0 0 6px; white-space: pre-wrap; font-size: 14px; }
 .eqf-hist.click { cursor: pointer; }
 .eqf-hist.click:hover { background: #f3f7fc; }
+/* 👤 What the owner said, on the request (truckfile.js ownerBannerHtml / ownerBoxHtml) */
+.ow-banner { display: flex; flex-direction: column; gap: 2px; margin: 10px 0 0; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; }
+.ow-banner b { font-size: 14px; }
+.ow-banner small { opacity: .8; }
+.ow-banner.amb { background: var(--warn-soft); color: var(--warn); }
+.ow-banner.grn { background: var(--ok-soft); color: var(--ok); }
+.ow-banner.red { background: var(--danger-soft); color: var(--danger); }
+.ow-banner:hover { filter: brightness(.97); }
+.ow-item { border-left: 3px solid #e3e9f1; padding: 4px 0 8px 10px; margin-bottom: 8px; }
+.ow-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ow-top .pill { margin-left: auto; }
+.ow-said { margin: 6px 0; padding: 6px 10px; border-radius: 8px; font-weight: 600; }
+.ow-said.amb { background: var(--warn-soft); color: var(--warn); }
+.ow-said.grn { background: var(--ok-soft); color: var(--ok); }
+.ow-said.red { background: var(--danger-soft); color: var(--danger); }
+.ow-hist { font-size: 12px; color: var(--muted, #64748b); margin: 4px 0 6px; }
+.ow-hist div { display: flex; gap: 8px; }
+.ow-hist span { font-weight: 700; min-width: 38px; }

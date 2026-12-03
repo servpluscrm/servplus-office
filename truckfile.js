@@ -96,7 +96,7 @@ function tfrHtml(x) {
     const ap = wq && (TF_APPROVAL.find(a => a[0] === wq.approval) || [])[1];
     const list = [
       { t: mode === 'due' ? 'Scheduled' : 'Asked for', s: mode === 'due' ? 'Next ' + x.d.nextText : mode === 'req' ? `${x.r.who ? x.r.who + ' · ' : ''}${fmtWhen(x.r.at)}` : x.w.req ? `${x.w.req.who ? x.w.req.who + ' · ' : ''}${fmtWhen(x.w.req.at)}` : 'Logged by hand', done: true },
-      { t: 'Quotes', s: tfQuotes(wq).length ? tfQuotes(wq).map(q => `${q.shop || 'Shop'} ${q.amt !== '' && q.amt != null ? money(q.amt) : '?'}`).join(' · ') + (ap ? ' · ' + ap : '') + (apOpen.length ? ' · with the owner' : '') : apOpen.length ? 'Sent to the owner' : finished ? 'No quotes written down' : 'Get prices from the shops (skip it if not needed)', done: finished || !!qs.length || rep, warn: !finished && wq?.approval === 'waiting' },
+      { t: 'Quotes', s: tfQuotes(wq).length ? tfQuotes(wq).map(q => `${q.shop || 'Shop'} ${q.amt !== '' && q.amt != null ? money(q.amt) : '?'}`).join(' · ') + (ap ? ' · ' + ap : '') + (apOpen.length ? ' · ' + ownerStatus(apOpen[0])[1] : '') : apOpen.length ? ownerStatus(apOpen[0])[1] + (apOpen[0].status === 'more' && apOpen[0].moreWhat ? ': ' + apOpen[0].moreWhat : '') : finished ? 'No quotes written down' : 'Get prices from the shops (skip it if not needed)', done: finished || !!qs.length || rep, warn: !finished && wq?.approval === 'waiting' },
       { t: 'At the mechanic', s: wm?.shop ? wm.shop + (wm.dropOff ? ' · dropped off ' + fmtDay(wm.dropOff) : '') : finished ? 'Not written down' : 'Who is fixing it, drop-off and ready dates', done: finished || rep },
       { t: 'Done · back in service', s: mode === 'work' ? fmtDay(x.w.day, true) + (x.w.by ? ' · ' + x.w.by : '') : 'What was done, what we paid, when the next one is due', done: finished }
     ];
@@ -112,7 +112,7 @@ function tfrHtml(x) {
           <div class="eqf-kind">${mode === 'req' ? 'Request' : mode === 'due' ? 'Scheduled service' : 'Work done'}</div></div>
         <div class="eqf-status ${st[0]}"><b>${st[1]}</b><span>${st[2]}</span></div></div>
       <div class="eqf-facts">${facts.map(([i, l, v]) => `<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div>
-      ${apOpen.length ? `<div class="alert amb" style="margin:10px 0 0">👤 With the owner: ${apOpen.map(a => `<a href="#" data-tfr="ap" data-id="${a.id}">${esc(a.title)}${a.amount ? ' · ' + money(a.amount) : ''}</a>`).join(', ')}</div>` : ''}
+      ${ownerBannerHtml(aps)}
       <div class="eqf-acts">${acts}</div></div>
     ${card('🛠', 'Steps', '', steps)}`;
   const ini = s => esc(String(s || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase());
@@ -125,9 +125,7 @@ function tfrHtml(x) {
     right += card('🔧', 'At the mechanic', `<button class="btn sm" data-tfr="mech">${rep ? '✏️ Change' : '+ At mechanic'}</button>`, rep && o.mech ? tfMechHtml(o.mech) : '<div class="eqf-empty">Not at the mechanic.</div>');
   }
   right += card('💬', 'Notes', '<button class="btn sm" data-tfr="note">+ Add note</button>', notes.map(n => `<div class="eqf-note"><div class="eqf-av">${ini(n.by)}</div><div><div class="eqf-note-h"><b>${esc(n.by || '—')}</b> <span>${n.at ? fmtWhen(n.at) : ''}</span></div><div style="white-space:pre-wrap">${esc(n.text)}</div></div></div>`).join('') || '<div class="eqf-empty">No notes yet.</div>');
-  if (aps.length) right += card('👤', 'The owner', '', aps.slice().sort((a, b) => (b.askedAt || 0) - (a.askedAt || 0)).map(a => `<div class="eqf-hist click" data-tfr="ap" data-id="${a.id}">
-      <div class="eqf-hist-h"><b>${esc(a.title)}</b><span>${{ pending: '⏳ Waiting', more: '🕒 More action', later: '🕒 Later', approved: '✓ Approved', declined: '✗ Declined' }[a.status] || esc(a.status)}</span></div>
-      <div class="small muted">Sent ${fmtWhen(a.askedAt)}${a.amount ? ' · ' + money(a.amount) : ''}${a.declineWhy ? ' · ' + esc(a.declineWhy) : ''}</div></div>`).join(''));
+  right = ownerBoxHtml(aps) + right;   // what the owner said goes FIRST (owner 2026-12-03: "they should be able to see it on the request")
   // Past times: the same service, else everything done to this truck
   const svc = mode === 'due' ? x.d.svc : mode === 'work' ? x.w.svc : (x.r.svc || '');
   const here = mode === 'work' ? x.w.key : '';
@@ -271,9 +269,61 @@ apFileHtml = function (a) {
   return html.replace('<div class="eqf-acts">', `<div style="margin-top:10px"><button class="btn sm" data-action="fileOfGo" data-k="${esc(fo)}">📂 Open the request</button></div><div class="eqf-acts">`);
 };
 
+// ---------- 👤 What the owner said, shown ON the request (owner 2026-12-03: "if I get a request then respond to it they
+// should be able to see it on the request"). Read live from the approval (one source of truth): its status, what more
+// action is needed + the look-again day, why it was declined, the owner's notes and the approval's history. ----------
+function ownerStatus(a) {
+  return { pending: ['amb', '⏳ Waiting on the owner'], more: ['amb', '🕒 More action needed'], later: ['amb', '🕒 Pay later'], approved: ['grn', '✓ Approved by the owner'], declined: ['red', '✗ Declined by the owner'] }[a.status] || ['gry', a.status];
+}
+function ownerSaid(a) {
+  if (a.status === 'more') return (a.moreWhat ? esc(a.moreWhat) : 'More action needed') + (a.moreDate ? ` · look again ${apMD(a.moreDate)}` : '');
+  if (a.status === 'later') return 'Pay later' + (a.laterDate ? ' · on ' + apMD(a.laterDate) : '');
+  if (a.status === 'declined') return a.declineWhy ? 'Why: ' + esc(a.declineWhy) : '';
+  if (a.status === 'approved') return a.answeredAt ? 'Approved ' + apMD(a.answeredAt) : '';
+  if (a.status === 'pending' && a.backAt) return '↩ Back on pending' + (a.backFrom ? ' · was: ' + esc(a.backFrom) : '');
+  return '';
+}
+function ownerSorted(aps) { return aps.slice().sort((a, b) => (AP_OPEN.includes(b.status) - AP_OPEN.includes(a.status)) || (b.askedAt || 0) - (a.askedAt || 0)); }
+// The line at the top of the file, under the facts
+function ownerBannerHtml(aps) {
+  const a = ownerSorted(aps)[0]; if (!a) return '';
+  const [cls, label] = ownerStatus(a), said = ownerSaid(a);
+  return `<div class="ow-banner ${cls}" data-owner-ap="${a.id}" title="Open the owner’s approval"><b>👤 ${label}</b>${said ? `<span>${said}</span>` : ''}<small>${esc(a.title)}${a.amount ? ' · ' + money(a.amount) : ''} ›</small></div>`;
+}
+// The card: every time it was sent to the owner, what they said, their notes and the history
+function ownerBoxHtml(aps) {
+  if (!aps.length) return '';
+  const rows = ownerSorted(aps).map(a => {
+    const [cls, label] = ownerStatus(a), said = ownerSaid(a);
+    const hist = [{ at: a.askedAt, text: '📨 Sent to the owner' }, ...(a.log || []), ...(a.notes || []).map(n => ({ at: n.at, text: `💬 ${n.by ? n.by + ': ' : ''}${n.text}` }))].filter(x => x.at).sort((x, y) => y.at - x.at);
+    return `<div class="ow-item">
+      <div class="ow-top"><b>${esc(a.title)}</b>${a.amount ? ` <span class="muted">· ${money(a.amount)}</span>` : ''}<span class="pill ${cls}">${label}</span></div>
+      ${said ? `<div class="ow-said ${cls}">${said}</div>` : ''}
+      <div class="ow-hist">${hist.map(x => `<div><span>${apMD(x.at)}</span>${esc(x.text)}</div>`).join('')}</div>
+      <button class="btn sm" data-owner-ap="${a.id}">Open the approval ›</button></div>`;
+  }).join('');
+  return `<div class="eqf-card"><div class="eqf-h"><span>👤 What the owner said</span></div>${rows}</div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-owner-ap]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation(); apFileOpen(b.dataset.ownerAp);
+}, true);
+// Approvals change (More action, Approve, a note…) → the open request files and machine files show it at once
+let ownerSig = '';
+const _frRender = render;
+render = function () {
+  const out = _frRender.apply(this, arguments);
+  const sig = JSON.stringify((db?.approvals || []).map(a => [a.id, a.status, (a.log || []).length, (a.notes || []).length, a.moreWhat, a.moreDate, a.declineWhy]));
+  if (sig !== ownerSig) { ownerSig = sig; tfrRedrawAll(); if (typeof eqRedrawAll === 'function') eqRedrawAll(); }
+  return out;
+};
+
 // ---------- The truck file: cards open their files ----------
 const _frOpenCol = tfOpenCol;
-tfOpenCol = function (open) { return _frOpenCol(open).replace(/<div class="tf-req">([\s\S]*?data-action="tfReqEdit" data-id="([^"]+)")/g, '<div class="tf-req click" data-action="tfrReq" data-id="$2" title="Open this request’s file">$1'); };
+// tapping the card opens its file; the card's ✏️ Edit is gone (owner 2026-12-03: edit it in the request's file)
+tfOpenCol = function (open) {
+  return _frOpenCol(open).replace(/<div class="tf-req">([\s\S]*?)<button class="btn sm tf-req-edit" data-action="tfReqEdit" data-id="([^"]+)"[^>]*>[^<]*<\/button>/g, '<div class="tf-req click" data-action="tfrReq" data-id="$2" title="Open this request’s file">$1');
+};
 const _frDueCol = tfDueCol;
 tfDueCol = function (due) { return _frDueCol(due).replace(/<div class="tf-due([^"]*)">([\s\S]*?data-action="tfRoundEdit" data-rk="([^"]+)")/g, '<div class="tf-due$1 click" data-action="tfrDue" data-rk="$3" title="Open this service’s file">$2'); };
 Object.assign(actions, {
@@ -288,9 +338,13 @@ trOpen = function (id) { if (byId(db.truckReqs, id)) tfrOpen({ mode: 'req', id }
 // ---------- 👤 Send to owner on a broken machine (machine file) ----------
 const _frEqFile = eqFileHtml;
 eqFileHtml = function (e) {
-  const html = _frEqFile(e);
-  if (!eqIsOpen(e)) return html;
-  return html.replace('<div class="eqf-acts">', '<div class="eqf-acts"><button class="btn tfr-own" data-eqf-owner="' + e.id + '">👤 Send to owner</button>');
+  let html = _frEqFile(e);
+  const aps = (db.approvals || []).filter(a => a.fileOf === 'eq:' + e.id);
+  if (eqIsOpen(e)) html = html.replace('<div class="eqf-acts">', '<div class="eqf-acts"><button class="btn tfr-own" data-eqf-owner="' + e.id + '">👤 Send to owner</button>');
+  if (!aps.length) return html;
+  html = html.replace('<div class="eqf-acts">', ownerBannerHtml(aps) + '<div class="eqf-acts">');
+  const i = html.lastIndexOf('<div class="eqf-col">') + '<div class="eqf-col">'.length;
+  return html.slice(0, i) + ownerBoxHtml(aps) + html.slice(i);
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-eqf-owner]'); if (!b) return;
@@ -307,7 +361,8 @@ toView = async function (id) {
   const html = `<div class="to-v">${line('Kind', `${toKindIco(t.kind)} ${esc(t.kind || 'Time off')}`)}
     ${line('Dates', `${toRange(t)} · ${toDays(t)} day${toDays(t) === 1 ? '' : 's'}`)}${line('Covered by', esc(t.backup || ''))}${line('Notes', esc(t.note || ''))}
     ${line('Asked', t.at ? `${toWhen(t.at)}${t.viaQr ? ' · 📱 sent by QR code' : ''}` : '')}
-    ${(t.notes || []).slice().reverse().map(n => line(fmtWhen(n.at), esc(n.text))).join('')}</div>`;
+    ${(t.notes || []).slice().reverse().map(n => line(fmtWhen(n.at), esc(n.text))).join('')}</div>
+    ${ownerBoxHtml((db.approvals || []).filter(a => a.fileOf === 'to:' + t.id))}`;
   const a = await ask(t.who || 'Time off', html, [{ label: 'Close', value: null }, { label: '👤 Send to owner', value: 'owner' }, { label: '✏️ Edit', cls: 'pri', value: 'edit' }]);
   if (a === 'edit') toEdit(id);
   if (a === 'owner') ownerAsk({ title: `Time off: ${t.who || ''} · ${toRange(t)}`.replace(/<[^>]+>/g, ''), kind: 'Other', amount: '', detail: [t.kind, t.backup ? 'Covered by ' + t.backup : '', t.note].filter(Boolean).join('\n') }, 'to:' + t.id, t);
