@@ -422,7 +422,7 @@ function budgetCard() {
     </div>
     <div class="bud-bar">${seg(w.spent, 'bb-buy', `${money(w.spent)} bought (${pct(w.spent)}%)`)}${seg(w.pending, 'bb-pen', `${money(w.pending)} pending (${pct(w.pending)}%)`)}${over ? '' : seg(w.left, 'bb-left', `${money(Math.floor(w.left))} left (${pct(w.left)}%)`)}</div>
     ${over ? `<div class="alert red" style="margin:10px 0 0">Buying everything pending puts this week ${money(Math.ceil(-w.left))} over the budget (${w.pct}% of ${money(Math.round(w.collected))} collected).</div>`
-      : `<div class="alert amb" style="margin:10px 0 0">The budget grows as more money is collected during the week.</div>`}
+      : ''}
     ${typeof spendBudgetLine === 'function' ? spendBudgetLine(w.pending) : ''}
   </div>`;
 }
