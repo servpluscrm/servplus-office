@@ -1499,3 +1499,21 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .ow-hist { font-size: 12px; color: var(--muted, #64748b); margin: 4px 0 6px; }
 .ow-hist div { display: flex; gap: 8px; }
 .ow-hist span { font-weight: 700; min-width: 38px; }
+/* 🛠️ Equipment parts: sites on top, ✨ Find the best price + parts price sheet beside the machine file (eqprice.js, 2026-12-03) */
+.eqp-win .modal-split { grid-template-columns: minmax(0, 1fr) 420px; }
+.eqp-win .modal-head .pf-tabs { flex: 1; min-width: 0; margin: 0 8px; }
+.eqp { display: flex; flex-direction: column; gap: 10px; }
+.eqp-ai { background: #fff; border: 1px solid #c7d2fe; border-radius: 12px; padding: 10px; }
+.eqp-what { display: grid; gap: 3px; font-size: 12px; color: var(--muted); margin: 6px 0; }
+.eqp-what input { font-size: 14px; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; color: inherit; }
+.eqp-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.eqp-chip { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 999px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
+.eqp-chip.on { background: #dbeafe; border-color: #60a5fa; color: #1e40af; font-weight: 600; }
+.eqp-body { max-height: 420px; overflow: auto; }
+.eqp-ps { background: #fff; }
+.eqp-grp { border-top: 1px solid #e2e8f0; padding: 6px 0; }
+.eqp-gh { font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+.eqp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: start; padding: 5px 0; font-size: 13px; }
+.eqp-row .ps-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.eqp-rp { text-align: right; white-space: nowrap; }
+@media (max-width: 760px) { .eqp-win .modal-split { grid-template-columns: 1fr; } }
