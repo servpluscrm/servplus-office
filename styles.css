@@ -1421,3 +1421,6 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 /* Purchasing board: approved for pick up sits in Waiting (owner 2026-12-02) */
 .eqk-badge.pick b, .eqk-badge.pick span { background: #fff4e0; color: #a35400; }
 .eqk-stage.pick { background: #fff4e0; color: #7a3e00; border-color: #f3c27a; }
+.rq-pkbox { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #f0c27a; cursor: default; }
+.rq-pkbox .fld { margin-bottom: 8px; }
+.rq-pkbox .rq-send { margin-top: 4px; }
