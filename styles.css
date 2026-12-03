@@ -1418,3 +1418,6 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .rq-where-a { font-weight: 700; text-decoration: none; }
 .rq-where-note { background: #fff; border-radius: 8px; padding: 6px 8px; }
 .rq-goem { color: #a35400; font-style: normal; font-weight: 800; }
+/* Purchasing board: approved for pick up sits in Waiting (owner 2026-12-02) */
+.eqk-badge.pick b, .eqk-badge.pick span { background: #fff4e0; color: #a35400; }
+.eqk-stage.pick { background: #fff4e0; color: #7a3e00; border-color: #f3c27a; }

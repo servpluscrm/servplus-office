@@ -546,7 +546,7 @@ let purTab = 'received', purHistOpen = false;
 const PUR_DONE_DAYS = 30;
 function purCol(p) {
   if (['pending', 'owner'].includes(p.status)) return 'req';
-  if (p.status === 'approved') return 'ok';
+  if (p.status === 'approved') return p.pickup ? 'wait' : 'ok';   // approved for pick up = waiting on the guy to go get it (owner 2026-12-02)
   if (p.status === 'ordered') return 'wait';
   if (p.status === 'received' && (p.receivedAt || p.orderedAt || p.at) >= Date.now() - PUR_DONE_DAYS * 86400000) return 'done';
   return '';
@@ -556,7 +556,7 @@ function purTile(p, col) {
   const badge = {
     req: p.status === 'owner' ? ['amb', '👤 Owner', 'waiting ' + daysAgo(p.askedOwnerAt || p.at)] : ['amb', '📝 Requested', daysAgo(p.at)],
     ok: ['blu', '✓ Approved', p.approvedAt ? fmtWhen(p.approvedAt) : ''],
-    wait: p.problem ? ['red', '⚠ Problem', p.problem === 'damaged' ? 'damaged' : 'wrong part'] : (() => { const late = p.eta && p.eta < today(); return [late ? 'red' : 'blu', late ? '⏰ Late' : '🚚 Ordered', p.eta ? 'coming ' + fmtDay(p.eta) : 'no date yet']; })(),
+    wait: p.status === 'approved' && p.pickup ? ['pick', '🚚 Pick up', p.pickup.store || ''] : p.problem ? ['red', '⚠ Problem', p.problem === 'damaged' ? 'damaged' : 'wrong part'] : (() => { const late = p.eta && p.eta < today(); return [late ? 'red' : 'blu', late ? '⏰ Late' : '🚚 Ordered', p.eta ? 'coming ' + fmtDay(p.eta) : 'no date yet']; })(),
     done: ['grn', p.store ? '🏪 Store' : '📦 Arrived', fmtWhen(p.receivedAt || p.orderedAt || p.at)]
   }[col];
   const pic = p.photo ? `<img class="eqk-pic" draggable="false" ${picAttr(p.photo)}>` : `<div class="eqk-pic eqk-ico">${p.equipId ? '🔧' : '📦'}</div>`;
@@ -564,7 +564,7 @@ function purTile(p, col) {
   const stage = {
     req: p.status === 'owner' ? ['amb', '👤', 'Waiting on the owner', 'Sent for the owner to approve'] : ['amb', '📝', 'Needs a yes or no', 'Approve, decline or send to the owner'],
     ok: ['blu', '🛒', 'Go buy it or order it', 'Bought at the store = Done · ordered = Waiting'],
-    wait: p.problem ? ['red', '⚠', p.problem === 'damaged' ? 'Came damaged' : 'Wrong part', 'Order a new one'] : ['blu', '🚚', p.eta ? 'Coming ' + fmtDay(p.eta, true) : 'Ordered · no date yet', p.tracking ? 'Tracking ' + esc(p.tracking) : 'Mark it received when it comes'],
+    wait: p.status === 'approved' && p.pickup ? ['pick', '🚚', 'Waiting for pick up' + (p.pickup.store ? ' · ' + esc(p.pickup.store) : ''), p.pickup.who ? esc(p.pickup.who) + ' goes to get it' : 'A guy goes to get it · then mark it done'] : p.problem ? ['red', '⚠', p.problem === 'damaged' ? 'Came damaged' : 'Wrong part', 'Order a new one'] : ['blu', '🚚', p.eta ? 'Coming ' + fmtDay(p.eta, true) : 'Ordered · no date yet', p.tracking ? 'Tracking ' + esc(p.tracking) : 'Mark it received when it comes'],
     done: null
   }[col];
   return `<div class="eqk pur-tile click" draggable="true" data-pur-drag="${p.id}" data-action="purOpen" data-id="${p.id}">
