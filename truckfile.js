@@ -369,3 +369,73 @@ toView = async function (id) {
 };
 const _frSrOpen = srOpenRec;
 srOpenRec = function (r) { if (r.type === 'timeoff' && r.recId && byId(db.timeOff, r.recId)) return toView(r.recId); return _frSrOpen(r); };
+
+// ---------- 👤 The owner's decision follows EVERY request (owner 2026-12-03: "ask the owner is not a place for things to
+// get handled… the decision needs to follow the request"). Purchase requests, machine parts and bills show the live
+// approval (status, what more action is needed, why declined, the owner's notes, history), read from db.approvals. ----------
+function apsForPurchase(p) { return (db.approvals || []).filter(a => a.purchaseId === p.id); }
+function apsForBill(b) { return (db.approvals || []).filter(a => a.billId === b.id); }
+function ownerLatest(aps) { return ownerSorted(aps)[0] || null; }
+// The status a purchase shows: "Waiting on owner" becomes what the owner actually said
+function purOwnerSt(p, st) {
+  const a = p.status === 'owner' && ownerLatest(apsForPurchase(p));
+  if (!a || !['more', 'later'].includes(a.status)) return st;
+  return { label: a.status === 'more' ? '🕒 More action needed' : '🕒 Pay later', cls: 'amb' };
+}
+const _owPurFile = purFileHtml;
+purFileHtml = function (p, st, rep, busy, d) {
+  const aps = apsForPurchase(p);
+  const html = _owPurFile(p, purOwnerSt(p, st), rep, busy, d);
+  if (!aps.length) return html;
+  const i = html.indexOf('<div class="pf-cols">');
+  return html.slice(0, i) + `<div class="pf-owner">${ownerBoxHtml(aps)}</div>` + html.slice(i);
+};
+const _owPurRow = purRow;
+purRow = function (p, full) {
+  const st = PUR_STATUS[p.status], o = purOwnerSt(p, st), html = _owPurRow(p, full);
+  return o === st ? html : html.replace(`<span class="pill ${st.cls}">${st.label}</span>`, `<span class="pill ${o.cls}">${o.label}</span>`);
+};
+const _owPurTile = purTile;
+purTile = function (p, col) {
+  const html = _owPurTile(p, col);
+  const a = p.status === 'owner' && ownerLatest(apsForPurchase(p));
+  if (!a || !['more', 'later'].includes(a.status)) return html;
+  const what = esc(ownerSaid(a).replace(/<[^>]+>/g, '')) || 'More action needed';
+  return html.replace(/<b>👤 Owner<\/b><span>[^<]*<\/span>/, `<b>🕒 More action</b><span>${apMD(a.moreAt || a.answeredAt || a.askedAt)}</span>`)
+    .replace('<span class="eqk-si">👤</span><div><b>Waiting on the owner</b><span>Sent for the owner to approve</span>', `<span class="eqk-si">🕒</span><div><b>Owner: more action needed</b><span>${what}</span>`);
+};
+// Bills: the bill window starts with what the owner said
+const _owBillOpen = billOpen;
+billOpen = async function (id) {
+  const b = byId(db.bills, id), aps = b ? apsForBill(b) : [];
+  if (!aps.length) return _owBillOpen(id);
+  const f = form;
+  form = (t, fl, v, o = {}) => { form = f; return f(t, fl, v, { ...o, top: `<div class="pf-owner">${ownerBoxHtml(aps)}</div>` + (o.top || '') }); };
+  try { return await _owBillOpen(id); } finally { form = f; }
+};
+// A machine's parts: their approvals show in the machine file too
+const _owEqFile = eqFileHtml;
+eqFileHtml = function (e) {
+  let html = _owEqFile(e);
+  const aps = (db.approvals || []).filter(a => a.purchaseId && byId(db.purchases, a.purchaseId)?.equipId === e.id);
+  if (!aps.length) return html;
+  const i = html.lastIndexOf('<div class="eqf-col">') + '<div class="eqf-col">'.length;
+  return html.slice(0, i) + ownerBoxHtml(aps).replace('👤 What the owner said', '👤 What the owner said about the parts') + html.slice(i);
+};
+// More action needed and the owner's notes also go into the request's own notes (approve / decline already did)
+const _owMore = apMore;
+apMore = async function (a) {
+  const before = a.moreAt;
+  await _owMore(a);
+  if (a.moreAt === before || a.status !== 'more') return;
+  const on = a.fileOf && fileOfNotes(a.fileOf);
+  if (on) { (on.notes ||= []).push({ at: Date.now(), by: 'Owner', text: '🕒 Owner: more action needed: ' + (a.moreWhat || '') + (a.moreDate ? ' · look again ' + apMD(a.moreDate) : '') }); await saveDb(); tfDraw(); eqRedrawAll(); }
+};
+const _owNote = apNote;
+apNote = async function (a) {
+  const n = (a.notes || []).length;
+  await _owNote(a);
+  const add = (a.notes || [])[n]; if (!add || add.by !== 'Owner') return;
+  const on = a.fileOf && fileOfNotes(a.fileOf);
+  if (on) { (on.notes ||= []).push({ at: add.at, by: 'Owner', text: '💬 ' + add.text }); await saveDb(); tfDraw(); eqRedrawAll(); }
+};

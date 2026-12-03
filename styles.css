@@ -1523,3 +1523,6 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .tf-file .modal-head .tf-mtabs { flex: 1; min-width: 0; margin: 0 8px; }
 .tf-mtab b { color: var(--brand-dark); }
 .tf-mtab { flex: 0 0 auto; max-width: 240px; }
+/* What the owner said, on purchase requests and bills (owner 2026-12-03) */
+.pf-owner { margin: 0 0 12px; }
+.pf-owner .eqf-card { margin: 0; }
