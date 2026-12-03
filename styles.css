@@ -1424,3 +1424,19 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .rq-pkbox { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #f0c27a; cursor: default; }
 .rq-pkbox .fld { margin-bottom: 8px; }
 .rq-pkbox .rq-send { margin-top: 4px; }
+
+/* Owner Approvals window (View all on the Dashboard card; owner 2026-12-03): one running list per section */
+.modal.ap-file { width: min(760px, 100%); max-height: 92vh; background: #f6f8fb; }
+.ap-file .modal-head { position: sticky; top: 0; background: #fff; z-index: 2; gap: 8px; }
+.ap-file .modal-head h3 { flex: 1; }
+.ap-body { padding: 14px; display: grid; gap: 14px; }
+.ap-sec { background: #fff; border: 1px solid #e2e8f0; border-left: 5px solid var(--brand); border-radius: 12px; padding: 10px 14px; }
+.ap-sec.ap-pend { border-left-color: #f59e0b; }
+.ap-sec.ap-more { border-left-color: #6366f1; }
+.ap-sec.ap-ok { border-left-color: #16a34a; }
+.ap-sec.ap-no { border-left-color: #dc2626; }
+.ap-sh { display: flex; align-items: center; gap: 8px; font-size: 16px; padding-bottom: 6px; border-bottom: 1px solid #eef2f7; }
+.ap-n { margin-left: auto; background: #eef2f7; border-radius: 999px; padding: 1px 10px; font-size: 13px; font-weight: 700; }
+.ap-row { align-items: center; }
+.ap-tag { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 600px) { .ap-row { flex-wrap: wrap; } .ap-tag { width: 100%; justify-content: flex-start; } }

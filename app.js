@@ -273,7 +273,6 @@ const PAGES = [
   ['workday', '📅', 'Calendar'],
   ['requests', '🙋', 'Employee Requests'],
   ['purchasing', '🛒', 'Purchase Requests'],
-  ['approvals', '✅', 'Owner Approvals'],
   ['bills', '🧾', 'Bills & Payments'],
   ['shop', '🔧', 'Equipment'],
   ['dispatch', '🌙', 'Dispatch Updates'],
@@ -385,6 +384,7 @@ function render() {
   document.getElementById('main').innerHTML = (db.purchases.concat(db.bills, db.equipment).some(x => x.sample) && r === 'dashboard'
     ? `<div class="sample-bar">🧪 This is practice data so you can see how it works. <button class="btn sm" data-action="clearSamples">Remove practice data</button></div>` : '') + v.html(r);
   v.after?.();
+  if (document.getElementById('apFile')) apDraw();   // the Owner Approvals window stays up to date over the page
   document.body.classList.remove('menu-open');
 }
 window.addEventListener('hashchange', render);
@@ -441,7 +441,7 @@ function equipBudgetCard() {
 }
 function approvalsCard() {
   const list = pendingApprovals();
-  return `<div class="card">${cardHead('🛡️', 'Owner Approval', list.length ? `<span class="pill amb">${list.length} pending</span>` : '', '#/approvals')}
+  return `<div class="card">${cardHead('🛡️', 'Owner Approval', (list.length ? `<span class="pill amb">${list.length} pending</span>` : '') + '<button class="view-all" data-action="apAll">View all →</button>')}
     <div class="rows">${list.slice(0, 3).map(a => `<div class="row">
       <div class="row-main"><div class="row-t">${esc(a.title)}</div><div class="row-s">${esc(a.detail || '')}${a.amount ? ' • ' + money(a.amount) : ''} • waiting ${daysAgo(a.askedAt)}</div></div>
       <span class="pill gry">${esc(a.kind)}</span>
@@ -1167,21 +1167,54 @@ async function purPriceCheck(p, deep) {
 }
 
 // ---------- Owner approvals ----------
-views.approvals = {
-  html() {
-    const open = pendingApprovals().sort((a, b) => a.askedAt - b.askedAt);
-    const later = db.approvals.filter(a => a.status === 'later' && !(a.laterDate <= today()));
-    const done = db.approvals.filter(a => ['approved', 'declined'].includes(a.status)).sort((a, b) => b.answeredAt - a.answeredAt);
-    const row = a => `<div class="row"><div class="row-main"><div class="row-t">${esc(a.title)}</div><div class="row-s">${esc(a.kind)}${a.amount ? ' · ' + money(a.amount) : ''}${a.supplier ? ' · from ' + esc(a.supplier) : ''}${a.link ? ` · <a href="${esc(ctWebHref(a.link))}" target="_blank" rel="noopener">page ↗</a>` : ''}${a.detail ? ' · ' + esc(a.detail) : ''} · asked ${fmtWhen(a.askedAt)}</div></div>
-      ${a.status === 'pending' || a.status === 'later' ? `<span class="pill ${(Date.now() - a.askedAt) > 2 * 86400000 ? 'red' : 'amb'}">${a.status === 'later' ? 'Pay later ' + fmtDay(a.laterDate) : 'Waiting ' + daysAgo(a.askedAt)}</span><button class="btn sm" data-action="apReview" data-id="${a.id}">Review</button>`
-        : `<span class="pill ${a.status === 'approved' ? 'grn' : 'red'}">${a.status === 'approved' ? 'Approved' : 'Declined'} ${fmtWhen(a.answeredAt)}</span>`}</div>`;
-    return `<div class="page-head"><h1>✅ Owner Approvals</h1><button class="btn pri" data-action="apNew">+ Ask the owner</button></div>
-      <div class="card">${cardHead('⏳', 'Waiting on the owner')}${open.map(row).join('') || '<div class="empty">Nothing waiting.</div>'}</div>
-      ${later.length ? `<div class="card" style="margin-top:16px">${cardHead('🕒', 'Pay later')}${later.map(row).join('')}</div>` : ''}
-      <div class="card" style="margin-top:16px">${cardHead('📜', 'Answered')}${done.slice(0, 30).map(row).join('') || '<div class="empty">No answers yet.</div>'}</div>
-      <div class="small muted" style="margin-top:8px">Every answer is kept with the date, so nobody has to ask twice.</div>`;
-  }
+// No page of its own any more (owner 2026-12-03: "not needed as a side bar"): the Dashboard card's View all opens
+// this window over the page. Four sections, each a running list, newest on top: Pending approvals, More action
+// (Pay later, its reminder day not here yet), Approved and Declined (answered in the last 30 days).
+const AP_DAYS = 30;
+views.approvals = {   // old links (#/approvals: search, the bell) land on the Dashboard with the window open
+  html() { setTimeout(() => { location.replace('#/dashboard'); apOpen(); }); return ''; }
 };
+function apOpen() {
+  document.getElementById('apFile')?.remove();
+  const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'apFile';
+  bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-ap-x]')) apClose(); });
+  modalRoot().appendChild(bg); apDraw();
+}
+function apClose() { document.getElementById('apFile')?.remove(); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('apFile') && modalRoot().lastElementChild?.id === 'apFile') apClose(); });
+function apDraw() {
+  const bg = document.getElementById('apFile'); if (!bg) return;
+  const since = Date.now() - AP_DAYS * 86400000;
+  const newest = (x, y) => (y.answeredAt || y.askedAt) - (x.answeredAt || x.askedAt);
+  const pend = pendingApprovals().sort(newest);
+  const more = db.approvals.filter(a => a.status === 'later' && !(a.laterDate <= today())).sort(newest);
+  const ans = st => db.approvals.filter(a => a.status === st && (a.answeredAt || 0) >= since).sort(newest);
+  const row = a => {
+    const old = (Date.now() - a.askedAt) > 2 * 86400000;
+    const tag = a.status === 'pending' ? `<span class="pill ${old ? 'red' : 'amb'}">Waiting ${daysAgo(a.askedAt)}</span>`
+      : a.status === 'later' ? `<span class="pill ${a.laterDate <= today() ? 'red' : 'amb'}">🕒 Pay later ${fmtDay(a.laterDate)}</span>`
+      : `<span class="pill ${a.status === 'approved' ? 'grn' : 'red'}">${a.status === 'approved' ? '✓ Approved' : '✗ Declined'} ${fmtWhen(a.answeredAt)}</span>`;
+    const btns = a.status === 'pending' || a.status === 'later'
+      ? `<button class="btn sm" data-action="apReview" data-id="${a.id}">Review</button>${a.status === 'pending' ? `<button class="btn sm ok" data-action="apApprove" data-id="${a.id}">Approve</button>` : ''}` : '';
+    return `<div class="row ap-row"><div class="row-main"><div class="row-t">${esc(a.title)}</div>
+      <div class="row-s">${esc(a.kind || '')}${a.amount ? ' · <b>' + money(a.amount) + '</b>' : ''}${a.supplier ? ' · from ' + esc(a.supplier) : ''}${a.link ? ` · <a href="${esc(ctWebHref(a.link))}" target="_blank" rel="noopener">page ↗</a>` : ''}${a.detail ? ' · ' + esc(a.detail) : ''} · asked ${fmtWhen(a.askedAt)}</div></div>
+      <div class="ap-tag">${tag}${btns}</div></div>`;
+  };
+  const sec = (cls, ico, title, list, empty) => `<div class="ap-sec ${cls}"><div class="ap-sh"><span>${ico}</span><b>${title}</b><span class="ap-n">${list.length}</span></div>
+    ${list.map(row).join('') || `<div class="empty">${empty}</div>`}</div>`;
+  const keep = bg.querySelector('.modal')?.scrollTop || 0;
+  bg.innerHTML = `<div class="modal ap-file" role="dialog">
+    <div class="modal-head"><button class="modal-x" data-ap-x title="Back">‹</button><h3>🛡️ Owner Approvals</h3>
+      <button class="btn sm pri" data-action="apNew">+ Ask the owner</button><button class="modal-x" data-ap-x>✕ Close</button></div>
+    <div class="ap-body">
+      ${sec('ap-pend', '⏳', 'Pending approvals', pend, 'Nothing waiting on the owner.')}
+      ${sec('ap-more', '🕒', 'More action', more, 'Nothing set aside for later.')}
+      ${sec('ap-ok', '✅', 'Approved', ans('approved'), `Nothing approved in the last ${AP_DAYS} days.`)}
+      ${sec('ap-no', '✗', 'Declined', ans('declined'), `Nothing declined in the last ${AP_DAYS} days.`)}
+      <div class="small muted" style="padding:4px 2px">Newest on top. Approved and declined show the last ${AP_DAYS} days.</div>
+    </div></div>`;
+  bg.querySelector('.modal').scrollTop = keep;
+}
 async function apNew(pre = {}) {
   const v = await form('Ask the owner', [
     { name: 'title', label: 'What needs approval', required: true },
@@ -1532,7 +1565,7 @@ const actions = {
   toTab: el => { TO.tab = el.dataset.k; render(); }, toView: el => toView(el.dataset.id), toEdit: el => toEdit(el.dataset.id), toMore: el => toMore(el.dataset.id),
   purOpen: el => purOpen(el.dataset.id),
   purTab: el => { purTab = el.dataset.k; purHistOpen = true; render(); },
-  apReview: el => apReview(el.dataset.id),
+  apReview: el => apReview(el.dataset.id), apAll: () => apOpen(),
   apApprove: el => { const a = byId(db.approvals, el.dataset.id); if (a) apAnswer(a, 'approved'); },
   billOpen: el => billOpen(el.dataset.id),
   billPay: el => billPay(el.dataset.id),
