@@ -387,8 +387,8 @@ purFileHtml = function (p, st, rep, busy, d) {
   const aps = apsForPurchase(p);
   const html = _owPurFile(p, purOwnerSt(p, st), rep, busy, d);
   if (!aps.length) return html;
-  const i = html.indexOf('<div class="pf-cols">');
-  return html.slice(0, i) + `<div class="pf-owner">${ownerBoxHtml(aps)}</div>` + html.slice(i);
+  // it sits under Bought before, in the middle column (owner 2026-12-03)
+  return html.replace('<div class="pf-cols">', '<div class="pf-cols has-owner">').replace('<div class="pf-side">', `<div class="pf-owner">${ownerBoxHtml(aps)}</div><div class="pf-side">`);
 };
 const _owPurRow = purRow;
 purRow = function (p, full) {
