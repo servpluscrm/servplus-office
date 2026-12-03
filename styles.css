@@ -1453,3 +1453,21 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .ap-tag { justify-content: flex-start; }
 .ap-foot { padding: 0 16px 12px; }
 @media (max-width: 900px) { .modal.ap-file { height: auto; max-height: 100vh; overflow-y: auto; } .ap-body { grid-template-columns: 1fr; } .ap-sec { overflow: visible; } }
+/* Approval tiles are buttons (owner 2026-12-03): date first, click opens the approval's file */
+.ap-tile { display: flex; align-items: flex-start; gap: 10px; padding: 10px; margin: 6px 0; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; cursor: pointer; transition: background .12s, border-color .12s, box-shadow .12s; }
+.ap-tile:hover, .ap-tile:focus { background: #f3f8fd; border-color: var(--brand); box-shadow: 0 2px 8px rgba(11,111,184,.12); outline: none; }
+.ap-date { flex: none; min-width: 44px; text-align: center; font-weight: 700; font-size: 13px; color: var(--brand-dark, #0b4f85); background: var(--brand-soft, #e6f0fa); border-radius: 8px; padding: 4px 6px; }
+.ap-tile.st-approved .ap-date { background: var(--ok-soft); color: var(--ok); }
+.ap-tile.st-declined .ap-date { background: var(--danger-soft); color: var(--danger); }
+.ap-tile.st-more .ap-date, .ap-tile.st-later .ap-date { background: var(--warn-soft); color: var(--warn); }
+.ap-tmain { flex: 1; min-width: 0; }
+.ap-tmain .row-s { overflow-wrap: anywhere; }
+.ap-why { margin-top: 4px; font-size: 12px; font-weight: 600; }
+.ap-why.amb { color: var(--warn); } .ap-why.red { color: var(--danger); }
+.ap-go { color: var(--muted); font-size: 20px; line-height: 1; align-self: center; }
+.ap-fwhy { margin-top: 10px; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.ap-fwhy.amb { background: var(--warn-soft); color: #7a4a00; } .ap-fwhy.red { background: var(--danger-soft); color: var(--danger); }
+.ap-fwhy b { display: block; margin-bottom: 2px; }
+.ap-detail { white-space: pre-wrap; font-size: 14px; }
+.btn.amb-btn { background: #fff7e6; border-color: #f0c36b; color: #8a5300; }
+.modal.ap-win { width: min(1000px, 100%); }

@@ -644,7 +644,7 @@ function tfApSyncJ(J) {
       detail: [qs.map(x => `${x.shop || 'Shop'} ${money(x.amt)}`).join(' · '), o.quote.notes || ''].filter(Boolean).join(' · '), ...J.apLink };
     if (!a) db.approvals.push({ id: J.apId, ...f, status: 'pending', askedAt: Date.now() });
     else { Object.assign(a, f); if (a.status === 'approved' || a.status === 'declined') { a.status = 'pending'; a.askedAt = Date.now(); delete a.answeredAt; } }
-  } else if (a && (a.status === 'pending' || a.status === 'later')) {
+  } else if (a && ['pending', 'later', 'more'].includes(a.status)) {
     if (o.quote?.approval === 'approved' || o.quote?.approval === 'declined') { a.status = o.quote.approval; a.answeredAt = Date.now(); }
     else db.approvals = db.approvals.filter(x => x !== a);
   }
@@ -658,19 +658,19 @@ function tfRoundSweep() {
     if (src.round?.quote || byId(db.approvals || [], 'ap_sv_' + src.id)) { const J = tfJobRound(t, d); live.add(J.apId); tfApSyncJ(J); }
   }
   // a service that is no longer scheduled takes its waiting approval with it
-  db.approvals = (db.approvals || []).filter(a => !(a.roundKey && ['pending', 'later'].includes(a.status) && !live.has(a.id)));
+  db.approvals = (db.approvals || []).filter(a => !(a.roundKey && ['pending', 'later', 'more'].includes(a.status) && !live.has(a.id)));
 }
 const _tfApMig = migrate;
 migrate = function () {
   _tfApMig();
   (db.truckReqs || []).forEach(r => { if (r.quote || byId(db.approvals || [], tfApId(r))) tfApSync(r); });
   // a request that was deleted takes its waiting approval with it
-  db.approvals = (db.approvals || []).filter(a => !(a.truckReqId && ['pending', 'later'].includes(a.status) && !byId(db.truckReqs || [], a.truckReqId)));
+  db.approvals = (db.approvals || []).filter(a => !(a.truckReqId && ['pending', 'later', 'more'].includes(a.status) && !byId(db.truckReqs || [], a.truckReqId)));
   tfRoundSweep();
 };
 const _tfApAnswer = apAnswer;
-apAnswer = async function (a, how) {
-  await _tfApAnswer(a, how);
+apAnswer = async function (a, how, opt) {
+  await _tfApAnswer(a, how, opt);
   if (a.status !== how) return;
   const r = a.truckReqId && byId(db.truckReqs, a.truckReqId), J = a.roundKey && tfFindRound(a.roundKey);
   const o = r || J?.obj;

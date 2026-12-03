@@ -385,6 +385,7 @@ function render() {
     ? `<div class="sample-bar">🧪 This is practice data so you can see how it works. <button class="btn sm" data-action="clearSamples">Remove practice data</button></div>` : '') + v.html(r);
   v.after?.();
   if (document.getElementById('apFile')) apDraw();   // the Owner Approvals window stays up to date over the page
+  if (apWin?.bg.isConnected) apWin.redraw();
   document.body.classList.remove('menu-open');
 }
 window.addEventListener('hashchange', render);
@@ -442,11 +443,7 @@ function equipBudgetCard() {
 function approvalsCard() {
   const list = pendingApprovals();
   return `<div class="card">${cardHead('🛡️', 'Owner Approval', (list.length ? `<span class="pill amb">${list.length} pending</span>` : '') + '<button class="view-all" data-action="apAll">View all →</button>')}
-    <div class="rows">${list.slice(0, 3).map(a => `<div class="row">
-      <div class="row-main"><div class="row-t">${esc(a.title)}</div><div class="row-s">${esc(a.detail || '')}${a.amount ? ' • ' + money(a.amount) : ''} • waiting ${daysAgo(a.askedAt)}</div></div>
-      <span class="pill gry">${esc(a.kind)}</span>
-      <button class="btn sm" data-action="apReview" data-id="${a.id}">Review</button>
-      <button class="btn sm ok" data-action="apApprove" data-id="${a.id}">Approve</button></div>`).join('') || '<div class="empty">Nothing waiting on the owner.</div>'}</div>
+    <div class="rows ap-tiles">${list.slice().sort((x, y) => y.askedAt - x.askedAt).slice(0, 4).map(apTile).join('') || '<div class="empty">Nothing waiting on the owner.</div>'}</div>
     <button class="btn sm" style="margin-top:8px" data-action="apNew">+ Ask the owner</button></div>`;
 }
 function workdayToday() {
@@ -1168,12 +1165,34 @@ async function purPriceCheck(p, deep) {
 
 // ---------- Owner approvals ----------
 // No page of its own any more (owner 2026-12-03: "not needed as a side bar"): the Dashboard card's View all opens
-// this window over the page. Four sections, each a running list, newest on top: Pending approvals, More action
-// (Pay later, its reminder day not here yet), Approved and Declined (answered in the last 30 days).
+// this window over the page. Four columns, each a running list, newest on top: Pending approvals, More action
+// (more action needed, or Pay later whose day hasn't come), Approved and Declined (answered in the last 30 days).
+// Every tile is a button: it opens the approval's own small FILE (apFileOpen, laid out like the machine file):
+// all the information, notes, history, and ✓ Approve / 🕒 More action needed (what?) / ✗ Decline (why?).
 const AP_DAYS = 30;
 views.approvals = {   // old links (#/approvals: search, the bell) land on the Dashboard with the window open
   html() { setTimeout(() => { location.replace('#/dashboard'); apOpen(); }); return ''; }
 };
+function apIsMore(a) { return a.status === 'more' || (a.status === 'later' && !(a.laterDate <= today())); }
+function apMD(t) { if (!t) return ''; const d = typeof t === 'number' ? new Date(t) : dayOf(t); return (d.getMonth() + 1) + '/' + String(d.getDate()).padStart(2, '0'); }
+function apWhen(a) { return a.status === 'approved' || a.status === 'declined' ? a.answeredAt : a.status === 'more' ? (a.moreAt || a.askedAt) : a.askedAt; }
+// One tile = a button (the dashboard card and the window use the same one)
+function apTile(a) {
+  const sub = [esc(a.kind || ''), a.amount ? '<b>' + money(a.amount) + '</b>' : '', a.supplier ? 'from ' + esc(a.supplier) : '', a.detail ? esc(a.detail) : ''].filter(Boolean).join(' · ');
+  const note = a.status === 'more' && a.moreWhat ? `<div class="ap-why amb">🕒 ${esc(a.moreWhat)}</div>`
+    : a.status === 'later' ? `<div class="ap-why amb">🕒 Pay later ${apMD(a.laterDate)}</div>`
+    : a.status === 'declined' && a.declineWhy ? `<div class="ap-why red">✗ ${esc(a.declineWhy)}</div>` : '';
+  return `<div class="ap-tile st-${a.status}" data-ap-open="${a.id}" role="button" tabindex="0" title="Open to review">
+    <div class="ap-date">${apMD(apWhen(a))}</div>
+    <div class="ap-tmain"><div class="row-t">${esc(a.title)}</div>${sub ? `<div class="row-s">${sub}</div>` : ''}${note}</div>
+    <span class="ap-go">›</span></div>`;
+}
+// A tile anywhere opens its file
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-ap-open]'); if (!t || e.target.closest('a, button')) return;
+  e.stopPropagation(); apFileOpen(t.dataset.apOpen);
+}, true);
+document.addEventListener('keydown', e => { const t = e.target.closest?.('[data-ap-open]'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); apFileOpen(t.dataset.apOpen); } });
 function apOpen() {
   document.getElementById('apFile')?.remove();
   const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'apFile';
@@ -1185,34 +1204,23 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.g
 function apDraw() {
   const bg = document.getElementById('apFile'); if (!bg) return;
   const since = Date.now() - AP_DAYS * 86400000;
-  const newest = (x, y) => (y.answeredAt || y.askedAt) - (x.answeredAt || x.askedAt);
+  const newest = (x, y) => (apWhen(y) || 0) - (apWhen(x) || 0);
   const pend = pendingApprovals().sort(newest);
-  const more = db.approvals.filter(a => a.status === 'later' && !(a.laterDate <= today())).sort(newest);
+  const more = db.approvals.filter(apIsMore).sort(newest);
   const ans = st => db.approvals.filter(a => a.status === st && (a.answeredAt || 0) >= since).sort(newest);
-  const row = a => {
-    const old = (Date.now() - a.askedAt) > 2 * 86400000;
-    const tag = a.status === 'pending' ? `<span class="pill ${old ? 'red' : 'amb'}">Waiting ${daysAgo(a.askedAt)}</span>`
-      : a.status === 'later' ? `<span class="pill ${a.laterDate <= today() ? 'red' : 'amb'}">🕒 Pay later ${fmtDay(a.laterDate)}</span>`
-      : `<span class="pill ${a.status === 'approved' ? 'grn' : 'red'}">${a.status === 'approved' ? '✓ Approved' : '✗ Declined'} ${fmtWhen(a.answeredAt)}</span>`;
-    const btns = a.status === 'pending' || a.status === 'later'
-      ? `<button class="btn sm" data-action="apReview" data-id="${a.id}">Review</button>${a.status === 'pending' ? `<button class="btn sm ok" data-action="apApprove" data-id="${a.id}">Approve</button>` : ''}` : '';
-    return `<div class="row ap-row"><div class="row-main"><div class="row-t">${esc(a.title)}</div>
-      <div class="row-s">${esc(a.kind || '')}${a.amount ? ' · <b>' + money(a.amount) + '</b>' : ''}${a.supplier ? ' · from ' + esc(a.supplier) : ''}${a.link ? ` · <a href="${esc(ctWebHref(a.link))}" target="_blank" rel="noopener">page ↗</a>` : ''}${a.detail ? ' · ' + esc(a.detail) : ''} · asked ${fmtWhen(a.askedAt)}</div></div>
-      <div class="ap-tag">${tag}${btns}</div></div>`;
-  };
   const sec = (cls, ico, title, list, empty) => `<div class="ap-sec ${cls}"><div class="ap-sh"><span>${ico}</span><b>${title}</b><span class="ap-n">${list.length}</span></div>
-    ${list.map(row).join('') || `<div class="empty">${empty}</div>`}</div>`;
-  const keep = bg.querySelector('.modal')?.scrollTop || 0;
+    ${list.map(apTile).join('') || `<div class="empty">${empty}</div>`}</div>`;
+  const keep = [...bg.querySelectorAll('.ap-sec')].map(s => s.scrollTop);
   bg.innerHTML = `<div class="modal ap-file" role="dialog">
     <div class="modal-head"><button class="modal-x" data-ap-x title="Back">‹</button><h3>🛡️ Owner Approvals</h3>
       <button class="btn sm pri" data-action="apNew">+ Ask the owner</button><button class="modal-x" data-ap-x>✕ Close</button></div>
     <div class="ap-body">
       ${sec('ap-pend', '⏳', 'Pending approvals', pend, 'Nothing waiting on the owner.')}
-      ${sec('ap-more', '🕒', 'More action', more, 'Nothing set aside for later.')}
+      ${sec('ap-more', '🕒', 'More action', more, 'Nothing needs more action.')}
       ${sec('ap-ok', '✅', 'Approved', ans('approved'), `Nothing approved in the last ${AP_DAYS} days.`)}
       ${sec('ap-no', '✗', 'Declined', ans('declined'), `Nothing declined in the last ${AP_DAYS} days.`)}
-    </div><div class="small muted ap-foot">Newest on top. Approved and declined show the last ${AP_DAYS} days.</div></div>`;
-  bg.querySelector('.modal').scrollTop = keep;
+    </div><div class="small muted ap-foot">Newest on top. Click a tile to open it. Approved and declined show the last ${AP_DAYS} days.</div></div>`;
+  bg.querySelectorAll('.ap-sec').forEach((s, i) => { s.scrollTop = keep[i] || 0; });
 }
 async function apNew(pre = {}) {
   const v = await form('Ask the owner', [
@@ -1232,30 +1240,96 @@ async function apSave(v, pre = {}) {   // the side panel in the request window c
   if (pre.purchaseId) { const p = byId(db.purchases, pre.purchaseId); if (p) { p.status = 'owner'; p.askedOwnerAt = Date.now(); if (v.supplier) p.supplier = v.supplier.trim(); if (v.link) p.link = v.link.trim(); } }   // a supplier / link picked here goes on the request too
   await saveDb(); render(); toast('✓ Sent to the owner');
 }
-async function apAnswer(a, how) {
-  const words = { approved: ['Approve this?', 'Approve'], declined: ['Decline this?', 'Decline'] }[how];
+// how: approved / declined; o.why = the decline reason when it was already asked (the file's Decline window)
+async function apAnswer(a, how, o = {}) {
   const pp = a.purchaseId && byId(db.purchases, a.purchaseId);
-  let priced = null;
-  if (how === 'approved' && pp && pp.status === 'owner' && purNeedsPrice(pp)) { priced = await purPriceAsk(pp); if (!priced) return; pp.price = priced.price; pp.qty = Number(priced.qty) || Number(pp.qty) || 1; a.amount = purTotal(pp); }
-  else if (!(await sure(words[0], [`<b>${esc(a.title)}</b>${a.amount ? ' · ' + money(a.amount) : ''}`], words[1]))) return;
+  let priced = null, why = o.why || '';
+  if (how === 'declined' && !why) {   // ONE window: why it is declined; its button declines
+    const v = await form('Decline · ' + a.title, [{ name: 'why', label: 'Why is it declined?', type: 'textarea', required: true }], {}, { saveLabel: 'Decline' });
+    if (!v) return; why = v.why.trim();
+  } else if (how === 'approved' && pp && pp.status === 'owner' && purNeedsPrice(pp)) { priced = await purPriceAsk(pp); if (!priced) return; pp.price = priced.price; pp.qty = Number(priced.qty) || Number(pp.qty) || 1; a.amount = purTotal(pp); }
+  else if (how === 'approved' && !(await sure('Approve this?', [`<b>${esc(a.title)}</b>${a.amount ? ' · ' + money(a.amount) : ''}`], 'Approve'))) return;
   a.status = how; a.answeredAt = Date.now();
+  if (how === 'declined') a.declineWhy = why;
+  (a.log ||= []).push({ at: Date.now(), text: how === 'approved' ? '✓ Approved' : '✗ Declined' + (why ? ': ' + why : '') });
   const p = a.purchaseId && byId(db.purchases, a.purchaseId);
-  if (p && p.status === 'owner') { p.status = how === 'approved' ? 'approved' : 'declined'; if (how === 'approved') p.approvedAt = Date.now(); }
+  if (p && p.status === 'owner') { p.status = how === 'approved' ? 'approved' : 'declined'; if (how === 'approved') p.approvedAt = Date.now(); if (why) p.declineWhy = why; }
   await saveDb(); render(); toast(how === 'approved' ? '✓ Approved' : 'Declined');
 }
-async function apReview(id) {
-  const a = byId(db.approvals, id); if (!a) return;
-  const r = await ask(a.title, `<div>${esc(a.kind)}${a.amount ? ' · <b>' + money(a.amount) + '</b>' : ''}</div>${a.supplier || a.link ? `<div style="margin-top:6px">🏪 ${a.supplier ? esc(a.supplier) : 'Supplier not picked'}${a.link ? ` · <a href="${esc(ctWebHref(a.link))}" target="_blank" rel="noopener">Open the page ↗</a>` : ''}</div>` : ''}${a.detail ? `<p>${esc(a.detail)}</p>` : ''}<div class="small muted">Asked ${fmtWhen(a.askedAt)} · waiting ${daysAgo(a.askedAt)}</div>`,
-    [{ label: 'Close', value: null }, { label: '🕒 Pay later', value: 'later' }, { label: '✗ Decline', cls: 'red', value: 'declined' }, { label: '✓ Approve', cls: 'ok', value: 'approved' }]);
-  if (!r) return;
-  if (r === 'later') {
-    const v = await form('Pay later', [{ name: 'laterDate', label: 'Remind us on', type: 'date', required: true, value: addDays(today(), 7) }]);
-    if (!v) return;
-    a.status = 'later'; a.laterDate = v.laterDate; await saveDb(); render(); toast('🕒 Will come back ' + fmtDay(v.laterDate));
-    return;
-  }
-  apAnswer(a, r);
+// 🕒 More action needed: what is needed (and when to look again); it moves to the More action column
+async function apMore(a) {
+  const v = await form('More action needed · ' + a.title, [
+    { name: 'what', label: 'What more action is needed?', type: 'textarea', required: true, placeholder: 'e.g. Get a second quote, find a cheaper supplier, send a picture…' },
+    { name: 'date', label: 'Look at it again on (optional)', type: 'date' }
+  ], { what: a.status === 'more' ? a.moreWhat || '' : '', date: a.moreDate || '' }, { saveLabel: 'Save · more action' });
+  if (!v) return;
+  Object.assign(a, { status: 'more', moreWhat: v.what.trim(), moreDate: v.date || '', moreAt: Date.now() });
+  delete a.laterDate;
+  (a.log ||= []).push({ at: Date.now(), text: '🕒 More action needed: ' + v.what.trim() + (v.date ? ' · look again ' + apMD(v.date) : '') });
+  await saveDb(); render(); toast('🕒 Moved to More action');
 }
+async function apBack(a) {
+  if (!(await sure('Put it back on Pending approvals?', [`<b>${esc(a.title)}</b>`], 'Yes, back to pending'))) return;
+  a.status = 'pending'; delete a.answeredAt; delete a.laterDate;
+  (a.log ||= []).push({ at: Date.now(), text: '↩ Back to pending' });
+  await saveDb(); render(); toast('↩ Back on Pending approvals');
+}
+async function apNote(a) {
+  const v = await form('Add a note · ' + a.title, [{ name: 'text', label: 'Note', type: 'textarea', required: true }, { name: 'by', label: 'From', list: ['Office Manager', 'Owner'] }], { by: 'Office Manager' }, { saveLabel: 'Add note' });
+  if (!v) return;
+  (a.notes ||= []).push({ at: Date.now(), by: v.by, text: v.text.trim() });
+  await saveDb(); render(); toast('✓ Note added');
+}
+// The approval's file (owner 2026-12-03: "open up like a little file to review… match the equipment page")
+let apWin = null;
+function apFileHtml(a) {
+  const st = { pending: ['wait', '⏳ Waiting on the owner', 'Asked ' + apMD(a.askedAt) + ' · ' + daysAgo(a.askedAt)],
+    more: ['wait', '🕒 More action needed', 'Since ' + apMD(a.moreAt || a.askedAt) + (a.moreDate ? ' · look again ' + apMD(a.moreDate) : '')],
+    later: ['wait', '🕒 Pay later', 'On ' + apMD(a.laterDate)],
+    approved: ['ok', '✓ Approved', apMD(a.answeredAt)], declined: ['bad', '✗ Declined', apMD(a.answeredAt)] }[a.status] || ['wait', a.status, ''];
+  const ico = { Purchase: '🛒', Bill: '🧾', Equipment: '🔧', Insurance: '🛡️', 'Truck repair': '🚚' }[a.kind] || '📄';
+  const card = (i, title, btn, body) => `<div class="eqf-card"><div class="eqf-h"><span>${i} ${title}</span>${btn || ''}</div>${body}</div>`;
+  const ini = s => esc(String(s || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase());
+  const facts = [['📅', 'Asked', apMD(a.askedAt)], ['💲', 'Amount', a.amount ? money(a.amount) : '—'], ['🏷', 'Kind', esc(a.kind || '—')], ['🏪', 'Supplier', a.supplier ? esc(a.supplier) : '—']];
+  const open = ['pending', 'more', 'later'].includes(a.status);
+  const pur = a.purchaseId && byId(db.purchases, a.purchaseId), bill = a.billId && byId(db.bills, a.billId);
+  const acts = open ? `<button class="btn ok" data-apf="approve">✓ Approve</button><button class="btn amb-btn" data-apf="more">🕒 More action needed</button><button class="btn red" data-apf="decline">✗ Decline</button>`
+    : `<button class="btn" data-apf="back">↩ Back to pending</button>`;
+  const left = `<div class="eqf-card eqf-top">
+      <div class="eqf-head"><div class="eqf-pic eqf-ico">${ico}</div>
+        <div class="eqf-id"><div class="eqf-name">${esc(a.title)}</div><div class="eqf-kind">${esc(a.kind || 'Other')}</div></div>
+        <div class="eqf-status ${st[0]}"><b>${st[1]}</b><span>${st[2]}</span></div></div>
+      <div class="eqf-facts">${facts.map(([i, l, v]) => `<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div>
+      ${a.status === 'more' && a.moreWhat ? `<div class="ap-fwhy amb"><b>🕒 What more action is needed</b><div>${esc(a.moreWhat)}</div></div>` : ''}
+      ${a.status === 'declined' && a.declineWhy ? `<div class="ap-fwhy red"><b>✗ Why it was declined</b><div>${esc(a.declineWhy)}</div></div>` : ''}
+      <div class="eqf-acts">${acts}</div></div>
+    ${card('📝', 'Details', '', `${a.detail ? `<div class="ap-detail">${esc(a.detail)}</div>` : '<div class="eqf-empty">No details written.</div>'}
+      ${a.link ? `<div style="margin-top:8px"><a class="btn sm" href="${esc(ctWebHref(a.link))}" target="_blank" rel="noopener">↗ Open the page</a></div>` : ''}
+      ${pur ? `<div style="margin-top:8px"><button class="btn sm" data-action="purOpen" data-id="${pur.id}">🛒 Open the purchase request</button></div>` : ''}
+      ${bill ? `<div style="margin-top:8px"><button class="btn sm" data-action="billOpen" data-id="${bill.id}">🧾 Open the bill</button></div>` : ''}`)}`;
+  const notes = (a.notes || []).slice().reverse();
+  const log = [{ at: a.askedAt, text: '📨 Sent to the owner' }, ...(a.log || [])].filter(x => x.at).reverse();
+  const right = card('💬', 'Notes', '<button class="btn sm" data-apf="note">+ Add note</button>', notes.map(n => `<div class="eqf-note"><div class="eqf-av">${ini(n.by)}</div><div><div class="eqf-note-h"><b>${esc(n.by || '—')}</b> <span>${apMD(n.at)}</span></div><div>${esc(n.text)}</div></div></div>`).join('') || '<div class="eqf-empty">No notes yet.</div>')
+    + card('🕘', 'History', '', log.map(x => `<div class="eqf-hist"><div class="eqf-hist-h"><b>${apMD(x.at)}</b></div><div>${esc(x.text)}</div></div>`).join(''));
+  return `<div class="eqf"><div class="eqf-col">${left}</div><div class="eqf-col">${right}</div></div>`;
+}
+function apFileOpen(id) {
+  const a = byId(db.approvals, id); if (!a) return;
+  if (apWin?.bg.isConnected) apWin.close();
+  const w = apWin = eqWin('🛡️ ' + a.title, () => byId(db.approvals, id) ? apFileHtml(a) : '<div class="empty">This approval was deleted.</div>', 'eq-win-file ap-win');
+  w.bg.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-apf]'); if (!b) return;
+    ev.stopPropagation();
+    const k = b.dataset.apf;
+    if (k === 'approve') await apAnswer(a, 'approved');
+    if (k === 'decline') await apAnswer(a, 'declined');
+    if (k === 'more') await apMore(a);
+    if (k === 'back') await apBack(a);
+    if (k === 'note') await apNote(a);
+    w.redraw();
+  });
+}
+function apReview(id) { apFileOpen(id); }   // older buttons (calendar) open the file
 
 // ---------- Bills ----------
 views.bills = {
