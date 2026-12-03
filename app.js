@@ -375,6 +375,7 @@ function route() { return (location.hash.replace(/^#\/?/, '').split('/')[0]) || 
 function render() {
   if (!db) return;
   const r = route();
+  if (typeof apMoreSweep === 'function') apMoreSweep();
   const v = views[r] || views.soon;
   drawNav(r);
   const now = new Date();
@@ -1173,13 +1174,29 @@ const AP_DAYS = 30;
 views.approvals = {   // old links (#/approvals: search, the bell) land on the Dashboard with the window open
   html() { setTimeout(() => { location.replace('#/dashboard'); apOpen(); }); return ''; }
 };
+// The look-again day came (owner 2026-12-03): a More action item moves back to Pending approvals by itself.
+// Checked on every draw and every 30 min; History gets a line, the tile and file still say what more was needed.
+function apMoreSweep() {
+  if (typeof db === 'undefined' || !db?.approvals) return false;
+  let moved = false;
+  db.approvals.forEach(a => {
+    if (a.status !== 'more' || !a.moreDate || a.moreDate > today()) return;
+    a.status = 'pending'; a.backAt = Date.now(); a.backFrom = a.moreWhat || '';
+    (a.log ||= []).push({ at: Date.now(), text: '↩ Back to Pending approvals: the look-again day (' + apMD(a.moreDate) + ') came' + (a.moreWhat ? ' · was: ' + a.moreWhat : '') });
+    moved = true;
+  });
+  if (moved) saveDb();
+  return moved;
+}
+setInterval(() => { if (apMoreSweep()) render(); }, 30 * 60000);
 function apIsMore(a) { return a.status === 'more' || (a.status === 'later' && !(a.laterDate <= today())); }
 function apMD(t) { if (!t) return ''; const d = typeof t === 'number' ? new Date(t) : dayOf(t); return (d.getMonth() + 1) + '/' + String(d.getDate()).padStart(2, '0'); }
-function apWhen(a) { return a.status === 'approved' || a.status === 'declined' ? a.answeredAt : a.status === 'more' ? (a.moreAt || a.askedAt) : a.askedAt; }
+function apWhen(a) { return a.status === 'approved' || a.status === 'declined' ? a.answeredAt : a.status === 'more' ? (a.moreAt || a.askedAt) : a.status === 'pending' && a.backAt ? a.backAt : a.askedAt; }
 // One tile = a button (the dashboard card and the window use the same one)
 function apTile(a) {
   const sub = [esc(a.kind || ''), a.amount ? '<b>' + money(a.amount) + '</b>' : '', a.supplier ? 'from ' + esc(a.supplier) : '', a.detail ? esc(a.detail) : ''].filter(Boolean).join(' · ');
   const note = a.status === 'more' && a.moreWhat ? `<div class="ap-why amb">🕒 ${esc(a.moreWhat)}</div>`
+    : a.status === 'pending' && a.backAt ? `<div class="ap-why amb">↩ Back from More action${a.backFrom ? ': ' + esc(a.backFrom) : ''}</div>`
     : a.status === 'later' ? `<div class="ap-why amb">🕒 Pay later ${apMD(a.laterDate)}</div>`
     : a.status === 'declined' && a.declineWhy ? `<div class="ap-why red">✗ ${esc(a.declineWhy)}</div>` : '';
   return `<div class="ap-tile st-${a.status}" data-ap-open="${a.id}" role="button" tabindex="0" title="Open to review">
@@ -1269,6 +1286,7 @@ async function apAnswer(a, how, o = {}) {
   } else if (how === 'approved' && pp && pp.status === 'owner' && purNeedsPrice(pp)) { priced = await purPriceAsk(pp); if (!priced) return; pp.price = priced.price; pp.qty = Number(priced.qty) || Number(pp.qty) || 1; a.amount = purTotal(pp); }
   else if (how === 'approved' && !(await sure('Approve this?', [`<b>${esc(a.title)}</b>${a.amount ? ' · ' + money(a.amount) : ''}`], 'Approve'))) return;
   a.status = how; a.answeredAt = Date.now();
+  delete a.backAt; delete a.backFrom;
   if (how === 'declined') a.declineWhy = why;
   (a.log ||= []).push({ at: Date.now(), text: how === 'approved' ? '✓ Approved' : '✗ Declined' + (why ? ': ' + why : '') });
   const p = a.purchaseId && byId(db.purchases, a.purchaseId);
@@ -1283,6 +1301,7 @@ async function apMore(a) {
   ], { what: a.status === 'more' ? a.moreWhat || '' : '', date: a.moreDate || '' }, { saveLabel: 'Save · more action' });
   if (!v) return;
   Object.assign(a, { status: 'more', moreWhat: v.what.trim(), moreDate: v.date || '', moreAt: Date.now() });
+  delete a.backAt; delete a.backFrom;
   delete a.laterDate;
   (a.log ||= []).push({ at: Date.now(), text: '🕒 More action needed: ' + v.what.trim() + (v.date ? ' · look again ' + apMD(v.date) : '') });
   await saveDb(); render(); toast('🕒 Moved to More action');
@@ -1321,6 +1340,7 @@ function apFileHtml(a) {
         <div class="eqf-status ${st[0]}"><b>${st[1]}</b><span>${st[2]}</span></div></div>
       <div class="eqf-facts">${facts.map(([i, l, v]) => `<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div>
       ${a.status === 'more' && a.moreWhat ? `<div class="ap-fwhy amb"><b>🕒 What more action is needed</b><div>${esc(a.moreWhat)}</div></div>` : ''}
+      ${a.status === 'pending' && a.backAt ? `<div class="ap-fwhy amb"><b>↩ Back from More action (look-again day ${apMD(a.moreDate)})</b><div>${esc(a.backFrom || '—')}</div></div>` : ''}
       ${a.status === 'declined' && a.declineWhy ? `<div class="ap-fwhy red"><b>✗ Why it was declined</b><div>${esc(a.declineWhy)}</div></div>` : ''}
       <div class="eqf-acts">${acts}${editBtn}</div></div>
     ${card('📝', 'Details', '', `${a.detail ? `<div class="ap-detail">${esc(a.detail)}</div>` : '<div class="eqf-empty">No details written.</div>'}
