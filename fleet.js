@@ -161,6 +161,30 @@ async function tfRemove(t) {
 }
 
 // ---------- The truck file ----------
+// Our mechanics as tabs across the top (owner 2026-12-03): ⭐ favorites first, a tab opens their contact card; ＋ adds one
+function tfMechs() {
+  return contacts().filter(c => c.section === 'mechanics')
+    .sort((a, b) => (b.important ? 1 : 0) - (a.important ? 1 : 0) || ctTitle(a).localeCompare(ctTitle(b))).slice(0, 8);
+}
+function tfMechTabsHtml() {
+  const tabs = tfMechs().map(c => `<button class="pf-tab tf-mtab" data-action="ctOpen" data-id="${c.id}" title="${esc(ctTitle(c))}${c.name && c.company ? ' · ' + esc(c.name) : ''}${c.phone ? ' · ' + esc(ctPhoneFmt(c.phone)) : ''} · open their contact card"><span>${c.important ? '⭐' : '🔧'}</span><b>${esc(ctTitle(c))}</b></button>`).join('');
+  return `<div class="pf-tabs tf-mtabs">${tabs}<button class="pf-tab pf-tab-add" data-action="tfAddMech" title="Add a mechanic (Contacts → Mechanics)">＋${tabs ? '' : ' Add a mechanic'}</button></div>`;
+}
+async function tfAddMech() {
+  const v = await form('🔧 Add a mechanic', [
+    { name: 'company', label: 'Shop / company', required: true },
+    { name: 'name', label: 'Point of contact' },
+    { name: 'phone', label: 'Phone' },
+    { name: 'website', label: 'Website' },
+    { name: 'important', label: 'Star it', type: 'check', text: '⭐ One of our favorites (shows first)', value: true }
+  ], { important: true }, { saveLabel: 'Add mechanic', top: '<div class="hint">It’s saved in Contacts → Mechanics.</div>' });
+  if (!v) return;
+  const old = contacts().find(c => c.section === 'mechanics' && norm(ctTitle(c)) === norm(v.company));
+  const vals = { company: v.company, name: v.name || '', phone: ctPhoneFmt(v.phone || ''), website: v.website || '' };
+  if (old) { Object.keys(vals).forEach(k => { if (vals[k]) old[k] = vals[k]; }); old.important = !!v.important || old.important; }
+  else contacts().push({ id: uid(), section: 'mechanics', email: '', notes: '', ...vals, important: !!v.important, at: Date.now(), via: 'Truck file' });
+  await saveDb(); toast('✓ Mechanic added'); tfDraw();
+}
 function tfOpen(key) {
   if (!tfGet(key)) return;
   Object.assign(TF, { key, pic: 0 });
@@ -180,7 +204,7 @@ function tfDraw() {
   const [st, cls, ico] = tfStatus(t), miles = tfMiles(t);
   const keep = bg.querySelector('.modal')?.scrollTop || 0;
   bg.innerHTML = `<div class="modal tf-file" role="dialog">
-    <div class="modal-head"><button class="modal-x" data-tf-x title="Back">‹</button><h3>🚚 Truck ${esc(t.num)}</h3>
+    <div class="modal-head"><button class="modal-x" data-tf-x title="Back">‹</button><h3>🚚 Truck ${esc(t.num)}</h3>${tfMechTabsHtml()}
       <button class="btn sm" data-action="tfEdit">✏️ Edit truck</button><button class="btn sm pri" data-action="tfNewReq">+ New request</button><button class="modal-x" data-tf-x>✕ Close</button></div>
     <div class="tf-body">
       <div class="tf-top">
@@ -609,7 +633,7 @@ async function tfMore(key) {
 Object.assign(actions, {
   tfCalOpen: el => tfOpen(el.dataset.k),   // opens the truck file right on the calendar; ✕ = still on the calendar
   tfOpen: el => tfOpen(el.dataset.k), tfMore: el => tfMore(el.dataset.k), tfAdd: () => tfAdd(),
-  tfEdit: () => tfEdit(TF.key), tfNewReq: () => tfNewReq(),
+  tfEdit: () => tfEdit(TF.key), tfNewReq: () => tfNewReq(), tfAddMech: () => tfAddMech(),
   tfPic: el => { const n = document.querySelectorAll('#tfFile .tf-thumbs img').length || 1; TF.pic = (TF.pic + Number(el.dataset.d) + n) % n; tfDraw(); },
   tfPicGo: el => { TF.pic = Number(el.dataset.i); tfDraw(); },
   tfReqEdit: el => tfReqEdit(el.dataset.id), tfMech: el => tfMech(tfJobOf(el)), tfQuote: el => tfQuote(tfJobOf(el)),
