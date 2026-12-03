@@ -1471,3 +1471,13 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .ap-detail { white-space: pre-wrap; font-size: 14px; }
 .btn.amb-btn { background: #fff7e6; border-color: #f0c36b; color: #8a5300; }
 .modal.ap-win { width: min(1000px, 100%); }
+
+/* 📂 Request files (truckfile.js, owner 2026-12-03 Option 1) */
+.tfr-own { background: #eaf6e1; border-color: #97c459; color: #27500a; font-weight: 700; }
+.tfr-own:hover { background: #d9efc9; }
+.modal-head .tfr-truck { margin-left: auto; margin-right: 6px; white-space: nowrap; }
+.tf-req.click, .tf-due.click { cursor: pointer; }
+.tf-req.click:hover, .tf-due.click:hover { box-shadow: 0 0 0 2px #cfe0f7; }
+.tfr-req { margin: 0 0 6px; white-space: pre-wrap; font-size: 14px; }
+.eqf-hist.click { cursor: pointer; }
+.eqf-hist.click:hover { background: #f3f7fc; }
