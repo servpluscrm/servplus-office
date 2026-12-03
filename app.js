@@ -327,6 +327,7 @@ function purWeekBase(s, keep) {
 }
 // What was collected in the budget week (null = not known yet: not online / still loading)
 function purCollected(from, to) {
+  if (typeof spendEnsure === 'function') spendEnsure();   // kept numbers show at once; fresh ones are fetched (every 2 min at most)
   if (typeof stData === 'undefined' || !stData || typeof stMaster !== 'function') { if (typeof spendEnsure === 'function') spendEnsure(); return null; }
   const a = dayOf(from), b = dayOf(to); b.setDate(b.getDate() + 1);
   try { return stMaster(a, b).collected || 0; } catch { return null; }

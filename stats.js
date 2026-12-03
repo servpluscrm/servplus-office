@@ -11,6 +11,9 @@
 
 const ST_HOUR = 13, ST_GOAL = 0.70;
 let stData = null, stErr = '', stLoading = false, stMode = 'week', stOff = 0, stPoll = null;
+// ⚡ The last numbers are kept on this computer (owner 2026-12-02: "taking a long time when I refresh"), so a refresh shows
+// them at once and the fresh ones replace them a moment later. Numbers only (no names), up to 2 days old.
+try { const c = JSON.parse(localStorage.getItem("office-stats-keep") || "null"); if (c?.at > Date.now() - 2 * 864e5) stData = c.d; } catch { /* none */ }
 
 const stYmd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function stWeek(now = new Date()) {
@@ -99,6 +102,7 @@ async function stLoad(quiet) {
     const r = await window.officeCloud.invoke('office-link', { action: 'stats' });
     if (r?.error) throw new Error(r.error);
     stData = r; stErr = '';
+    try { localStorage.setItem("office-stats-keep", JSON.stringify({ at: Date.now(), d: r })); } catch { /* full */ }
     stAutoPush();
   } catch (e) { stErr = e.message || String(e); }
   finally { stLoading = false; }
@@ -145,6 +149,7 @@ views.stats = {
   html() {
     const head = `<div class="page-head"><h1>📊 Company Stats</h1><span class="pill gry">Same sheet as the ServPlus CRM Dashboard</span></div>`;
     if (!window.officeCloud) return head + `<div class="card"><div class="empty">Company Stats come from the ServPlus CRM, so they show once you’re signed in online.</div></div>`;
+    if (stData && !stLoadedAt) { stLoadedAt = Date.now(); setTimeout(stLoad, 0); }   // kept numbers showing: fetch fresh ones once
     if (!stData) { if (!stErr) setTimeout(stLoad, 0); return head + `<div class="card"><div class="empty">${stErr ? '⚠ ' + esc(stErr) + ' <button class="btn sm" data-st-retry>Try again</button>' : 'Loading the numbers from the ServPlus CRM…'}</div></div>`; }
     const bs = stBuckets(), from = bs[0].from, to = bs.at(-1).to, week = stMode === 'week';
     const T = stMaster(from, to), ty = stTyped(from, to);
