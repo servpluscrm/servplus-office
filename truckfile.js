@@ -106,7 +106,7 @@ function tfrHtml(x) {
       <div class="eqt-txt"><div class="eqt-t">${i + 1}. ${esc(s.t)}${s.cur ? ' <span class="eqt-now">Current step</span>' : ''}</div><div class="eqt-s">${esc(s.s)}</div></div></div>`).join('')}</div>` : '';
   }
   const pics = mode === 'req' ? [x.r.photo] : [];
-  const left = `<div class="eqf-card eqf-top">
+  let left = `<div class="eqf-card eqf-top">
       <div class="eqf-head">${pics[0] ? `<img class="eqf-pic" ${picAttr(pics[0])}>` : `<div class="eqf-pic eqf-ico">${mode === 'due' ? '📅' : mode === 'work' ? '✅' : '🔧'}</div>`}
         <div class="eqf-id"><div class="eqf-name">${esc(tfrTitle(x))}</div><div class="eqf-kind">Truck ${esc(trKey(t.num))}${tfName(t) ? ' · ' + esc(tfName(t)) : ''}</div>
           <div class="eqf-kind">${mode === 'req' ? 'Request' : mode === 'due' ? 'Scheduled service' : 'Work done'}</div></div>
@@ -120,9 +120,15 @@ function tfrHtml(x) {
   let right = '';
   if (mode === 'work') right += card('✅', 'What was done', '', tfWorkViewHtml(x.w));
   else {
-    right += card(mode === 'req' ? '📝' : '🔁', mode === 'req' ? 'The request' : 'The service', '', top);
-    right += card('💲', 'Quotes', `<button class="btn sm" data-tfr="quote">${tfQuotes(o.quote).length ? '✏️ Change' : '+ Add quotes'}</button>`, tfQuoteHtml(o.quote, x.J.apId, x.J.soon) || '<div class="eqf-empty">No quotes yet.</div>');
-    right += card('🔧', 'At the mechanic', `<button class="btn sm" data-tfr="mech">${rep ? '✏️ Change' : '+ At mechanic'}</button>`, rep && o.mech ? tfMechHtml(o.mech) : '<div class="eqf-empty">Not at the mechanic.</div>');
+    // "The request" only when it says more than the title (pictures, came back broken, a scheduled service to join…; owner 2026-12-03)
+    const extra = top.replace(/<p class="tfr-req">[^<]*<\/p>/, ''), plain = !extra.replace(/<[^>]*>/g, '').trim() && !/<img/.test(extra);
+    const sameT = !x.r?.request || norm(x.r.request) === norm(tfrTitle(x));
+    if (!(mode === 'req' && plain && sameT)) right += card(mode === 'req' ? '📝' : '🔁', mode === 'req' ? 'The request' : 'The service', '', top);
+    // Quotes and At the mechanic sit on the left, under the Steps (owner 2026-12-03)
+    let lr = '';
+    lr += card('💲', 'Quotes', `<button class="btn sm" data-tfr="quote">${tfQuotes(o.quote).length ? '✏️ Change' : '+ Add quotes'}</button>`, tfQuoteHtml(o.quote, x.J.apId, x.J.soon) || '<div class="eqf-empty">No quotes yet.</div>');
+    lr += card('🔧', 'At the mechanic', `<button class="btn sm" data-tfr="mech">${rep ? '✏️ Change' : '+ At mechanic'}</button>`, rep && o.mech ? tfMechHtml(o.mech) : '<div class="eqf-empty">Not at the mechanic.</div>');
+    left += lr;
   }
   right += card('💬', 'Notes', '<button class="btn sm" data-tfr="note">+ Add note</button>', notes.map(n => `<div class="eqf-note"><div class="eqf-av">${ini(n.by)}</div><div><div class="eqf-note-h"><b>${esc(n.by || '—')}</b> <span>${n.at ? fmtWhen(n.at) : ''}</span></div><div style="white-space:pre-wrap">${esc(n.text)}</div></div></div>`).join('') || '<div class="eqf-empty">No notes yet.</div>');
   right = ownerBoxHtml(aps) + right;   // what the owner said goes FIRST (owner 2026-12-03: "they should be able to see it on the request")
