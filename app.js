@@ -1067,6 +1067,7 @@ function purFileWin(p, btns, st, rep) {
       body.innerHTML = purFileHtml(p, st, rep, busy, d); const t = bg.querySelector('.pf-tabs'); if (t) t.outerHTML = purTabsHtml(p); window.fillDocPreviews?.(bg);
       if (fk) { const n = bg.querySelector(`[data-pf-ed="${fk}"]`); if (n) { n.focus(); try { if (sel[0] != null) n.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
     };
+    bg._draw = () => draw();   // the Notes card (truckfile.js) redraws the window after adding a note
     const edBar = () => { bg.querySelector('.pf-edbar')?.classList.toggle('on', !!dirty()); const tt = bg.querySelector('[data-pf-total]'); if (tt && d) { const n = (Number(d.qty) || 1) * (Number(d.price) || 0); tt.innerHTML = n ? money(n) : '<span class="muted">—</span>'; } };
     const fill = vals => { d ||= Object.fromEntries(PF_ED.map(k => [k, p[k] ?? ''])); Object.assign(d, vals); draw(); toast('⤴ Filled in · press 💾 Save changes to keep it'); };
     const done = v => { bg.remove(); document.removeEventListener('keydown', key); res(v); };

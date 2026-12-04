@@ -1527,10 +1527,10 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .pf-owner { margin: 0 0 12px; }
 .pf-owner .eqf-card { margin: 0; }
 /* the owner's card sits under Bought before (owner 2026-12-03) */
-.pf-cols.has-owner { grid-template-areas: "req bef ai" "req own ai" "ps ps ai"; grid-template-rows: auto auto 1fr; }
+.pf-cols.has-owner { grid-template-areas: "req bef ai" "own bef ai" "ps ps ai"; grid-template-rows: auto auto 1fr; }
 .pf-cols.has-owner > .pf-owner { grid-area: own; margin: 0; min-width: 0; }
 .pf-owner .ow-top { flex-wrap: wrap; }
-@media (max-width: 1000px) { .pf-cols.has-owner { grid-template-areas: "req" "bef" "own" "ai" "ps"; grid-template-rows: none; } }
+@media (max-width: 1000px) { .pf-cols.has-owner { grid-template-areas: "req" "own" "bef" "ai" "ps"; grid-template-rows: none; } }
 /* One Notes list with the owner (owner 2026-12-03) */
 .ow-hbtns { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .ow-hbtns .pill { cursor: pointer; }

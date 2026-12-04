@@ -294,6 +294,7 @@ function ownerSaid(a) {
 function ownerSorted(aps) { return aps.slice().sort((a, b) => (AP_OPEN.includes(b.status) - AP_OPEN.includes(a.status)) || (b.askedAt || 0) - (a.askedAt || 0)); }
 // The line at the top of the file, under the facts
 function ownerBannerHtml(aps) {
+  return '';   // the owner status now lives in the Notes card header (owner 2026-12-03: it showed twice)
   const a = ownerSorted(aps)[0]; if (!a) return '';
   const [cls, label] = ownerStatus(a), said = ownerSaid(a);
   return `<div class="ow-banner ${cls}" data-owner-ap="${a.id}" title="Open the owner’s approval"><b>👤 ${label}</b>${said ? `<span>${said}</span>` : ''}<small>${esc(a.title)}${a.amount ? ' · ' + money(a.amount) : ''} ›</small></div>`;
@@ -332,7 +333,7 @@ function notesRowsHtml(list, opts = {}) {
 }
 // The Notes card (for requests whose page has no notes of its own: purchases, bills, time off, a machine not in repair)
 function ownerBoxHtml(aps, own = [], addBtn = '') {
-  if (!aps.length && !own.length) return '';
+  if (!aps.length && !own.length && !addBtn) return '';
   return `<div class="eqf-card"><div class="eqf-h"><span>💬 Notes</span><span class="ow-hbtns">${ownerNotesHead(aps)}${addBtn}</span></div>${notesRowsHtml(notesMerged(own, aps))}</div>`;
 }
 document.addEventListener('click', e => {
@@ -418,10 +419,18 @@ const _owPurFile = purFileHtml;
 purFileHtml = function (p, st, rep, busy, d) {
   const aps = apsForPurchase(p);
   const html = _owPurFile(p, purOwnerSt(p, st), rep, busy, d);
-  if (!aps.length) return html;
-  // it sits under Bought before, in the middle column (owner 2026-12-03)
-  return html.replace('<div class="pf-cols">', '<div class="pf-cols has-owner">').replace('<div class="pf-side">', `<div class="pf-owner">${ownerBoxHtml(aps)}</div><div class="pf-side">`);
+  // 💬 Notes always, under The request (owner 2026-12-03: "all requests look generally the same, all things in the same place")
+  return html.replace('<div class="pf-cols">', '<div class="pf-cols has-owner">').replace('<div class="pf-side">', `<div class="pf-owner">${ownerBoxHtml(aps, p.notes || [], `<button class="btn sm" data-pur-note="${p.id}">+ Add note</button>`)}</div><div class="pf-side">`);
 };
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-pur-note]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const p = byId(db.purchases, b.dataset.purNote); if (!p) return;
+  const v = await form('Add a note · ' + p.item, [{ name: 'text', label: 'Note', type: 'textarea', required: true }], {}, { saveLabel: 'Add note' });
+  if (!v) return;
+  (p.notes ||= []).push({ at: Date.now(), by: tfrWho(), text: v.text.trim() });
+  await saveDb(); b.closest('.modal-bg')?._draw?.(); toast('✓ Note added');
+}, true);
 const _owPurRow = purRow;
 purRow = function (p, full) {
   const st = PUR_STATUS[p.status], o = purOwnerSt(p, st), html = _owPurRow(p, full);
