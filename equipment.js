@@ -294,7 +294,8 @@ function eqFileHtml(e) {
     ${card('🛠', open ? 'Repair timeline' : last ? 'Last repair' : 'Repair timeline', '', src ? eqTimelineHtml(src) : '<div class="eqf-empty">No repairs yet.</div>')}`;
   const todo = db.purchases.filter(p => p.equipId === e.id && eqUseTodo(p) && !(open && ps.includes(p)));
   const right = (todo.length ? card('↩️', 'Parts to send back or cancel', '', todo.map(p => eqPartCard(e, p)).join('')) : '') + (open ? card('📦', 'Parts requested', '<button class="btn pri sm" data-eqf="part-new">+ Request a part</button>', ps.map(p => eqPartCard(e, p)).join('') || '<div class="eqf-empty">No parts asked for.</div>')
-      + card('💬', 'Notes', '<button class="btn sm" data-eqf="note">+ Add note</button>', notes.map(n => `<div class="eqf-note"><div class="eqf-av">${ini(n.by)}</div><div><div class="eqf-note-h"><b>${esc(n.by || '—')}</b> <span>${n.at ? fmtWhen(n.at) : ''}</span></div><div>${esc(n.text)}</div>${n.photo ? `<img class="thumb" ${picAttr(n.photo)}>` : ''}</div></div>`).join('') || '<div class="eqf-empty">No notes yet.</div>') : '')
+      + (typeof notesMerged === 'function' ? (aps => card('💬', 'Notes', `<span class="ow-hbtns">${ownerNotesHead(aps)}<button class="btn sm" data-eqf="note">+ Add note</button></span>`, notesRowsHtml(notesMerged(notes, aps))))(eqOwnerAps(e)) : '')   // ONE Notes list with the owner (owner 2026-12-03)
+      : '')
     + card('🕘', 'Repair history', '', hist.length ? `<div class="eqf-sum">${hist.length} repair${hist.length > 1 ? 's' : ''} · ${money(tot)} in parts · ${days} days out in all</div>` + hist.map(r => `<div class="eqf-hist">
         <div class="eqf-hist-h"><b>${eqDay(r.brokeAt)} → ${eqDay(r.fixedAt)}</b><span>${eqDaysTxt(r.days || 0)} out${r.cost ? ' · ' + money(r.cost) : ''}</span></div>
         <div>❌ ${esc(r.note || '—')}${r.brokeBy ? ` <span class="muted small">(${esc(r.brokeBy)})</span>` : ''}</div>

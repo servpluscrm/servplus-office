@@ -130,8 +130,8 @@ function tfrHtml(x) {
     lr += card('🔧', 'At the mechanic', `<button class="btn sm" data-tfr="mech">${rep ? '✏️ Change' : '+ At mechanic'}</button>`, rep && o.mech ? tfMechHtml(o.mech) : '<div class="eqf-empty">Not at the mechanic.</div>');
     left += lr;
   }
-  right += card('💬', 'Notes', '<button class="btn sm" data-tfr="note">+ Add note</button>', notes.map(n => `<div class="eqf-note"><div class="eqf-av">${ini(n.by)}</div><div><div class="eqf-note-h"><b>${esc(n.by || '—')}</b> <span>${n.at ? fmtWhen(n.at) : ''}</span></div><div style="white-space:pre-wrap">${esc(n.text)}</div></div></div>`).join('') || '<div class="eqf-empty">No notes yet.</div>');
-  right = ownerBoxHtml(aps) + right;   // what the owner said goes FIRST (owner 2026-12-03: "they should be able to see it on the request")
+  // ONE Notes list: the request's notes + sent to the owner + what the owner said, the owner's status up top (owner 2026-12-03)
+  right = card('💬', 'Notes', `<span class="ow-hbtns">${ownerNotesHead(aps)}<button class="btn sm" data-tfr="note">+ Add note</button></span>`, notesRowsHtml(notesMerged(notes, aps))) + right;
   // Past times: the same service, else everything done to this truck
   const svc = mode === 'due' ? x.d.svc : mode === 'work' ? x.w.svc : (x.r.svc || '');
   const here = mode === 'work' ? x.w.key : '';
@@ -141,7 +141,9 @@ function tfrHtml(x) {
   right += card('🕘', same.length ? 'Past ' + esc(svc.toLowerCase()) + 's' : 'Earlier work on Truck ' + esc(trKey(t.num)), '', past.slice(0, 8).map(w => `<div class="eqf-hist click" data-tfr="work" data-k="${esc(w.key)}">
       <div class="eqf-hist-h"><b>${fmtDay(w.day, true)} · ${esc(w.what)}</b><span>${[w.miles !== '' ? num(w.miles) + ' mi' : '', w.cost !== '' && w.cost != null ? money(w.cost) : ''].filter(Boolean).join(' · ')}</span></div>
       ${w.by ? `<div class="small muted">🔧 ${esc(w.by)}</div>` : ''}</div>`).join('') + (past.length > 8 ? `<div class="small muted">…and ${past.length - 8} more in the truck file</div>` : '') || '<div class="eqf-empty">Nothing done before.</div>');
-  return `<div class="eqf"><div class="eqf-col">${left}</div><div class="eqf-col">${right}</div></div>`;
+  // 💲 our mechanics' prices for this service, full width under the two columns (owner 2026-12-03)
+  const ps = mode === 'work' ? '' : `<div class="eqp-psbox">${mpSheetHtml(mode === 'due' ? x.d.svc : x.r.svc || tfrTitle(x))}</div>`;
+  return `<div class="eqf"><div class="eqf-col">${left}</div><div class="eqf-col">${right}</div></div>${ps}`;
 }
 
 function tfrOpen(f) {
@@ -238,7 +240,7 @@ async function ownerAsk(pre, fileOf, notesOn, top = '') {
   }
   const v = await form('👤 Send to the owner', apFields(pre), pre, { saveLabel: 'Send to owner', top });
   if (!v) return;
-  db.approvals.push({ id: uid(), ...v, purchaseId: '', billId: '', fileOf, status: 'pending', askedAt: Date.now() });
+  db.approvals.push({ id: uid(), ...v, purchaseId: '', billId: '', fileOf, status: 'pending', askedAt: Date.now(), askedBy: tfrWho() });
   if (notesOn) (notesOn.notes ||= []).push({ at: Date.now(), by: tfrWho(), text: `👤 Sent to the owner: ${v.title}${v.amount ? ' · ' + money(v.amount) : ''}` });
   await saveDb(); render(); if (typeof tfDraw === 'function') tfDraw(); if (typeof eqRedrawAll === 'function') eqRedrawAll(); toast('✓ Sent to the owner');
 }
@@ -296,19 +298,42 @@ function ownerBannerHtml(aps) {
   const [cls, label] = ownerStatus(a), said = ownerSaid(a);
   return `<div class="ow-banner ${cls}" data-owner-ap="${a.id}" title="Open the owner’s approval"><b>👤 ${label}</b>${said ? `<span>${said}</span>` : ''}<small>${esc(a.title)}${a.amount ? ' · ' + money(a.amount) : ''} ›</small></div>`;
 }
-// The card: every time it was sent to the owner, what they said, their notes and the history
-function ownerBoxHtml(aps) {
-  if (!aps.length) return '';
-  const rows = ownerSorted(aps).map(a => {
-    const [cls, label] = ownerStatus(a), said = ownerSaid(a);
-    const hist = [{ at: a.askedAt, text: '📨 Sent to the owner' }, ...(a.log || []), ...(a.notes || []).map(n => ({ at: n.at, text: `💬 ${n.by ? n.by + ': ' : ''}${n.text}` }))].filter(x => x.at).sort((x, y) => y.at - x.at);
-    return `<div class="ow-item">
-      <div class="ow-top"><b>${esc(a.title)}</b>${a.amount ? ` <span class="muted">· ${money(a.amount)}</span>` : ''}<span class="pill ${cls}">${label}</span></div>
-      ${said ? `<div class="ow-said ${cls}">${said}</div>` : ''}
-      <div class="ow-hist">${hist.map(x => `<div><span>${apMD(x.at)}</span>${esc(x.text)}</div>`).join('')}</div>
-      <button class="btn sm" data-owner-ap="${a.id}">Open the approval ›</button></div>`;
-  }).join('');
-  return `<div class="eqf-card"><div class="eqf-h"><span>👤 What the owner said</span></div>${rows}</div>`;
+// ONE Notes list for a request (owner 2026-12-03: "these 2 should be combined… (name of person) Sent to owner Dec 3 …
+// Owner: get second quote"): the request's own notes + every send to the owner + what the owner did and wrote,
+// each a note with who and when, newest first. Read live from the approvals; the copies the request kept of the
+// owner's answers (and its own "Sent to the owner" line) are left out so nothing shows twice.
+const OWN_COPY = /^(👤 Sent to the owner|✓ Owner approved|✗ Owner declined|🕒 Owner: more action|💬 )/;
+function ownerNoteItems(aps, own = []) {
+  const out = [];
+  aps.forEach(a => {
+    const sent = own.find(n => /^👤 Sent to the owner/.test(n.text || '') && Math.abs((n.at || 0) - (a.askedAt || 0)) < 5 * 60e3);
+    if (a.askedAt) out.push({ at: a.askedAt, by: a.askedBy || sent?.by || 'Office', text: `👤 Sent to owner${aps.length > 1 ? ': ' + a.title : ''}${a.amount ? ' · ' + money(a.amount) : ''}`, ap: a.id });
+    (a.log || []).forEach(l => {
+      if (!l.at || /^✏️ Edited/.test(l.text || '')) return;
+      const office = /^↩/.test(l.text || '');
+      out.push({ at: l.at, by: l.by || (office ? 'Office' : 'Owner'), text: l.text, ap: a.id, owner: !office });
+    });
+    (a.notes || []).forEach(n => out.push({ at: n.at, by: n.by || '—', text: n.text, ap: a.id, owner: n.by === 'Owner' }));
+  });
+  return out;
+}
+function notesMerged(own, aps) {
+  return [...(own || []).filter(n => !aps.length || !(/^👤 Sent to the owner/.test(n.text || '') || n.by === 'Owner' && OWN_COPY.test(n.text || ''))), ...ownerNoteItems(aps, own || [])].sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+// The owner's indicator for the Notes header: the latest answer + open the approval
+function ownerNotesHead(aps) {
+  const a = ownerSorted(aps)[0]; if (!a) return '';
+  const [cls, label] = ownerStatus(a);
+  return `<span class="ow-head"><span class="pill ${cls}" data-owner-ap="${a.id}" title="Open the owner’s approval">${label}</span></span>`;
+}
+function notesRowsHtml(list, opts = {}) {
+  const ini = s => esc(String(s || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase());
+  return list.map(n => `<div class="eqf-note${n.owner ? ' ow-note' : ''}"><div class="eqf-av">${ini(n.by)}</div><div><div class="eqf-note-h"><b>${esc(n.by || '—')}</b> <span>${n.at ? fmtWhen(n.at) : ''}</span>${n.ap ? ` <a href="#" class="ow-open" data-owner-ap="${n.ap}" title="Open the owner’s approval">›</a>` : ''}</div><div style="white-space:pre-wrap">${esc(n.text)}</div>${n.photo ? `<img class="thumb" ${picAttr(n.photo)}>` : ''}</div></div>`).join('') || `<div class="eqf-empty">${opts.empty || 'No notes yet.'}</div>`;
+}
+// The Notes card (for requests whose page has no notes of its own: purchases, bills, time off, a machine not in repair)
+function ownerBoxHtml(aps, own = [], addBtn = '') {
+  if (!aps.length && !own.length) return '';
+  return `<div class="eqf-card"><div class="eqf-h"><span>💬 Notes</span><span class="ow-hbtns">${ownerNotesHead(aps)}${addBtn}</span></div>${notesRowsHtml(notesMerged(own, aps))}</div>`;
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-owner-ap]'); if (!b) return;
@@ -347,10 +372,11 @@ eqFileHtml = function (e) {
   let html = _frEqFile(e);
   const aps = (db.approvals || []).filter(a => a.fileOf === 'eq:' + e.id);
   if (eqIsOpen(e)) html = html.replace('<div class="eqf-acts">', '<div class="eqf-acts"><button class="btn tfr-own" data-eqf-owner="' + e.id + '">👤 Send to owner</button>');
-  if (!aps.length) return html;
-  html = html.replace('<div class="eqf-acts">', ownerBannerHtml(aps) + '<div class="eqf-acts">');
+  if (aps.length) html = html.replace('<div class="eqf-acts">', ownerBannerHtml(aps) + '<div class="eqf-acts">');
+  // a machine in repair merges the owner into its own Notes card (equipment.js); otherwise a Notes card of its own
+  const all = eqOwnerAps(e); if (!all.length || eqIsOpen(e)) return html;
   const i = html.lastIndexOf('<div class="eqf-col">') + '<div class="eqf-col">'.length;
-  return html.slice(0, i) + ownerBoxHtml(aps) + html.slice(i);
+  return html.slice(0, i) + ownerBoxHtml(all) + html.slice(i);
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-eqf-owner]'); if (!b) return;
@@ -367,8 +393,8 @@ toView = async function (id) {
   const html = `<div class="to-v">${line('Kind', `${toKindIco(t.kind)} ${esc(t.kind || 'Time off')}`)}
     ${line('Dates', `${toRange(t)} · ${toDays(t)} day${toDays(t) === 1 ? '' : 's'}`)}${line('Covered by', esc(t.backup || ''))}${line('Notes', esc(t.note || ''))}
     ${line('Asked', t.at ? `${toWhen(t.at)}${t.viaQr ? ' · 📱 sent by QR code' : ''}` : '')}
-    ${(t.notes || []).slice().reverse().map(n => line(fmtWhen(n.at), esc(n.text))).join('')}</div>
-    ${ownerBoxHtml((db.approvals || []).filter(a => a.fileOf === 'to:' + t.id))}`;
+    </div>
+    ${ownerBoxHtml((db.approvals || []).filter(a => a.fileOf === 'to:' + t.id), t.notes || [])}`;
   const a = await ask(t.who || 'Time off', html, [{ label: 'Close', value: null }, { label: '👤 Send to owner', value: 'owner' }, { label: '✏️ Edit', cls: 'pri', value: 'edit' }]);
   if (a === 'edit') toEdit(id);
   if (a === 'owner') ownerAsk({ title: `Time off: ${t.who || ''} · ${toRange(t)}`.replace(/<[^>]+>/g, ''), kind: 'Other', amount: '', detail: [t.kind, t.backup ? 'Covered by ' + t.backup : '', t.note].filter(Boolean).join('\n') }, 'to:' + t.id, t);
@@ -419,15 +445,8 @@ billOpen = async function (id) {
   form = (t, fl, v, o = {}) => { form = f; return f(t, fl, v, { ...o, top: `<div class="pf-owner">${ownerBoxHtml(aps)}</div>` + (o.top || '') }); };
   try { return await _owBillOpen(id); } finally { form = f; }
 };
-// A machine's parts: their approvals show in the machine file too
-const _owEqFile = eqFileHtml;
-eqFileHtml = function (e) {
-  let html = _owEqFile(e);
-  const aps = (db.approvals || []).filter(a => a.purchaseId && byId(db.purchases, a.purchaseId)?.equipId === e.id);
-  if (!aps.length) return html;
-  const i = html.lastIndexOf('<div class="eqf-col">') + '<div class="eqf-col">'.length;
-  return html.slice(0, i) + ownerBoxHtml(aps).replace('👤 What the owner said', '👤 What the owner said about the parts') + html.slice(i);
-};
+// A machine file: its own approvals and its parts' approvals (owner 2026-12-03)
+function eqOwnerAps(e) { return (db.approvals || []).filter(a => a.fileOf === 'eq:' + e.id || (a.purchaseId && byId(db.purchases, a.purchaseId)?.equipId === e.id)); }
 // More action needed and the owner's notes also go into the request's own notes (approve / decline already did)
 const _owMore = apMore;
 apMore = async function (a) {
@@ -445,3 +464,66 @@ apNote = async function (a) {
   const on = a.fileOf && fileOfNotes(a.fileOf);
   if (on) { (on.notes ||= []).push({ at: add.at, by: 'Owner', text: '💬 ' + add.text }); await saveDb(); tfDraw(); eqRedrawAll(); }
 };
+
+// ---------- 💲 Mechanics price sheet on every truck request (owner 2026-12-03: "if someone is asking for an oil change…
+// our mechanics should have a price down here to see who has the best prices"). Built from what each shop charged
+// (Work done with a price, every truck), the quotes put on requests, and prices typed in (db.mechPrices
+// [{ id, service, shop, price, note, at, by }]). The same service = psGroupOf (oil change = oils change). Each shop
+// once, its newest price; the cheapest is marked. Full width under the request file's two columns. ----------
+function mpRows() {
+  const out = [];
+  tfTrucks().forEach(t => tfWork(t).forEach(w => {
+    const c = Number(w.cost); if (!(c > 0) || !w.by) return;
+    out.push({ service: w.svc || w.what, shop: w.by, price: c, at: w.at || 0, kind: 'paid', truck: t.num });
+  }));
+  (db.truckReqs || []).forEach(r => [r.quote, r.round?.quote].forEach(q => tfQuotes(q).forEach(x => {
+    const a = Number(x.amt); if (!(a > 0) || !x.shop) return;
+    out.push({ service: r.svc || tfFirst(r.request), shop: x.shop, price: a, at: r.at || 0, kind: 'quote', truck: r.truck });
+  })));
+  tfTrucks().forEach(t => (t.real?.service || []).forEach(s => tfQuotes(s.round?.quote).forEach(x => {
+    const a = Number(x.amt); if (!(a > 0) || !x.shop) return;
+    out.push({ service: s.svc || s.what, shop: x.shop, price: a, at: s.round?.at || dayOf(s.date).getTime() || 0, kind: 'quote', truck: t.num });
+  })));
+  (db.mechPrices || []).forEach(m => out.push({ service: m.service, shop: m.shop, price: Number(m.price), at: m.at || 0, kind: 'typed', m }));
+  return out;
+}
+function mpSame(a, b) { const x = psGroupOf(a || ''), y = psGroupOf(b || ''); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); }
+function mpFor(service) {
+  const by = new Map();
+  mpRows().filter(r => mpSame(r.service, service)).sort((a, b) => b.at - a.at).forEach(r => { const k = norm(r.shop); if (!by.has(k)) by.set(k, r); });
+  return [...by.values()].sort((a, b) => a.price - b.price);
+}
+function mpSheetHtml(service) {
+  const rows = mpFor(service), low = rows.length ? rows[0].price : null;
+  const add = `<button class="btn sm ps-add" data-mp-add="${esc(service)}">➕ Add price</button>`;
+  const head = `<div class="ps-h"><span class="ps-hl">💲 Price sheet · ${esc(service)} <span class="muted small">(our mechanics)</span></span>${add}</div>`;
+  if (!rows.length) return `<div class="ps-card">${head}<div class="empty">No mechanic prices for ${esc(service.toLowerCase())} yet. Press ➕ Add price, or it fills in by itself from quotes and work done with a price and a shop.</div></div>`;
+  const what = r => r.kind === 'paid' ? `Paid · Truck ${esc(trKey(r.truck))}` : r.kind === 'quote' ? `Quote · Truck ${esc(trKey(r.truck))}` : `Typed in${r.m.by ? ' by ' + esc(r.m.by) : ''}`;
+  return `<div class="ps-card">${head}<table class="ps-tbl"><tr><th>Mechanic</th><th>Price</th><th>From</th><th>When</th><th></th></tr>
+    ${rows.map(r => { const c = contacts().find(x => norm(ctTitle(x)) === norm(r.shop));
+      return `<tr${r.price === low ? ' class="ps-low"' : ''}><td>${c ? `<a href="#" class="ps-vend" data-action="ctOpen" data-id="${c.id}">${esc(r.shop)}</a>` : `<b>${esc(r.shop)}</b>`}${r.price === low && rows.length > 1 ? ' <span class="pill grn">Cheapest</span>' : ''}${r.m?.note ? `<div class="muted small">${esc(r.m.note)}</div>` : ''}</td>
+      <td><b class="ps-pr">${money(r.price)}</b></td><td class="muted small">${what(r)}</td><td class="muted small">${r.at ? fmtWhen(r.at) : ''}</td>
+      <td><div class="ps-acts">${c?.phone ? `<a class="ps-btn" href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}">Call</a>` : ''}${r.kind === 'typed' ? `<button class="ps-btn" data-mp-edit="${r.m.id}">Edit</button><button class="ps-btn ps-b-del" data-mp-del="${r.m.id}">Delete</button>` : ''}</div></td></tr>`; }).join('')}</table></div>`;
+}
+async function mpEdit(service, m) {
+  const v = await form(m ? '✏️ Change price' : '➕ Add a mechanic price', [
+    { name: 'service', label: 'Service', required: true },
+    { name: 'shop', label: 'Mechanic / shop', required: true, list: tfShops() },
+    { name: 'price', label: 'Price', type: 'money', required: true },
+    { name: 'note', label: 'Note (optional)', placeholder: 'e.g. synthetic, includes filter' }
+  ], m ? { ...m } : { service }, { saveLabel: m ? 'Save price' : 'Add price' });
+  if (!v) return;
+  const vals = { service: v.service.trim(), shop: v.shop.trim(), price: Number(v.price) || 0, note: (v.note || '').trim() };
+  if (m) Object.assign(m, vals); else (db.mechPrices ||= []).push({ id: uid(), ...vals, at: Date.now(), by: tfrWho() });
+  await saveDb(); tfrRedrawAll(); toast('✓ Price saved');
+}
+document.addEventListener('click', async e => {
+  const t = e.target, add = t.closest('[data-mp-add]'), ed = t.closest('[data-mp-edit]'), del = t.closest('[data-mp-del]');
+  if (!add && !ed && !del) return;
+  e.preventDefault(); e.stopPropagation();
+  if (add) return mpEdit(add.dataset.mpAdd);
+  const m = byId(db.mechPrices || [], (ed || del).dataset.mpEdit || (ed || del).dataset.mpDel); if (!m) return;
+  if (ed) return mpEdit(m.service, m);
+  if (!(await sure('Delete this price?', [`${esc(m.shop)} · ${esc(m.service)} · ${money(m.price)}`], 'Delete'))) return;
+  db.mechPrices = db.mechPrices.filter(x => x !== m); await saveDb(); tfrRedrawAll(); toast('Deleted');
+}, true);

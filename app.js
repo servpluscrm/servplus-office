@@ -1272,7 +1272,7 @@ async function apNew(pre = {}) {
   return apSave(v, pre);
 }
 async function apSave(v, pre = {}) {   // the side panel in the request window calls this straight (its button is the check)
-  db.approvals.push({ id: uid(), ...v, purchaseId: pre.purchaseId || '', billId: pre.billId || '', status: 'pending', askedAt: Date.now() });
+  db.approvals.push({ id: uid(), ...v, purchaseId: pre.purchaseId || '', billId: pre.billId || '', status: 'pending', askedAt: Date.now(), askedBy: typeof tfrWho === 'function' ? tfrWho() : '' });
   if (pre.purchaseId) { const p = byId(db.purchases, pre.purchaseId); if (p) { p.status = 'owner'; p.askedOwnerAt = Date.now(); if (v.supplier) p.supplier = v.supplier.trim(); if (v.link) p.link = v.link.trim(); } }   // a supplier / link picked here goes on the request too
   await saveDb(); render(); toast('✓ Sent to the owner');
 }
