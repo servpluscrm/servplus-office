@@ -87,7 +87,7 @@ function billCalHtml() {
     + `<div class="bl-tot-in"><span>Collected (money in)</span><b>${coll != null ? money(coll) : window.officeCloud?.invoke && !stErr ? '…' : '—'}</b></div>`;
   return `<div class="card bl-cal-card" data-lay="Bills calendar" data-lay-def="12">
     <div class="bl-calhead"><button class="btn sm" data-bl-mon="-1" title="Month before">‹</button><h2>${first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h2>
-      <button class="btn sm" data-bl-mon="0">Today</button><button class="btn sm" data-bl-mon="1" title="Next month">›</button>
+      <button class="btn sm" data-bl-mon="1" title="Next month">›</button>
       <span class="bl-key"><i class="k-paid"></i>Paid <i class="k-late"></i>Late <i class="k-ghost"></i>Expected (monthly)</span></div>
     <div class="bl-cal">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="bl-dn">${d}</div>`).join('')}${cells.join('')}</div>
     <div class="bl-totbar">${bar}</div></div>`;
