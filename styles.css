@@ -1587,3 +1587,4 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .bl-add { border: 0; background: none; color: var(--brand); font-size: 20px; font-weight: 700; line-height: 1; width: 24px; height: 22px; border-radius: 6px; cursor: pointer; padding: 0; opacity: 0; }
 .bl-cell:hover .bl-add, .bl-add:focus { opacity: 1; } .bl-add:hover { background: var(--brand-soft); }
 @media (hover: none) { .bl-add { opacity: .7; } }
+.bl-cat-win { width: min(640px, 96vw); } .bl-cat-win .card { box-shadow: none; border: 0; padding: 0; }

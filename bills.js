@@ -132,7 +132,7 @@ views.bills = {
   html() {
     billStatsLoad();
     const late30 = db.bills.filter(b => !b.paidAt && b.due && daysUntil(b.due) <= -23);
-    return `<div class="page-head"><h1>🧾 Bills</h1><button class="btn" data-go="#/management">⚙ Categories</button><button class="btn pri" data-action="billNew">+ Add bill</button></div>
+    return `<div class="page-head"><h1>🧾 Bills</h1><button class="btn" data-action="billCatsWin">⚙ Categories</button><button class="btn pri" data-action="billNew">+ Add bill</button></div>
       ${late30.length ? `<div class="alert red">⚠️ ${late30.map(b => esc(b.vendor)).join(', ')} ${late30.length > 1 ? 'are' : 'is'} close to 30 days overdue.</div>` : ''}
       ${billCalHtml()}${billBoxesHtml()}`;
   },
@@ -256,10 +256,10 @@ async function billPay(id) {
 }
 
 // ---------- Settings → 🧾 Bill categories ----------
-function billCatsCardHtml() {
+function billCatsCardHtml(inWin) {
   const cats = billCats();
   const n = k => db.bills.filter(b => (b.cat || '') === k).length;
-  return `<div class="card">${cardHead('🧾', 'Bill categories')}
+  return `<div class="card">${inWin ? '' : cardHead('🧾', 'Bill categories')}
     ${cats.map((c, i) => `<div class="row"><i class="bl-dot" style="background:${c.color};width:14px;height:14px"></i><div class="row-main">${esc(c.label)} <span class="small muted">${n(c.key)} bill${n(c.key) === 1 ? '' : 's'}</span></div>
       <button class="btn sm" data-action="billCatEdit" data-i="${i}">✏️</button><button class="btn sm" data-action="billCatUp" data-i="${i}" ${i ? '' : 'disabled'}>↑</button><button class="btn sm" data-action="billCatDel" data-i="${i}">✕</button></div>`).join('')}
     ${n('') ? `<div class="small muted" style="margin-top:6px">${n('')} bill${n('') === 1 ? ' is' : 's are'} not sorted yet: open the bill → ✏️ Edit → Category.</div>` : ''}
@@ -274,16 +274,20 @@ async function billCatEdit(el) {
   if (!v) return;
   if (!(await sure(c ? 'Save this category?' : 'Add this category?', [c && c.label !== v.label ? `${esc(c.label)} → <b>${esc(v.label)}</b> (its bills keep it)` : `<b>${esc(v.label)}</b>`]))) return;
   if (c) Object.assign(c, v); else cats.push({ key: 'c' + uid(), ...v });
-  await saveDb(); render(); toast('✓ Saved');
+  await saveDb(); render(); blCatRedraw(); toast('✓ Saved');
 }
 async function billCatDel(el) {
   const cats = billCats(), c = cats[+el.dataset.i]; if (!c) return;
   const n = db.bills.filter(b => b.cat === c.key).length;
   if (!(await sure('Remove this category?', [`<b>${esc(c.label)}</b>`, n ? `${n} bill${n === 1 ? '' : 's'} in it go back to “Not sorted yet”.` : 'No bills use it.'], 'Remove'))) return;
   db.bills.forEach(b => { if (b.cat === c.key) b.cat = ''; });
-  cats.splice(cats.indexOf(c), 1); await saveDb(); render(); toast('Category removed');
+  cats.splice(cats.indexOf(c), 1); await saveDb(); render(); blCatRedraw(); toast('Category removed');
 }
-async function billCatUp(el) { const cats = billCats(), i = +el.dataset.i; if (i > 0) { [cats[i - 1], cats[i]] = [cats[i], cats[i - 1]]; await saveDb(); render(); } }
-Object.assign(actions, { billCatEdit, billCatDel, billCatUp });
+async function billCatUp(el) { const cats = billCats(), i = +el.dataset.i; if (i > 0) { [cats[i - 1], cats[i]] = [cats[i], cats[i - 1]]; await saveDb(); render(); blCatRedraw(); } }
+// The same list as a window over the Bills page (owner 2026-12-05: "it should also be a pop-up from here", it lives in Settings too)
+let blCatWin = null;
+function billCatsWin() { blCatWin = eqWin('🧾 Bill categories', () => billCatsCardHtml(true), 'bl-cat-win'); }
+const blCatRedraw = () => { if (blCatWin?.bg.isConnected) blCatWin.redraw(); };
+Object.assign(actions, { billCatEdit, billCatDel, billCatUp, billCatsWin });
 const _blMgmt = views.management.html;
 views.management.html = function () { const h = _blMgmt.apply(this, arguments); const i = h.indexOf('<div class="card">' + cardHead('💾', 'Backup')); return i < 0 ? h + billCatsCardHtml() : h.slice(0, i) + billCatsCardHtml() + h.slice(i); };
