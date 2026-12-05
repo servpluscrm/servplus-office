@@ -64,7 +64,7 @@ const PUR_STATUS = {
 const BACKUP_ROLES = [
   ['coverage', 'Office coverage'],
   ['purchasing', 'Purchase Requests'],
-  ['bills', 'Bills & payments'],
+  ['bills', 'Bills'],
   ['coi', 'COI requests'],
   ['urgent', 'Urgent requests']
 ];
@@ -276,7 +276,7 @@ const PAGES = [
   ['shop', '🔧', 'Equipment'],
   ['vehicles', '🚚', 'Trucks/Cars'],
   ['calendar', '🏖️', 'Time Off'],
-  ['bills', '🧾', 'Bills & Payments'],
+  ['bills', '🧾', 'Bills'],
   ['dispatch', '🌙', 'Dispatch Updates'],
   ['stats', '📊', 'Company Stats'],
   ['insurance', '🛡️', 'Insurance & Licenses'],
@@ -483,7 +483,7 @@ function queueCard() {
 function billsCard() {
   const open = db.bills.filter(b => !b.paidAt).sort((a, b) => a.due.localeCompare(b.due));
   const soon = open.filter(b => daysUntil(b.due) <= 7).length;
-  return `<div class="card">${cardHead('🧾', 'Bills & Payments', soon ? `<span class="pill amb">${soon} due soon</span>` : '', '#/bills')}
+  return `<div class="card">${cardHead('🧾', 'Bills', soon ? `<span class="pill amb">${soon} due soon</span>` : '', '#/bills')}
     <table class="tbl"><tr><th>Bill / vendor</th><th>Amount</th><th>Due</th></tr>
     ${open.slice(0, 4).map(b => { const s = billState(b); return `<tr class="click" data-action="billOpen" data-id="${b.id}"><td><b>${esc(b.vendor)}</b><div class="small muted">${esc(b.what || '')}</div></td><td>${money(b.amount)}</td><td><span class="pill ${s.cls}">${s.label}</span></td></tr>`; }).join('') || '<tr><td colspan="3" class="empty">No unpaid bills.</td></tr>'}</table></div>`;
 }
@@ -1380,7 +1380,7 @@ views.bills = {
     const sum = f => open.filter(f).reduce((a, b) => a + (Number(b.amount) || 0), 0);
     const late30 = open.filter(b => daysUntil(b.due) <= -23);
     const paid = db.bills.filter(b => b.paidAt).sort((a, b) => b.paidAt - a.paidAt);
-    return `<div class="page-head"><h1>🧾 Bills & Payments</h1><button class="btn pri" data-action="billNew">+ Add bill</button></div>
+    return `<div class="page-head"><h1>🧾 Bills</h1><button class="btn pri" data-action="billNew">+ Add bill</button></div>
       ${late30.length ? `<div class="alert red">⚠️ ${late30.map(b => esc(b.vendor)).join(', ')} ${late30.length > 1 ? 'are' : 'is'} close to 30 days overdue.</div>` : ''}
       <div class="bud-boxes" style="margin-bottom:16px">
         <div class="bud-box b-over"><div class="lbl">Overdue</div><div class="num">${money(sum(b => daysUntil(b.due) < 0))}</div></div>

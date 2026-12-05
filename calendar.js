@@ -5,7 +5,7 @@
 
 const FOCUS_DEFAULT = {
   1: 'Dispatch handoff & stats',
-  2: 'Bills & payments',
+  2: 'Bills',
   3: 'Employees & paperwork',
   4: 'Insurance, licenses & vehicles',
   5: 'Shop purchasing & Friday meeting',
