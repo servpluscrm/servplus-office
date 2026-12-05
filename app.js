@@ -1933,6 +1933,7 @@ document.addEventListener('click', e => {
   let u; try { u = new URL(a.getAttribute('href'), location.href); } catch { return; }
   if (!/^https?:$/.test(u.protocol) || u.origin === location.origin) return;
   e.preventDefault();
-  const w = window.open(u.href, '_blank', 'noopener');
+  const w = window.open(u.href, '_blank');   // ('noopener' would make it always answer null)
+  if (w) try { w.opener = null; } catch { /* other site */ }
   if (w === null && typeof toast === 'function') toast('Pop-up blocked: allow pop-ups for the CRM to open ' + u.hostname);
 }, true);
