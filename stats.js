@@ -107,7 +107,7 @@ async function stLoad(quiet) {
   } catch (e) { stErr = e.message || String(e); }
   finally { stLoading = false; }
   stLoadedAt = Date.now();
-  if (['stats', 'dashboard'].includes(route()) && !document.querySelector('#main [data-st-in]:focus') && !document.querySelector('#modalRoot .modal-bg')) render();
+  if (['stats', 'dashboard', 'bills'].includes(route()) && !document.querySelector('#main [data-st-in]:focus') && !document.querySelector('#modalRoot .modal-bg')) render();
 }
 async function stSave(key, field, raw) {
   const v = String(raw ?? '').replace(/[$,\s]/g, '');
