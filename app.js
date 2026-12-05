@@ -1924,3 +1924,15 @@ async function purSetPickup(p, v) {
   if (c && !c.phone && v.phone) c.phone = v.phone;
   await saveDb(); render(); toast('🚚 Approved for pick up at ' + v.store);
 }
+
+// 🔒 The CRM never gets replaced (owner 2026-12-05): ANY link to another site opens in a new tab / window, wherever it is
+// (bill files, contacts, purchase requests…), even one drawn without target="_blank". mailto: / tel: are left alone.
+document.addEventListener('click', e => {
+  if (e.defaultPrevented || e.button !== 0) return;
+  const a = e.target.closest?.('a[href]'); if (!a) return;
+  let u; try { u = new URL(a.getAttribute('href'), location.href); } catch { return; }
+  if (!/^https?:$/.test(u.protocol) || u.origin === location.origin) return;
+  e.preventDefault();
+  const w = window.open(u.href, '_blank', 'noopener');
+  if (w === null && typeof toast === 'function') toast('Pop-up blocked: allow pop-ups for the CRM to open ' + u.hostname);
+}, true);
