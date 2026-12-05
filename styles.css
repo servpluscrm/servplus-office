@@ -1583,3 +1583,7 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
   .bl-file-cols { grid-template-columns: 1fr; }
   .bl-cell { min-height: 74px; } .bl-chip { font-size: 10.5px; } .bl-a { display: none; } .bl-key { display: none; }
 }
+.bl-dh { display: flex; align-items: center; justify-content: space-between; }
+.bl-add { border: 0; background: none; color: var(--brand); font-size: 20px; font-weight: 700; line-height: 1; width: 24px; height: 22px; border-radius: 6px; cursor: pointer; padding: 0; opacity: 0; }
+.bl-cell:hover .bl-add, .bl-add:focus { opacity: 1; } .bl-add:hover { background: var(--brand-soft); }
+@media (hover: none) { .bl-add { opacity: .7; } }

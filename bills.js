@@ -72,7 +72,7 @@ function billCalHtml() {
     if (i >= 35 && d.getMonth() !== m - 1) break;
     const out = d.getMonth() !== m - 1, here = items.filter(x => x.d === day);
     const inn = out ? null : billInFor(day);
-    cells.push(`<div class="bl-cell ${out ? 'out' : ''} ${day === t ? 'today' : ''}" data-bl-day="${day}"><span class="bl-d">${d.getDate()}</span>
+    cells.push(`<div class="bl-cell ${out ? 'out' : ''} ${day === t ? 'today' : ''}" data-bl-day="${day}"><div class="bl-dh"><span class="bl-d">${d.getDate()}</span><button class="bl-add" data-bl-add="${day}" title="Add a bill due ${fmtDay(day)}">+</button></div>
       ${out ? '' : here.slice(0, 4).map(billChip).join('')}${!out && here.length > 4 ? `<button class="bl-more" data-bl-day-open="${day}">+${here.length - 4} more</button>` : ''}
       ${inn ? `<div class="bl-in" title="Collected in the ServPlus CRM that day">+${billShort(inn)} in</div>` : ''}</div>`);
   }
@@ -150,6 +150,8 @@ views.bills = {
 // Bill chips / rows / "+N more" open their file anywhere (calendar, boxes, day window)
 document.addEventListener('click', e => {
   if (e.target.closest('button[data-action], a')) return;
+  const add = e.target.closest('[data-bl-add]');
+  if (add) { e.stopPropagation(); return billNew({ due: add.dataset.blAdd }); }
   const more = e.target.closest('[data-bl-day-open]');
   if (more) { e.stopPropagation(); return billDayOpen(more.dataset.blDayOpen); }
   const t = e.target.closest('[data-bl-open]');
