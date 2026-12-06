@@ -122,6 +122,18 @@ var NB = window.NB || (window.NB = {});
   .nb-meet .ma{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #eadfbf;background:#fff8dc;align-items:flex-end}
   .nb-meet .ma textarea{flex:1;border:1px solid #d9c99c;border-radius:10px;padding:9px 11px;font:inherit;font-size:13.5px;min-height:42px;max-height:140px;resize:none;box-sizing:border-box;background:#fff}
   @media (max-width:1000px){.nb-cols{grid-template-columns:1fr}.nb-meet{position:static;height:auto;max-height:70dvh;min-height:320px;order:-1}}
+  /* kanban: My notes · Sent · Done */
+  .nb-kan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+  .nb-kcol{background:#e9eef5;border-radius:12px;padding:10px 10px 14px;min-height:calc(100dvh - 300px);box-sizing:border-box}
+  .nb-kcol .kh{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:2px 4px 10px}
+  .nb-kcol .kh b{font-size:15px;color:#0b2f57}.nb-kcol .kh small{width:100%;font-size:11.5px;color:#6b7280}
+  .nb-kcol .kn{background:#1f5fa8;color:#fff;border-radius:10px;font-size:11.5px;font-weight:800;padding:1px 8px}
+  .nb-k-sent .kn{background:#a16207}.nb-k-done .kn{background:#15803d}
+  .nb-kcol .kb{display:flex;flex-wrap:wrap;gap:18px 14px;justify-content:center;padding-top:8px}
+  .nb-kcol .nb-stk{width:min(220px,100%)}
+  .nb-kcol .nb-empty{width:100%;text-align:center;padding:24px 0}
+  @media (max-width:1300px) and (min-width:1001px){.nb-kan{gap:10px}.nb-kcol{padding:8px}}
+  @media (max-width:700px){.nb-kan{grid-template-columns:1fr}.nb-kcol{min-height:0}}
   /* windows */
   .nb-ov{position:fixed;inset:0;background:#0b1a2b88;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:14px}
   .nb-win{background:#fff;border-radius:14px;box-shadow:0 20px 60px #0006;width:min(620px,100%);max-height:calc(100dvh - 28px);display:flex;flex-direction:column;overflow:hidden;color:#1d2433;font-size:14px}
@@ -263,34 +275,28 @@ var NB = window.NB || (window.NB = {});
   const newest = (a, b) => String(b.edited || b.at).localeCompare(String(a.edited || a.at));
   NB.pageHtml = () => {
     css();
-    const all = notes().filter(canSee).filter(match).sort(newest);
-    const recvN = notes().filter(n => stickyOpen(n) || padNeedsMe(n)).length;
-    const tabs = [['mine', 'My Notebook'], ['received', 'Received', recvN], ['sent', 'Sent'], ['shared', 'Shared'], ['history', 'History']];
-    let body = '';
-    const grid = (list, f, empty) => list.length ? `<div class="nb-grid">${list.map(f).join('')}</div>` : `<div class="nb-empty">${empty}</div>`;
-    const any = n => n.kind === 'sticky' ? stickyTile(n, isFor(n) && (n.done || {})[me()]) : padTile(n);
-    if (st.tab === 'mine') {
-      const stk = all.filter(stickyOpen), pads = all.filter(n => n.kind === 'pad' && (canWrite(n) || padNeedsMe(n)));
-      const open = all.filter(n => n.kind === 'sticky' && same(n.from, me()) && (() => { const d = doneCount(n); return d.done.length < d.names.length; })());
-      body = `<div class="nb-sec">Sticky notes for me · ${stk.length} to do</div>${grid(stk, n => stickyTile(n), 'Nothing on your desk. 🎉')}
-        <div class="nb-sec">Notepads I'm on</div>${grid(pads, padTile, 'You are not writing in any notepad right now.')}
-        ${open.length ? `<div class="nb-sec">Sent, still waiting on someone</div>${grid(open, n => stickyTile(n))}` : ''}`;
-    } else if (st.tab === 'received') {
-      body = grid(all.filter(n => isFor(n) || passedToMe(n)), any, 'Nothing has been sent to you yet.');
-    } else if (st.tab === 'sent') {
-      body = grid(all.filter(n => same(n.from, me()) && n.kind !== 'tpl' || (n.passes || []).some(p => same(p.by, me()))), any, 'You have not sent anything yet.');
-    } else if (st.tab === 'shared') {
-      const tpls = all.filter(n => n.kind === 'tpl');
-      body = `<div class="nb-sec">Shared notepads</div>${grid(all.filter(n => n.kind === 'pad'), padTile, 'No notepads yet. Start one with 📝 New notepad.')}
-        <div class="nb-sec">Repeating notepads</div>${grid(tpls, padTile, 'None yet. In 📝 New notepad, tick "Repeat every week".')}`;
-    } else {
-      body = all.length ? `<div class="nb-rows">${all.map(rowHtml).join('')}</div>` : '<div class="nb-empty">Nothing found.</div>';
-    }
+    // Kanban (owner 2026-12-06): ① My notes = stickies for me (from others or left for myself) not done yet,
+    // ② Sent = stickies I sent to others that someone still has to do, ③ Done = mine checked Done + my sent ones everyone finished
+    const all = notes().filter(n => n.kind === 'sticky').filter(canSee).filter(match).sort(newest);
+    const allDone = n => { const d = doneCount(n); return d.names.length > 0 && d.done.length === d.names.length; };
+    const toOthers = n => (n.toNames || namesOf(n.to)).some(x => !same(x, me()));
+    const mine = all.filter(stickyOpen);
+    const sent = all.filter(n => same(n.from, me()) && toOthers(n) && !allDone(n));
+    const doneAt = n => (n.done || {})[me()] || Object.values(n.done || {}).sort().pop() || n.edited || n.at;
+    const done = all.filter(n => (isFor(n) && (n.done || {})[me()]) || (same(n.from, me()) && toOthers(n) && allDone(n)))
+      .sort((a, b) => String(doneAt(b)).localeCompare(String(doneAt(a))));
+    const doneShown = st.doneAll ? done : done.slice(0, 24);
+    const col = (k, title, sub, list, empty, faded, more) => `<section class="nb-kcol nb-k-${k}"><div class="kh"><b>${title}</b><span class="kn">${list.length}</span><small>${sub}</small></div>
+      <div class="kb">${list.length ? list.map(n => stickyTile(n, faded)).join('') : `<div class="nb-empty">${empty}</div>`}${more || ''}</div></section>`;
+    const body = `<div class="nb-kan">
+      ${col('mine', '📌 My notes', 'From others, or left for myself', mine, 'Nothing on your desk. 🎉')}
+      ${col('sent', '📤 Sent', 'Notes I sent that are not done yet', sent, 'Nothing waiting on anyone.')}
+      ${col('done', '✓ Done', 'Mine checked done, and sent ones finished', doneShown, 'Nothing done yet.', true,
+        done.length > doneShown.length ? `<button type="button" class="nb-btn sm" data-nb-doneall style="align-self:center">Show all ${done.length}</button>` : '')}</div>`;
     return `<div class="nb" data-sig="${esc(pageSig())}"><div class="nb-top"><h1>📒 Office Notebook</h1>
-      <input type="search" class="nb-search" data-nb-q placeholder="🔍 Search notes, notepads, people…" value="${esc(st.q)}">
-      <button type="button" class="nb-btn" data-nb-new="pad">📝 New notepad</button><button type="button" class="nb-btn pri" data-nb-new="sticky">＋ Sticky note</button>
+      <input type="search" class="nb-search" data-nb-q placeholder="🔍 Search notes, people…" value="${esc(st.q)}">
+      <button type="button" class="nb-btn pri" data-nb-new="sticky">＋ Sticky note</button>
       <button type="button" class="nb-btn" data-nb-people title="People and departments">⚙</button></div>
-      <div class="nb-sub">${tabs.map(([k, l, c]) => `<button type="button" class="${st.tab === k ? 'on' : ''}" data-nb-tab="${k}">${l}${c ? `<i>${c}</i>` : ''}</button>`).join('')}</div>
       <div class="nb-cols"><div class="nb-main">
       ${me() ? "" : `<div class="nb-banner pass" style="margin:0 0 14px">👤 Pick your name so your notes reach you.<span class="sp"></span>${H().pickMe ? `<button type="button" class="nb-btn pri sm" data-nb-pickme>Pick my name</button>` : ""}</div>`}
       <div data-nb-body>${body}</div></div>${meetHtml()}</div></div>`;
@@ -341,6 +347,7 @@ var NB = window.NB || (window.NB = {});
     const box = root.querySelector('.nb'); if (!box || box._nb) return; box._nb = 1;
     box.addEventListener('click', e => {
       if (e.target.closest('[data-nb-pickme]')) { Promise.resolve(H().pickMe()).then(() => { lastSig = ''; redrawPage(); draw(); }); return; }
+      if (e.target.closest('[data-nb-doneall]')) { st.doneAll = true; redrawPage(); return; }
       const wk = e.target.closest('[data-nb-wk]');
       if (wk) { st.week = +wk.dataset.nbWk === 0 ? 0 : st.week + +wk.dataset.nbWk; redrawPage(); return; }
       if (e.target.closest('[data-nb-meetgo]')) { meetAdd(box.querySelector('[data-nb-meetin]')); return; }
@@ -400,8 +407,9 @@ var NB = window.NB || (window.NB = {});
   function targetsHtml(name, sel, label) {
     const ppl = [...new Set([...people().map(p => p.name), ...notes().map(n => n.from)].filter(Boolean))].filter(x => !same(x, me())).sort();
     const on = t => (sel || []).some(x => (x.d && x.d === t.d) || (x.p && same(x.p, t.p)));
-    const extra = (sel || []).filter(x => x.p && !ppl.some(p => same(p, x.p)));
+    const extra = (sel || []).filter(x => x.p && !ppl.some(p => same(p, x.p)) && !same(x.p, me()));
     return `<label class="nb-lbl">${label}</label><div class="nb-chips" data-nb-tg="${name}">
+      ${name === 'to' && me() ? `<button type="button" class="nb-chip ${on({ p: me() }) ? 'on' : ''}" data-p="${esc(me())}">📌 Me (a note to myself)</button>` : ''}
       ${DEPTS.map(d => `<button type="button" class="nb-chip dept ${on({ d }) ? 'on' : ''}" data-d="${esc(d)}">👥 ${esc(d)}</button>`).join('')}
       ${[...ppl, ...extra.map(x => x.p)].map(p => `<button type="button" class="nb-chip ${on({ p }) ? 'on' : ''}" data-p="${esc(p)}">${esc(p)}</button>`).join('')}
       <input class="nb-in" style="width:150px;padding:5px 9px;font-size:12.5px" placeholder="+ Type a name" data-nb-tgadd></div>`;
