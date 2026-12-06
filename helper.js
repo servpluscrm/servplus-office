@@ -30,8 +30,8 @@ function helperTasks() {
   const pend = db.purchases.filter(p => p.status === 'pending');
   if (pend.length) t.push({ id: 'pur:' + day, ico: '🛒', title: `Review ${pend.length} shop request${pend.length > 1 ? 's' : ''}`, sub: (new Date().getDay() === 5 ? 'Today is purchasing day · ' : '') + `${money(shopWeek().left)} left this week`, act: () => { location.hash = '#/purchasing'; }, help: 'Open each request: Approve, Send to owner, or Decline. Watch the "ordered again" warnings.' });
   db.renewals.filter(r => daysUntil(r.expires) <= 30).forEach(r => t.push({ id: 'rn:' + r.id, ico: '📅', title: `Renew ${r.name}`, sub: daysUntil(r.expires) < 0 ? 'Expired · Insurance & Licenses' : `${daysUntil(r.expires)} days left · Insurance & Licenses`, act: () => rnOpen(r.id), help: 'Call whoever renews it (saved on the record), then change the expiration date when the new one comes in.' }));
-  const { d, items } = workdayToday();
-  items.filter(i => !d.checked[i.id]).forEach(i => t.push({ id: 'wd:' + i.id, ico: '☑️', title: i.text, sub: 'My Workday', work: i.id, act: () => { location.hash = '#/workday'; }, help: 'Do just this one. When it’s done, tap ✓ Done.' }));
+  // Her own to-dos (My Day on the Dashboard; the My Workday checklist was removed 2026-12-05)
+  (db.todos || []).filter(x => !x.doneAt).forEach(x => t.push({ id: 'td:' + x.id, ico: '✅', title: x.text, sub: 'My to-dos', todo: x.id, act: () => { location.hash = '#/dashboard'; }, help: 'Do just this one. When it’s done, tap ✓ Done.' }));
   // "Not now" ones go to the back of the line for today
   return t.filter(x => !skip.includes(x.id)).concat(t.filter(x => skip.includes(x.id)).map(x => ({ ...x, later: true })));
 }
@@ -210,7 +210,7 @@ Object.assign(actions, {
   hpDone: async () => {
     const c = hpCurrent(); if (!c) return;
     // Workday items tick right here; anything else opens the screen where it really gets done (so "done" is true)
-    if (c.work) { workdayToday().d.checked[c.work] = Date.now(); }
+    if (c.todo) { const x = (db.todos || []).find(y => y.id === c.todo); if (x) { x.doneAt = Date.now(); x.doneBy = window.officeCloud?.name?.() || ''; } }
     else if (!(await ask('Is it really done?', `<b>${esc(c.title)}</b><div class="small muted" style="margin-top:6px">This one is finished in its own screen. Open it now?</div>`, [{ label: 'Not yet', value: null }, { label: 'Open it', cls: 'pri', value: 'go' }]))) return;
     else { c.act(); return; }
     const h = hp(); h.doneToday ||= {}; h.doneToday[today()] = (h.doneToday[today()] || 0) + 1;
@@ -236,7 +236,7 @@ Object.assign(actions, {
   },
   hpParkTask: async el => {
     const h = hp(), p = byId(h.parked, el.dataset.id); if (!p) return;
-    workdayToday().d.extra.push({ id: uid(), text: p.text }); h.parked = h.parked.filter(x => x !== p); await saveDb(); render(); toast('Added to today');
+    (db.todos ||= []).push({ id: uid(), text: p.text, at: Date.now(), by: window.officeCloud?.name?.() || '' }); h.parked = h.parked.filter(x => x !== p); await saveDb(); render(); toast('Added to My to-dos');
   },
   hpParkDel: async el => {
     const h = hp(), p = byId(h.parked, el.dataset.id); if (!p) return;

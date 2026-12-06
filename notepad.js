@@ -7,7 +7,7 @@
 
 const SP_DEST = {
   cal:     { ico: '📅', label: 'Calendar (a day)' },
-  today:   { ico: '✅', label: 'Today’s list' },
+  today:   { ico: '✅', label: 'My to-dos' },
   bill:    { ico: '🧾', label: 'Bill to pay' },
   shop:    { ico: '🛒', label: 'Shop purchase request' },
   owner:   { ico: '👤', label: 'Ask the owner' },
@@ -104,12 +104,12 @@ async function spFileItems(items, parkedIds = [], via = 'scratch pad', stamp = {
     if (x.dest === 'part' && !byId(db.equipment, x.equip)) { toast(`Pick which machine “${x.text}” is for`); return null; }
   }
   if (!(await sure(`File ${list.length} item${list.length === 1 ? '' : 's'}?`, list.map(spLine), 'Yes, file them'))) return null;
-  const now = Date.now(), wd = workdayToday().d;
+  const now = Date.now();
   db.events ||= [];
   for (const x of list) {
     const amt = x.amount === '' ? '' : +x.amount;
     if (x.dest === 'cal') db.events.push({ id: uid(), text: x.text, date: x.date, at: now, via, ...stamp });
-    if (x.dest === 'today') wd.extra.push({ id: uid(), text: x.text, ...stamp });
+    if (x.dest === 'today') (db.todos ||= []).push({ id: uid(), text: x.text, at: now, by: window.officeCloud?.name?.() || '', ...stamp });
     if (x.dest === 'bill') db.bills.push({ id: uid(), vendor: x.vendor, what: x.text, amount: amt, due: x.date, repeat: 'none', note: `From the ${via}`, at: now, ...stamp });
     if (x.dest === 'shop') db.purchases.push({ id: uid(), item: x.text, qty: 1, price: amt, by: 'Office Manager', note: `From the ${via}`, status: 'pending', at: now, ...stamp });
     if (x.dest === 'owner') db.approvals.push({ id: uid(), title: x.text, kind: 'Other', amount: amt, detail: `From the ${via}`, purchaseId: '', billId: '', status: 'pending', askedAt: now, ...stamp });
@@ -387,8 +387,8 @@ async function padMove(id) {
     v = await form('📅 Put it on the calendar', [{ name: 'text', label: 'What', required: true }, { name: 'date', label: 'Which day?', type: 'date', required: true }], { text: x.text, date: x.date });
     if (v) { line = `📅 ${esc(v.text)} · ${fmtDay(v.date, true)}`; add = () => { db.events ||= []; db.events.push({ id: uid(), text: v.text, date: v.date, at: now, via: 'scratch pad' }); }; }
   } else if (dest === 'today') {
-    v = await form('✅ Add to today’s list', [{ name: 'text', label: 'What', required: true }], { text: x.text });
-    if (v) { line = `✅ ${esc(v.text)} · today`; add = () => workdayToday().d.extra.push({ id: uid(), text: v.text }); }
+    v = await form('✅ Add to My to-dos', [{ name: 'text', label: 'What', required: true }], { text: x.text });
+    if (v) { line = `✅ ${esc(v.text)} · My to-dos`; add = () => (db.todos ||= []).push({ id: uid(), text: v.text, at: now, by: window.officeCloud?.name?.() || '' }); }
   } else if (dest === 'bill') {
     v = await form('🧾 Add the bill', billFields(), { vendor: x.vendor, what: x.text, amount: amt, due: x.date, repeat: 'none' });
     if (v) { line = `🧾 ${esc(v.vendor)} · ${money(v.amount)} · due ${fmtDay(v.due, true)}`; add = () => db.bills.push({ id: uid(), ...v, at: now }); }

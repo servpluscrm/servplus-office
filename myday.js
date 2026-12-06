@@ -94,7 +94,6 @@ async function mdAskAi() {
     calendar_today: cal.slice(0, 30), next_7_days: week.slice(0, 40),
     todos: mdTodos().filter(x => !x.doneAt).map(x => `${x.text} (on the list ${mdAge(x.at)} days)`).slice(0, 30),
     already_flagged: mdHeads().map(h => h.text).slice(0, 20),
-    checklist_left: (() => { try { const w = workdayToday(); return w.items.filter(i => !w.d.checked[i.id]).map(i => i.text); } catch { return []; } })(),
     open_purchase_requests: db.purchases.filter(p => p.status === 'pending').length,
     unsorted_bills: db.bills.filter(b => !b.paidAt && !b.cat).length
   };
