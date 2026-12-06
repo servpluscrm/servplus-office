@@ -181,6 +181,38 @@ Same product means a buyer would compare their prices: "Filters", "Air filters",
     }
   }
 
+  // mode "myday" = ☀️ My day "✨ Ask AI what I might be missing" (myday.js, 2026-12-05): the day's facts in (calendar today,
+  // the next 7 days, her open to-dos with their age, what the CRM already flagged, checklist left), up to 4 short notes out.
+  // Haiku, a fraction of a cent. Never changes anything.
+  if (body.mode === "myday") {
+    const facts = JSON.stringify(body.facts || {}).slice(0, 12000);
+    const SYS = `You help the office manager of SERVPLUS, a water damage restoration company, keep on top of her day.
+You get today's facts from the office CRM. Point out up to 4 things she might be forgetting or should get ahead of:
+things that connect (a bill due soon that needs money moved, a renewal that needs paperwork started, a to-do that belongs
+with something on the calendar, a busy day coming that needs preparing, a checklist item that matters today).
+Rules: do NOT repeat anything listed in already_flagged. Each note is one short plain sentence (under 22 words), starts
+with what to do, names the thing. No greetings, no filler, no emojis. If nothing useful stands out, return an empty list.`;
+    const SCHEMA = { type: "object", additionalProperties: false, required: ["notes"], properties: { notes: { type: "array", items: { type: "string" } } } };
+    try {
+      const client = new Anthropic({ apiKey: key });
+      const res = await client.messages.create({
+        model: MODEL, max_tokens: 600,
+        output_config: { format: { type: "json_schema", schema: SCHEMA } },
+        system: SYS,
+        messages: [{ role: "user", content: facts }],
+      });
+      const after = await usageNow();
+      await putRow("ai_usage", { month: after.month, cost: after.cost + costOf(res.usage, MODEL), calls: after.calls + 1 });
+      const out = res.content.find((b) => b.type === "text");
+      if (!out || out.type !== "text") return reply({ error: "No answer" }, 502);
+      const j = JSON.parse(out.text);
+      return reply({ notes: (j.notes || []).map((n: unknown) => String(n).slice(0, 200)).filter(Boolean).slice(0, 4), cost: costOf(res.usage, MODEL) });
+    } catch (err) {
+      if (err instanceof Anthropic.APIError) return reply({ error: `Assistant error ${err.status}` }, 502);
+      return reply({ error: "Assistant error" }, 500);
+    }
+  }
+
   // mode "price" = 🛒 ✨ Find the best price (app.js purPriceCheck, 2026-12-02): searches the web for one shop item, near
   // Portland / Vancouver and online. Quick = Haiku + up to 4 searches (~6¢); deep = Sonnet + up to 8 searches (~20¢).
   // Web search costs $10 per 1,000 searches on top of tokens. Nothing is bought: the CRM shows links to check.

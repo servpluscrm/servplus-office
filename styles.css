@@ -1639,3 +1639,28 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .mc-cell { container-type: inline-size; }
 @container (max-width: 130px) { .mc-a, .mc-auto, .mc-bd { display: none; } }
 .mc-wk { font-style: normal; font-size: 9.5px; font-weight: 700; margin-right: 4px; padding: 0 4px; border-radius: 4px; background: #fff; color: #475569; }
+
+/* ☀️ My day (myday.js, owner 2026-12-05, Option 1: three sections) */
+.md-card { display: flex; flex-direction: column; }
+.md-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.md-head h2 { font-size: 17px; margin: 0; }
+.md-sec { font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 6px; }
+.md-hu { display: block; width: 100%; text-align: left; border: 0; background: #fef3c7; color: #78350f; border-radius: 8px; padding: 7px 9px; margin-bottom: 5px; font-size: 12.5px; line-height: 1.35; font-family: inherit; }
+button.md-hu { cursor: pointer; }
+button.md-hu:hover { background: #fde68a; }
+.md-hu.red { background: #fee2e2; color: #991b1b; }
+.md-hu.ai { background: #eef2ff; color: #3730a3; }
+.md-ai-tag { font-size: 10px; font-weight: 700; background: #fff; border-radius: 4px; padding: 0 4px; margin-right: 6px; }
+.md-link { border: 0; background: none; color: var(--brand); font-size: 12px; font-weight: 600; padding: 2px 0; cursor: pointer; text-align: left; }
+.md-empty { font-size: 12.5px; color: var(--muted); padding: 4px 0; }
+.md-cal .mc-chip.big { font-size: 12.5px; padding: 6px 9px; }
+.md-td { display: flex; align-items: flex-start; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.md-td label { display: flex; gap: 8px; align-items: flex-start; flex: 1; cursor: pointer; font-size: 13px; text-transform: none; font-weight: 400; }
+.md-td input { width: auto; margin-top: 2px; }
+.md-td.done span { text-decoration: line-through; color: var(--muted); }
+.md-age { font-style: normal; font-size: 10.5px; font-weight: 600; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: #f1f5f9; color: #475569; }
+.md-age.old { background: #fef3c7; color: #92400e; }
+.md-x { border: 0; background: none; color: #94a3b8; cursor: pointer; font-size: 12px; opacity: 0; }
+.md-td:hover .md-x { opacity: 1; }
+.md-add { display: flex; gap: 6px; margin-top: 8px; }
+.md-add input { flex: 1; height: 32px; font-size: 13px; }
