@@ -24,7 +24,7 @@ const mcReg = new Map(); let mcN = 0;
 
 // Every draw of a new page starts the buttons over (not remembered)
 const _mcNav = drawNav;
-drawNav = function (r) { if (r !== mcLastRoute) { mcLastRoute = r; mcState = { page: '', on: null }; } return _mcNav.apply(this, arguments); };
+drawNav = function (r) { if (r !== mcLastRoute) { mcLastRoute = r; mcState = { page: '', on: null }; mcMonth = today().slice(0, 7); } return _mcNav.apply(this, arguments); };
 
 function mcOn(page) {
   if (mcState.page !== page || !mcState.on) {
@@ -94,27 +94,31 @@ function mcGridHtml(page) {
   const on = mcOn(page), t = today();
   const [y, m] = mcMonth.split('-').map(Number);
   // Monday – Friday only (owner 2026-12-05: she doesn't work weekends). Saturday + Sunday things show on that Friday, tagged.
-  const first = new Date(y, m - 1, 1), start = new Date(first); start.setDate(1 - (first.getDay() + 6) % 7);
+  // The month we're in = ROLLING: this week is always the top row, then the next 4 weeks (owner 2026-12-05: "she will always
+  // have her week showing at the top"; on Monday the rows move up). Other months show as a normal month.
+  const roll = mcMonth === t.slice(0, 7);
+  const first = new Date(y, m - 1, 1), start = roll ? dayOf(t) : new Date(first);
+  start.setDate(start.getDate() - (start.getDay() + 6) % 7);
   const all = [], days = [];
   for (let w = 0; w < 6; w++) {
     const mon = new Date(start); mon.setDate(start.getDate() + w * 7);
-    if (w && mon > new Date(y, m, 0)) break;
+    if (roll ? w >= 5 : w && mon > new Date(y, m, 0)) break;
     for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); all.push(ymd(d)); if (i < 5) days.push(ymd(d)); }
   }
   if (mcN > 5000) { mcReg.clear(); mcN = 0; }
   const map = mcMap(all);
   const cells = days.map(day => {
-    const out = dayOf(day).getMonth() !== m - 1;
+    const out = !roll && dayOf(day).getMonth() !== m - 1;
     const list = mcDayList(map, day, on);
     const inn = !out && on.bills ? mcWeekendDays(day).reduce((s, d) => s + (billInFor(d) || 0), 0) || null : null;
     return `<div class="mc-cell ${out ? 'out' : ''} ${mcWeekendDays(day).includes(t) ? 'today' : ''}" data-mc-day="${day}">
-      <div class="mc-dh"><span class="mc-d">${dayOf(day).getDate()}</span><button class="mc-add" data-mc-add="${day}" title="Add something on ${fmtDay(day)}">+</button></div>
+      <div class="mc-dh"><span class="mc-d">${roll && (dayOf(day).getDate() === 1 || day === days[0]) ? dayOf(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : dayOf(day).getDate()}</span><button class="mc-add" data-mc-add="${day}" title="Add something on ${fmtDay(day)}">+</button></div>
       ${list.slice(0, 4).map(it => mcChip(it)).join('')}${list.length > 4 ? `<button class="mc-more" data-mc-dayopen="${day}">+${list.length - 4} more</button>` : ''}
       ${inn ? `<div class="mc-inm" title="Collected in the ServPlus CRM that day">+${billShort(inn)} in</div>` : ''}</div>`;
   });
   const btns = MC_CATS.map(c => `<button class="mc-cb ${on[c.key] ? '' : 'off'}" data-mc-cat="${c.key}"><span class="mc-tick">✓</span><i style="background:${c.color}"></i>${esc(c.label)}</button>`).join('')
     + (MC_CATS.some(c => !on[c.key]) ? `<button class="mc-cb mc-all" data-mc-all="1">Show all</button>` : '');
-  return `<div class="mc-head"><span class="mc-ttl">📅 Master calendar</span><span class="mc-nav"><button class="btn sm" data-mc-mon="-1" title="Month before">‹</button><b>${first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b><button class="btn sm" data-mc-mon="1" title="Next month">›</button>${mcMonth !== t.slice(0, 7) ? '<button class="btn sm" data-mc-mon="0">This month</button>' : ''}</span></div>
+  return `<div class="mc-head"><span class="mc-ttl">📅 Master calendar</span><span class="mc-nav"><button class="btn sm" data-mc-mon="-1" title="Month before">‹</button><b>${roll ? 'This week + 4 weeks' : first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b><button class="btn sm" data-mc-mon="1" title="Next month">›</button>${roll ? '' : '<button class="btn sm" data-mc-mon="0">This week</button>'}</span></div>
     <div class="mc-cbs">${btns}</div>
     <div class="mc-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map(d => `<div class="mc-dn">${d}</div>`).join('')}${cells.join('')}</div>
     <div class="small muted" style="margin-top:8px">Click a tile to open it. Drag a tile to another day to change its date. Click a day to see everything on it.</div>`;
