@@ -236,7 +236,9 @@ async function clSignIn() {
   let msg = '';
   while (!session) {
     const v = await clSignInForm(msg);
-    const r = v.signup ? await auth.signUp({ email: v.email, password: v.pass }) : await auth.signInWithPassword({ email: v.email, password: v.pass });
+    // Supabase refuses a sign-up with a phone-number login (not a real mailbox): the owner makes those (Settings → 👥 Logins)
+    if (v.signup && v.email.endsWith('@servplus.crm')) { msg = '📱 A phone-number login is made by the owner: Settings → 👥 Logins → + Add a person. Then sign in here with your number and that password.'; continue; }
+    const r =v.signup ? await auth.signUp({ email: v.email, password: v.pass }) : await auth.signInWithPassword({ email: v.email, password: v.pass });
     if (r.error) { msg = clAuthMsg(r.error, v.signup); continue; }
     session = r.data.session;
     if (!session) msg = '📧 Login made. Open the email Supabase just sent you and click its link to confirm, then sign in here.';
