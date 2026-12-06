@@ -21,7 +21,16 @@ var NB = window.NB || (window.NB = {});
 (function () {
   const H = () => window.NBHOST;
   const DEPTS = ['Office', 'Dispatch', 'Technicians', 'Everyone'];
-  const COLORS = [['y', 'Yellow'], ['b', 'Blue'], ['g', 'Green'], ['p', 'Pink'], ['r', 'Red · urgent']];
+  // 4 kinds of sticky (owner 2026-12-06): the color says what it is. Pink (older notes) still shows.
+  const KINDS = [{ c: 'r', t: 'Urgent', ico: '🔴', hint: 'Needs attention right away' }, { c: 'g', t: 'Action', ico: '✅', hint: 'Something to do' },
+    { c: 'b', t: 'Info', ico: 'ℹ️', hint: 'Good to know' }, { c: 'y', t: 'General', ico: '📝', hint: 'Anything else' }];
+  const COLORS = KINDS.map(k => [k.c, k.t]);
+  const kindRank = n => { const i = KINDS.findIndex(k => k.c === (n.color || 'y')); return i < 0 ? 9 : i; };
+  const kindTag = n => { const k = KINDS.find(x => x.c === (n.color || 'y')); return k ? `<span class="nb-urg nb-kt-${k.c}">${k.t.toUpperCase()}</span>` : ''; };
+  // who a sticky can go to, for now (owner 2026-12-06): Me, Deacon, Keith, Kelika, All Dispatch, All Office
+  const QUICK_TO = [{ l: 'Deacon', t: { p: 'Deacon' } }, { l: 'Keith', t: { p: 'Keith' } }, { l: 'Kelika', t: { p: 'Kelika' } }, { l: '👥 All Dispatch', t: { d: 'Dispatch' } }, { l: '👥 All Office', t: { d: 'Office' } }];
+  // until Office / Dispatch are set in ⚙ People & departments, these are who is in them
+  const DEFAULT_DEPTS = [{ name: 'Deacon', depts: ['Dispatch'] }, { name: 'Keith', depts: ['Dispatch'] }, { name: 'Kelika', depts: ['Office'] }];
   const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -31,9 +40,18 @@ var NB = window.NB || (window.NB = {});
   const allNotes = () => (H()?.list?.() || []).filter(n => n && !n.deleted);
   // the weekly meeting notepads (meet: true) live only in the right-hand panel, never in the tabs / pop-ups / counts
   const notes = () => allNotes().filter(n => !n.meet);
-  const people = () => H()?.people?.() || [];
-  const deptsOf = name => (people().find(p => same(p.name, name))?.depts) || [];
-  const inTargets = (t, name) => !!name && (t || []).some(x => x.p ? same(x.p, name) : (x.d === 'Everyone' || deptsOf(name).includes(x.d)));
+  // "Keith" on a sticky reaches "Keith Smith" too (a one-word name = the first name)
+  const first = s => String(s || '').trim().toLowerCase().split(/\s+/)[0];
+  const samePerson = (a, b) => same(a, b) || (!!first(a) && first(a) === first(b) && (!/\s/.test(String(a).trim()) || !/\s/.test(String(b).trim())));
+  const people = () => {
+    const l = H()?.people?.() || [];
+    if (l.some(p => (p.depts || []).some(d => d === 'Office' || d === 'Dispatch'))) return l;
+    const out = l.map(p => { const d = DEFAULT_DEPTS.find(x => samePerson(x.name, p.name)); return d ? { ...p, depts: [...new Set([...(p.depts || []), ...d.depts])] } : p; });
+    DEFAULT_DEPTS.forEach(d => { if (!out.some(p => samePerson(p.name, d.name))) out.push({ id: 'pp_def_' + d.name, ...d }); });
+    return out;
+  };
+  const deptsOf = name => people().filter(p => samePerson(p.name, name)).flatMap(p => p.depts || []);
+  const inTargets = (t, name) => !!name && (t || []).some(x => x.p ? samePerson(x.p, name) : (x.d === 'Everyone' || deptsOf(name).includes(x.d)));
   const namesOf = t => { const out = []; (t || []).forEach(x => { if (x.p) out.push(x.p); else people().filter(p => x.d === 'Everyone' || (p.depts || []).includes(x.d)).forEach(p => out.push(p.name)); }); return [...new Set(out.map(s => s.trim()).filter(Boolean))]; };
   const tLabel = t => (t || []).map(x => x.p || x.d).join(', ') || 'no one';
   const when = at => { if (!at) return ''; const d = new Date(at), now = new Date(); const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -50,7 +68,8 @@ var NB = window.NB || (window.NB = {});
   const canSee = n => owner() || same(n.from, me()) || isFor(n) || onPad(n);
   const stickyOpen = n => isFor(n) && !(n.done || {})[me()];
   const padNeedsMe = n => passedToMe(n) && !(n.reviewed || {})[me()];
-  const doneCount = n => { const names = n.toNames || namesOf(n.to); return { names, done: names.filter(x => (n.done || {})[x]) }; };
+  const didIt = (n, x) => Object.keys(n.done || {}).some(k => samePerson(k, x));
+  const doneCount = n => { const names = n.toNames || namesOf(n.to); return { names, done: names.filter(x => didIt(n, x)) }; };
   NB.count = () => me() ? notes().filter(n => stickyOpen(n) || padNeedsMe(n)).length : 0;
 
   async function put(n) { n.edited = new Date().toISOString(); await H().save(n); draw(); }
@@ -134,6 +153,24 @@ var NB = window.NB || (window.NB = {});
   .nb-kcol .nb-empty{width:100%;text-align:center;padding:24px 0}
   @media (max-width:1300px) and (min-width:1001px){.nb-kan{gap:10px}.nb-kcol{padding:8px}}
   @media (max-width:700px){.nb-kan{grid-template-columns:1fr}.nb-kcol{min-height:0}}
+  /* kind tags on the stickies */
+  .nb-urg.nb-kt-g{background:#15803d}.nb-urg.nb-kt-b{background:#1f5fa8}.nb-urg.nb-kt-y{background:#a16207}
+  /* ＋ Sticky note: 4 cards, type straight on one */
+  .nb-win.nb-qwin{width:min(900px,100%)}
+  .nb-qgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:10px}
+  .nb-qc{border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 3px #0002}
+  .nb-qc.nb-r{background:#fde2e2}.nb-qc.nb-g{background:#ddf0d8}.nb-qc.nb-b{background:#dce9fb}.nb-qc.nb-y{background:#fff0a8}
+  .nb-qc .qh{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.nb-qc .qh b{font-size:17px;color:#1d2433}
+  .nb-qc .qh small{width:100%;font-size:12px;color:#5b6577}
+  .nb-qc .qt{width:100%;box-sizing:border-box;min-height:84px;border:1px dashed #0002;border-radius:8px;background:#ffffff70;padding:8px 10px;font-family:"Segoe Print","Segoe UI",sans-serif;font-size:13.5px;resize:vertical;color:#1d2433}
+  .nb-qc .qt:focus{outline:2px solid #1f5fa8;background:#ffffffb0}
+  .nb-qc .qto{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.nb-qc .qto>span{font-size:12px;font-weight:700;color:#5b6577;margin-right:2px}
+  .nb-qc .nb-chip{padding:4px 9px;font-size:12px;background:#ffffffb0}.nb-qc .nb-chip.on{background:#1f5fa8;color:#fff}
+  .nb-qc .nb-tools{margin-top:0}.nb-qc .nb-ico{width:32px;height:32px;font-size:14px;background:#ffffffb0}
+  .nb-qc .qjob{padding:6px 9px;font-size:13px}
+  .nb-qc .qsend{margin-top:auto;border:1px solid #0001;background:#ffffffc8;border-radius:9px;padding:10px;font:inherit;font-weight:800;font-size:14px;cursor:pointer;color:#1d2433}
+  .nb-qc .qsend:hover{background:#fff}
+  @media (max-width:700px){.nb-qgrid{grid-template-columns:1fr}}
   /* windows */
   .nb-ov{position:fixed;inset:0;background:#0b1a2b88;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:14px}
   .nb-win{background:#fff;border-radius:14px;box-shadow:0 20px 60px #0006;width:min(620px,100%);max-height:calc(100dvh - 28px);display:flex;flex-direction:column;overflow:hidden;color:#1d2433;font-size:14px}
@@ -235,11 +272,11 @@ var NB = window.NB || (window.NB = {});
   // ---------- tiles ----------
   const stickyTile = (n, faded) => { const dc = doneCount(n);
     return `<button type="button" class="nb-stk nb-${n.color || 'y'} ${faded ? 'faded' : ''}" data-nb-open="${n.id}">
-      ${n.color === 'r' ? '<span class="nb-urg">URGENT</span>' : ''}
+      ${kindTag(n)}
       <div class="nb-from">${same(n.from, me()) ? 'To ' + esc(tLabel(n.to)) : 'From ' + esc(n.from)} · ${esc(when(n.at))}</div>
       <div class="nb-txt">${esc(n.text)}</div>
       ${n.jobName ? `<span class="nb-job">📁 ${esc(n.jobName)}</span>` : ''}
-      ${dc.names.length > 1 ? `<div class="nb-who">${dc.names.slice(0, 6).map(x => `<span class="${(n.done || {})[x] ? 'dn' : ''}">${esc(x)}</span>`).join('')}</div>` : ''}
+      ${dc.names.length > 1 ? `<div class="nb-who">${dc.names.slice(0, 6).map(x => `<span class="${didIt(n, x) ? 'dn' : ''}">${esc(x)}</span>`).join('')}</div>` : ''}
       <div class="nb-foot"><span>${(n.files || []).length ? '📎 ' + n.files.length : ''}${(n.replies || []).length ? ' 💬 ' + n.replies.length : ''}${dc.names.length > 1 ? ` ${dc.done.length} of ${dc.names.length} done` : ''}</span>
         <span>${isFor(n) ? ((n.done || {})[me()] ? '✓ Done' : '☐ To do') : (dc.done.length === dc.names.length && dc.names.length ? '✓ All done' : '')}</span></div></button>`; };
   const padSub = n => {
@@ -280,8 +317,9 @@ var NB = window.NB || (window.NB = {});
     const all = notes().filter(n => n.kind === 'sticky').filter(canSee).filter(match).sort(newest);
     const allDone = n => { const d = doneCount(n); return d.names.length > 0 && d.done.length === d.names.length; };
     const toOthers = n => (n.toNames || namesOf(n.to)).some(x => !same(x, me()));
-    const mine = all.filter(stickyOpen);
-    const sent = all.filter(n => same(n.from, me()) && toOthers(n) && !allDone(n));
+    const byKind = (a, b) => kindRank(a) - kindRank(b) || newest(a, b);   // Urgent, Action, Info, General
+    const mine = all.filter(stickyOpen).sort(byKind);
+    const sent = all.filter(n => same(n.from, me()) && toOthers(n) && !allDone(n)).sort(byKind);
     const doneAt = n => (n.done || {})[me()] || Object.values(n.done || {}).sort().pop() || n.edited || n.at;
     const done = all.filter(n => (isFor(n) && (n.done || {})[me()]) || (same(n.from, me()) && toOthers(n) && allDone(n)))
       .sort((a, b) => String(doneAt(b)).localeCompare(String(doneAt(a))));
@@ -354,7 +392,7 @@ var NB = window.NB || (window.NB = {});
       const md0 = e.target.closest('[data-nb-mdel]'); if (md0) { meetDel(md0.dataset.nbMdel); return; }
       const t = e.target.closest('[data-nb-tab],[data-nb-new],[data-nb-open],[data-nb-people]'); if (!t) return;
       if (t.dataset.nbTab) { st.tab = t.dataset.nbTab; redrawPage(); }
-      else if (t.dataset.nbNew) compose(t.dataset.nbNew);
+      else if (t.dataset.nbNew) (t.dataset.nbNew === 'sticky' ? quickCompose() : compose(t.dataset.nbNew));
       else if (t.dataset.nbOpen) openNote(t.dataset.nbOpen);
       else if ('nbPeople' in t.dataset) peopleWin();
     });
@@ -543,6 +581,42 @@ var NB = window.NB || (window.NB = {});
     };
     return w;
   }
+  // ＋ Sticky note (owner 2026-12-06): ONE pop-up with the 4 kinds side by side. Type straight on the one you want,
+  // tap who it goes to, 📎 📷 🎤 📁 job if needed, then 📤 Send note on that card. That card is sent, the others are ignored.
+  function quickCompose() {
+    if (!me()) { H().toast('Pick your name first.'); return; }
+    const to = [{ l: '📌 Me', t: { p: me() } }, ...QUICK_TO.filter(x => !(x.t.p && samePerson(x.t.p, me())))];
+    const jobs = H().jobs?.() || [];
+    const card = k => `<div class="nb-qc nb-${k.c}" data-qc="${k.c}">
+        <div class="qh"><span class="qi">${k.ico}</span><b>${k.t}</b><small>${k.hint}</small></div>
+        <textarea class="qt" data-nb-text placeholder="Write it here…"></textarea>
+        <div data-nb-files></div>
+        <div class="qto"><span>To</span>${to.map((x, i) => `<button type="button" class="nb-chip" data-qto="${i}">${esc(x.l)}</button>`).join('')}</div>
+        ${toolsHtml().replace('<span class="nb-hint">Paste a screenshot with Ctrl+V</span>', jobs.length ? '<button type="button" class="nb-ico" data-qjob title="Tie it to a job">📁</button>' : '')}
+        ${jobs.length ? `<input class="nb-in qjob" list="nbJobsList" data-nb-job placeholder="Job (optional) · type a job name" hidden>` : ''}
+        <button type="button" class="qsend" data-qsend>📤 Send note</button></div>`;
+    const w = win('＋ Sticky note', `<div class="nb-wb"><div class="nb-qgrid">${KINDS.map(card).join('')}</div>
+      ${jobs.length ? `<datalist id="nbJobsList">${jobs.slice(0, 800).map(j => `<option value="${esc(j.name)}">`).join('')}</datalist>` : ''}
+      <div class="nb-hint" style="text-align:center">Type on the card you want, pick who it goes to, then 📤 Send note. Paste a screenshot with Ctrl+V.</div></div>`, '', { cls: 'nb-qwin' });
+    w.querySelectorAll('[data-qc]').forEach(c => {
+      const files = [], ta = c.querySelector('[data-nb-text]');
+      wireTools(c, ta, files, () => { c.querySelector('[data-nb-files]').innerHTML = filesHtml(files, true); });
+      c.querySelectorAll('[data-qto]').forEach(b => b.onclick = () => b.classList.toggle('on'));
+      c.querySelector('[data-qjob]')?.addEventListener('click', () => { const i = c.querySelector('[data-nb-job]'); i.hidden = !i.hidden; if (!i.hidden) i.focus(); });
+      const send = c.querySelector('[data-qsend]');
+      send.onclick = async () => {
+        const text = ta.value.trim(), tgt = [...c.querySelectorAll('[data-qto].on')].map(b => to[+b.dataset.qto].t);
+        if (!text && !files.length) { H().toast('Write the note first.'); ta.focus(); return; }
+        if (!tgt.length) { H().toast('Tap who it goes to.'); return; }
+        const n = { id: nid('nbs_'), kind: 'sticky', from: me(), at: new Date().toISOString(), color: c.dataset.qc, to: tgt, toNames: namesOf(tgt), text, files, done: {}, reviewed: {}, ...readJob(c) };
+        send.disabled = true;
+        try { await put(n); } catch (e) { send.disabled = false; H().toast('⚠ Not saved: ' + (e.message || e)); return; }
+        w._close(true); H().toast('📤 Sent to ' + tLabel(tgt));
+      };
+    });
+    if (!H().phone?.()) w.querySelector('[data-nb-text]').focus();
+    return w;
+  }
   const toLocal = iso => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
   function openNote(id, o = {}) {
@@ -556,10 +630,10 @@ var NB = window.NB || (window.NB = {});
   function stickyWin(n, o = {}) {
     const mine = same(n.from, me()), dc = doneCount(n), forMe = isFor(n);
     const body = `<div class="nb-wb"><div style="display:flex;justify-content:center;padding:8px 0 4px"><div class="nb-stk nb-${n.color || 'y'}" style="width:min(380px,100%);cursor:default;min-height:180px">
-      ${n.color === 'r' ? '<span class="nb-urg">URGENT</span>' : ''}<div class="nb-from">From ${esc(n.from)} → ${esc(tLabel(n.to))} · ${esc(when(n.at))}</div>
+      ${kindTag(n)}<div class="nb-from">From ${esc(n.from)} → ${esc(tLabel(n.to))} · ${esc(when(n.at))}</div>
       <div class="nb-txt" style="max-height:none">${esc(n.text)}</div>${filesHtml(n.files)}
       ${n.jobName ? `<span class="nb-job" ${n.jobId ? `data-nb-job-open="${n.jobId}" style="cursor:pointer"` : ''}>📁 ${esc(n.jobName)}</span>` : ''}</div></div>
-      ${dc.names.length ? `<div class="nb-status">${dc.done.length ? `<span class="dn">✓ Done: ${esc(dc.done.join(', '))}</span><br>` : ''}${dc.names.length > dc.done.length ? `<span class="wt">⏳ Not yet: ${esc(dc.names.filter(x => !(n.done || {})[x]).join(', '))}</span>` : ''}</div>` : ''}
+      ${dc.names.length ? `<div class="nb-status">${dc.done.length ? `<span class="dn">✓ Done: ${esc(dc.done.join(', '))}</span><br>` : ''}${dc.names.length > dc.done.length ? `<span class="wt">⏳ Not yet: ${esc(dc.names.filter(x => !didIt(n, x)).join(', '))}</span>` : ''}</div>` : ''}
       ${(n.replies || []).length ? `<div class="nb-replies">${n.replies.map(r => `<div class="nb-rep"><b>${esc(r.by)}</b> · <span style="color:#7b8798;font-size:11.5px">${esc(when(r.at))}</span><br>${esc(r.text)}</div>`).join('')}</div>` : ''}
       <label class="nb-lbl" style="margin-top:14px">Write back</label><div style="display:flex;gap:6px"><input class="nb-in" data-nb-rep placeholder="Your answer goes back to ${esc(mine ? 'everyone on it' : n.from)}…"><button type="button" class="nb-btn pri" data-nb-repgo>➤</button></div></div>`;
     const foot = `${mine || owner() ? '<button type="button" class="nb-btn" data-nb-edit>✏️ Change</button>' : ''}<span class="sp"></span>
@@ -706,7 +780,7 @@ var NB = window.NB || (window.NB = {});
           <div class="pa"><button type="button" class="nb-btn pri sm" data-fs-open>Open it</button><button type="button" class="nb-btn sm" data-fs-snz>💤 Later</button></div></div>`
         : `<div class="nb-fs" data-fs="${n.id}" style="left:${x}px;top:${y}px;transform:rotate(${((i % 3) - 1) * 1.2}deg)"><div class="nb-stk nb-${n.color || 'y'}">
           <span class="drag" title="Drag me">⠿⠿</span><div class="bar"><button type="button" data-fs-min title="Make it small">–</button></div>
-          <div style="height:16px"></div>${n.color === 'r' ? '<span class="nb-urg">URGENT</span>' : ''}<div class="nb-from">From ${esc(n.from)} · ${esc(when(n.at))}</div>
+          <div style="height:16px"></div>${kindTag(n)}<div class="nb-from">From ${esc(n.from)} · ${esc(when(n.at))}</div>
           <div class="nb-txt" data-fs-open title="Open it">${esc(n.text)}</div>
           ${(n.files || []).length ? `<span style="font-size:11px;margin-top:4px">📎 ${n.files.length} attached · <a href="#" data-fs-open>open</a></span>` : ''}
           ${n.jobName ? `<span class="nb-job" ${n.jobId ? 'data-fs-job style="cursor:pointer"' : ''}>📁 ${esc(n.jobName)}</span>` : ''}
