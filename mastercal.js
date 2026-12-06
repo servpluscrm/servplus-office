@@ -118,9 +118,9 @@ function mcGridHtml(page) {
   });
   const btns = MC_CATS.map(c => `<button class="mc-cb ${on[c.key] ? '' : 'off'}" data-mc-cat="${c.key}"><span class="mc-tick">✓</span><i style="background:${c.color}"></i>${esc(c.label)}</button>`).join('')
     + (MC_CATS.some(c => !on[c.key]) ? `<button class="mc-cb mc-all" data-mc-all="1">Show all</button>` : '');
-  return `<div class="mc-head"><span class="mc-ttl">📅 Master calendar</span><span class="mc-nav"><button class="btn sm" data-mc-mon="-1" title="Month before">‹</button><b>${roll ? 'This week + 4 weeks' : first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b><button class="btn sm" data-mc-mon="1" title="Next month">›</button>${roll ? '' : '<button class="btn sm" data-mc-mon="0">This week</button>'}</span></div>
+  return `<div class="mc-head"><span class="mc-ttl">📅 Master calendar</span><button class="btn sm mc-focus-btn" data-action="calFocus" title="One subject a day, shown beside each day name">✏️ Focus days</button><span class="mc-nav"><button class="btn sm" data-mc-mon="-1" title="Month before">‹</button><b>${roll ? 'This week + 4 weeks' : first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b><button class="btn sm" data-mc-mon="1" title="Next month">›</button>${roll ? '' : '<button class="btn sm" data-mc-mon="0">This week</button>'}</span></div>
     <div class="mc-cbs">${btns}</div>
-    <div class="mc-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map(d => `<div class="mc-dn">${d}</div>`).join('')}${cells.join('')}</div>
+    <div class="mc-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d, i) => { const f = typeof focusOf === 'function' ? focusOf(i + 1) : ''; return `<div class="mc-dn"><b>${d}</b>${f ? `<span class="mc-dn-f" title="Focus: ${esc(f)}">🎯 ${esc(f)}</span>` : ''}</div>`; }).join('')}${cells.join('')}</div>
     <div class="small muted" style="margin-top:8px">Click a tile to open it. Drag a tile to another day to change its date. Click a day to see everything on it.</div>`;
 }
 function mcHtml(page, extra = '') {

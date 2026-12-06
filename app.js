@@ -270,7 +270,6 @@ function shrinkPhoto(file, max = 500) {
 // ---------- Menu ----------
 const PAGES = [
   ['dashboard', '🏠', 'Dashboard'],
-  ['workday', '📅', 'Calendar'],
   // the four kinds of employee request, in this order, where "Employee Requests" was (owner 2026-12-03: that tab is gone)
   ['purchasing', '🛒', 'Purchase Requests'],
   ['shop', '🔧', 'Equipment'],
@@ -374,6 +373,8 @@ const views = {};
 function route() { return (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'dashboard'; }
 function render() {
   if (!db) return;
+  // The Calendar page was removed 2026-12-05 (the master calendar is on the Dashboard); old links land there
+  if (route() === 'workday') { history.replaceState(null, '', '#/dashboard'); }
   const r = route();
   if (typeof apMoreSweep === 'function') apMoreSweep();
   const v = views[r] || views.soon;

@@ -1664,3 +1664,13 @@ button.md-hu:hover { background: #fde68a; }
 .md-td:hover .md-x { opacity: 1; }
 .md-add { display: flex; gap: 6px; margin-top: 8px; }
 .md-add input { flex: 1; height: 32px; font-size: 13px; }
+
+/* 🎯 Focus days on the master calendar's day names + My day (owner 2026-12-05, the Calendar page was removed) */
+.mc-dn { display: flex; align-items: baseline; justify-content: center; gap: 6px; min-width: 0; }
+.mc-dn b { font-weight: 700; color: var(--muted); flex: none; }
+.mc-dn-f { color: #6d28d9; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mc-focus-btn { margin-left: auto; }
+.mc-focus-btn + .mc-nav { margin-left: 0; }
+.md-sec-row { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 6px; }
+.md-sec-row .md-sec { margin: 0; flex: none; }
+.md-focus { margin-left: auto; font-size: 12px; font-weight: 600; color: #6d28d9; background: #f3e8ff; border: 0; border-radius: 999px; padding: 2px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

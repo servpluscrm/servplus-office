@@ -190,7 +190,7 @@ function ctInvolved(c) {
     .map(d => { const day = d.at ? ymd(new Date(d.at)) : ''; return { title: esc(d.title || d.name || 'Document'), sub: d.kind === 'email' ? 'Email' : 'Document', day, sort: day, open: () => docOpen(d.id) }; }));
   // 📅 Calendar items
   add('events', '📅', 'Calendar', (db.events || []).filter(e => ctHit(T, e.text))
-    .map(e => ({ title: esc(e.text), sub: e.done ? '✓ Done' : '', day: e.date, sort: e.date, open: () => { document.getElementById('ctFile')?.remove(); location.hash = '#/workday'; } })));
+    .map(e => ({ title: esc(e.text), sub: e.done ? '✓ Done' : '', day: e.date, sort: e.date, open: () => { document.getElementById('ctFile')?.remove(); location.hash = '#/dashboard'; } })));
   // 🌴 Time off (employees) + 🙋 employee requests
   add('timeoff', '🌴', 'Time off & backups', (db.timeOff || []).filter(t => ctHit(T, t.who, t.backup, t.note))
     .map(t => ({ title: `${esc(t.who)} · ${fmtDay(t.from)} – ${fmtDay(t.to)}`, sub: ctHit(T, t.who) ? 'Time off' : 'Backup', day: t.from, sort: t.from, open: () => { document.getElementById('ctFile')?.remove(); location.hash = '#/calendar'; } })));

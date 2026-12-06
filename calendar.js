@@ -174,9 +174,9 @@ Object.assign(actions, {
     const order = [1, 2, 3, 4, 5];   // weekdays only (no weekend columns any more)
     const names = { 0: 'Sunday', 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday' };
     const vals = Object.fromEntries(order.map(d => ['d' + d, focusOf(d)]));
+    // One window: its Save is the check (owner's rule, one window per action)
     const v = await form('🎯 Focus days', order.map(d => ({ name: 'd' + d, label: names[d], hint: d === 1 ? 'One subject a day, so the rest can wait for its day. Leave empty for none.' : '' })), vals);
     if (!v) return;
-    if (!(await sure('Save the focus days?', order.map(d => `${names[d]}: <b>${esc(v['d' + d] || '—')}</b>`)))) return;
     order.forEach(d => { db.settings.focus[d] = v['d' + d]; }); await saveDb(); render(); toast('✓ Saved');
   }
 });

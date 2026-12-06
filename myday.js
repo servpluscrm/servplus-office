@@ -41,7 +41,7 @@ function mdHtml() {
   const todos = mdTodos().filter(x => !x.doneAt || ymd(x.doneAt) === today()).sort((a, b) => !!a.doneAt - !!b.doneAt || a.at - b.at);
   return `<div class="card md-card" data-lay="My day" data-lay-def="3">
     <div class="md-head"><h2>☀️ My day</h2><span class="muted small">${dayOf(day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span></div>
-    <div class="md-sec">✨ Heads up</div>
+    <div class="md-sec-row"><div class="md-sec">✨ Heads up</div>${(() => { const f = typeof focusOf === 'function' ? focusOf(dayOf(day).getDay()) : ''; return f ? `<button class="md-focus" data-action="calFocus" title="Today’s focus · click to change the focus days">🎯 Today’s focus: ${esc(f)}</button>` : ''; })()}</div>
     ${shown.map(hRow).join('')}${heads.length > 4 ? `<button class="md-link" data-md-more>${mdShowAll ? 'Show less' : `Show ${heads.length - 4} more`}</button>` : ''}
     ${aiHtml}${!heads.length && !ai ? '<div class="md-empty">✓ Nothing slipping right now.</div>' : ''}
     <button class="md-link" data-md-ai>${ai ? '↻ Ask AI again' : '✨ Ask AI what I might be missing'}</button><div class="md-aimsg small muted" id="mdAiMsg"></div>
