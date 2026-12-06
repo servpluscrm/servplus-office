@@ -28,7 +28,9 @@ var NB = window.NB || (window.NB = {});
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
   const me = () => String(H()?.me?.() || '').trim();
   const owner = () => !!H()?.isOwner?.();
-  const notes = () => (H()?.list?.() || []).filter(n => n && !n.deleted);
+  const allNotes = () => (H()?.list?.() || []).filter(n => n && !n.deleted);
+  // the weekly meeting notepads (meet: true) live only in the right-hand panel, never in the tabs / pop-ups / counts
+  const notes = () => allNotes().filter(n => !n.meet);
   const people = () => H()?.people?.() || [];
   const deptsOf = name => (people().find(p => same(p.name, name))?.depts) || [];
   const inTargets = (t, name) => !!name && (t || []).some(x => x.p ? same(x.p, name) : (x.d === 'Everyone' || deptsOf(name).includes(x.d)));
@@ -100,6 +102,26 @@ var NB = window.NB || (window.NB = {});
   .nb-pw0{width:28px;height:28px;border-radius:4px;flex-shrink:0;background:repeating-linear-gradient(#fff 0 6px,#bcd3ee 6px 7px);border-top:6px solid #0d3a66}
   .nb-row b{font-size:13.5px;display:block}.nb-row small{color:#6b7280;font-size:12px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60vw}
   .nb-row .t{margin-left:auto;font-size:11px;color:#8a94a6;white-space:nowrap;text-align:right}
+  /* page = tiles on the left, the weekly meeting notepad on the right */
+  .nb-cols{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:26px;align-items:start}
+  .nb-meet{position:sticky;top:12px;display:flex;flex-direction:column;height:calc(100dvh - 300px);min-height:380px;background:#fffbea;border-radius:4px 4px 8px 8px;box-shadow:0 6px 18px #0002,4px 4px 0 #e9dcb4;overflow:hidden}
+  .nb-meet .mh{background:#b9a172;color:#3b2f17;display:flex;align-items:center;gap:6px;padding:10px 8px 12px;position:relative}
+  .nb-meet .mh::after{content:"";position:absolute;left:0;right:0;bottom:-6px;height:8px;background:radial-gradient(circle at 8px 0,#b9a172 5px,transparent 6px) 0 0/18px 8px repeat-x}
+  .nb-meet .mt{flex:1;text-align:center;min-width:0}.nb-meet .mt b{display:block;font-size:15px}.nb-meet .mt small{font-size:12px;color:#5a4a26}
+  .nb-meet .mar{width:34px;height:34px;border-radius:50%;border:0;background:#ffffff55;font-size:22px;line-height:1;font-weight:800;cursor:pointer;color:#3b2f17;padding:0 0 3px}
+  .nb-meet .mar:hover{background:#ffffff88}
+  .nb-meet .mnow{margin:12px auto 0;border:1px solid #d9c99c;background:#fff;border-radius:14px;padding:3px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:#6b5420}
+  .nb-meet .mp{flex:1;overflow:auto;padding:14px 14px 10px 46px;background:repeating-linear-gradient(#fffbea 0 27px,#d6e4f5 27px 28px);background-position:0 10px;background-attachment:local;position:relative;font-size:13.5px;line-height:28px}
+  .nb-meet .mp::before{content:"";position:absolute;left:36px;top:0;bottom:0;width:1px;background:#f3a6a6;min-height:100%}
+  .nb-meet .me{margin-bottom:2px}
+  .nb-meet .mw{font-size:11.5px;color:#7b8798;display:flex;align-items:center;gap:4px}.nb-meet .mw b{color:#1f5fa8;font-size:12.5px}
+  .nb-meet .mx{white-space:pre-wrap;word-break:break-word;font-family:"Segoe Print","Segoe UI",sans-serif;font-size:13px;color:#1d2433}
+  .nb-meet .mdel{margin-left:auto;border:0;background:none;color:#b0b8c4;cursor:pointer;font-size:12px;padding:0 2px}
+  .nb-meet .mdel:hover{color:#b91c1c}
+  .nb-meet .mempty{color:#8a94a6;font-size:13px}
+  .nb-meet .ma{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #eadfbf;background:#fff8dc;align-items:flex-end}
+  .nb-meet .ma textarea{flex:1;border:1px solid #d9c99c;border-radius:10px;padding:9px 11px;font:inherit;font-size:13.5px;min-height:42px;max-height:140px;resize:none;box-sizing:border-box;background:#fff}
+  @media (max-width:1000px){.nb-cols{grid-template-columns:1fr}.nb-meet{position:static;height:auto;max-height:70dvh;min-height:320px;order:-1}}
   /* windows */
   .nb-ov{position:fixed;inset:0;background:#0b1a2b88;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:14px}
   .nb-win{background:#fff;border-radius:14px;box-shadow:0 20px 60px #0006;width:min(620px,100%);max-height:calc(100dvh - 28px);display:flex;flex-direction:column;overflow:hidden;color:#1d2433;font-size:14px}
@@ -237,7 +259,7 @@ var NB = window.NB || (window.NB = {});
   const st = { tab: 'mine', q: '' };
   const match = n => { const q = st.q.trim().toLowerCase(); if (!q) return true;
     return [n.text, n.title, n.from, n.jobName, tLabel(n.to), tLabel(n.writers), ...(n.entries || []).map(e => e.text + ' ' + e.by), ...(n.replies || []).map(r => r.text + ' ' + r.by)].join(' ').toLowerCase().includes(q); };
-  const pageSig = () => JSON.stringify([me(), notes().map(n => [n.id, n.edited, (n.entries || []).length, Object.keys(n.done || {}).length, Object.keys(n.reviewed || {}).length]), people().length]);
+  const pageSig = () => JSON.stringify([me(), allNotes().map(n => [n.id, n.edited, (n.entries || []).length, Object.keys(n.done || {}).length, Object.keys(n.reviewed || {}).length]), people().length]);
   const newest = (a, b) => String(b.edited || b.at).localeCompare(String(a.edited || a.at));
   NB.pageHtml = () => {
     css();
@@ -269,24 +291,89 @@ var NB = window.NB || (window.NB = {});
       <button type="button" class="nb-btn" data-nb-new="pad">📝 New notepad</button><button type="button" class="nb-btn pri" data-nb-new="sticky">＋ Sticky note</button>
       <button type="button" class="nb-btn" data-nb-people title="People and departments">⚙</button></div>
       <div class="nb-sub">${tabs.map(([k, l, c]) => `<button type="button" class="${st.tab === k ? 'on' : ''}" data-nb-tab="${k}">${l}${c ? `<i>${c}</i>` : ''}</button>`).join('')}</div>
+      <div class="nb-cols"><div class="nb-main">
       ${me() ? "" : `<div class="nb-banner pass" style="margin:0 0 14px">👤 Pick your name so your notes reach you.<span class="sp"></span>${H().pickMe ? `<button type="button" class="nb-btn pri sm" data-nb-pickme>Pick my name</button>` : ""}</div>`}
-      <div data-nb-body>${body}</div></div>`;
+      <div data-nb-body>${body}</div></div>${meetHtml()}</div></div>`;
   };
+
+  // ---------- 🗓 Weekly meeting notes (owner 2026-12-06): one notepad per week (Monday – Sunday) that always sits on the
+  // right of the page in both CRMs. Anyone writes a line; everyone sees it with the writer's name. ‹ › = other weeks.
+  // Saved as a normal notepad, id nbp_meet_<Monday YYYY-MM-DD>, meet: true (made on the first line written that week).
+  const weekStart = off => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + off * 7); return d; };
+  const dKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const meetId = off => 'nbp_meet_' + dKey(weekStart(off));
+  const md = d => d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  st.week = 0;
+  function meetHtml() {
+    const s = weekStart(st.week), e = new Date(s); e.setDate(s.getDate() + 6);
+    const n = allNotes().find(x => x.id === meetId(st.week)), ents = n?.entries || [];
+    const lbl = st.week === 0 ? 'This week' : st.week === -1 ? 'Last week' : st.week === 1 ? 'Next week' : st.week < 0 ? `${-st.week} weeks ago` : `In ${st.week} weeks`;
+    const stamp = at => { const d = new Date(at); return d.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' }) + ' · ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+    return `<aside class="nb-meet"><div class="mh"><button type="button" class="mar" data-nb-wk="-1" title="Week before">‹</button>
+      <div class="mt"><b>🗓 Weekly meeting notes</b><small>${lbl} · ${md(s)} – ${md(e)}</small></div>
+      <button type="button" class="mar" data-nb-wk="1" title="Week after">›</button></div>
+      ${st.week ? '<button type="button" class="mnow" data-nb-wk="0">↺ Back to this week</button>' : ''}
+      <div class="mp" data-nb-mp>${ents.length ? ents.map(x => `<div class="me"><div class="mw"><b>${esc(x.by)}</b> · ${esc(stamp(x.at))}${same(x.by, me()) || owner() ? `<button type="button" class="mdel" data-nb-mdel="${x.id}" title="Take it out">✕</button>` : ''}</div><div class="mx">${esc(x.text)}</div></div>`).join('')
+        : `<div class="mempty">Nothing written for this week yet.</div>`}</div>
+      ${me() ? `<div class="ma"><textarea data-nb-meetin rows="1" placeholder="Write a note for the meeting…"></textarea><button type="button" class="nb-send" data-nb-meetgo title="Add it">➤</button></div>`
+        : '<div class="ma mempty">Pick your name to write here.</div>'}</aside>`;
+  }
+  async function meetAdd(ta) {
+    const text = ta.value.trim(); if (!text) return;
+    const id = meetId(st.week), s = weekStart(st.week);
+    let n = (H().list() || []).find(x => x.id === id);
+    if (!n) n = { id, kind: 'pad', meet: true, title: 'Weekly meeting notes · week of ' + md(s), from: me(), at: s.toISOString(), color: 'y', writers: [{ d: 'Everyone' }], entries: [], reviewed: {}, done: {} };
+    n.deleted = false;
+    n.entries = [...(n.entries || []), { id: nid('e'), by: me(), at: new Date().toISOString(), text, files: [] }];
+    ta.value = '';
+    try { await put(n); } catch (e) { ta.value = text; H().toast('⚠ Not saved: ' + (e.message || e)); return; }
+    const box = document.querySelector('.nb-meet [data-nb-meetin]'); box?.focus();
+  }
+  async function meetDel(eid) {
+    if (!(await H().ask({ title: 'Take this note out?', html: '<p>It goes away for everyone.</p>', yes: '🗑 Take it out', no: 'Go back', danger: true }))) return;
+    const n = (H().list() || []).find(x => x.id === meetId(st.week)); if (!n) return;
+    n.entries = (n.entries || []).filter(e => e.id !== eid);
+    await put(n);
+  }
+  const meetBottom = root => { const p = root.querySelector('[data-nb-mp]'); if (p) p.scrollTop = p.scrollHeight; };
   NB.wirePage = root => {
     root = root || document;
     const box = root.querySelector('.nb'); if (!box || box._nb) return; box._nb = 1;
     box.addEventListener('click', e => {
       if (e.target.closest('[data-nb-pickme]')) { Promise.resolve(H().pickMe()).then(() => { lastSig = ''; redrawPage(); draw(); }); return; }
+      const wk = e.target.closest('[data-nb-wk]');
+      if (wk) { st.week = +wk.dataset.nbWk === 0 ? 0 : st.week + +wk.dataset.nbWk; redrawPage(); return; }
+      if (e.target.closest('[data-nb-meetgo]')) { meetAdd(box.querySelector('[data-nb-meetin]')); return; }
+      const md0 = e.target.closest('[data-nb-mdel]'); if (md0) { meetDel(md0.dataset.nbMdel); return; }
       const t = e.target.closest('[data-nb-tab],[data-nb-new],[data-nb-open],[data-nb-people]'); if (!t) return;
       if (t.dataset.nbTab) { st.tab = t.dataset.nbTab; redrawPage(); }
       else if (t.dataset.nbNew) compose(t.dataset.nbNew);
       else if (t.dataset.nbOpen) openNote(t.dataset.nbOpen);
       else if ('nbPeople' in t.dataset) peopleWin();
     });
+    const mi = box.querySelector('[data-nb-meetin]');
+    if (mi) {
+      const grow = () => { mi.style.height = 'auto'; mi.style.height = Math.min(140, mi.scrollHeight) + 'px'; };
+      mi.addEventListener('input', grow);
+      mi.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !H().phone?.()) { e.preventDefault(); meetAdd(mi); } });
+    }
+    meetBottom(box);
     const q = box.querySelector('[data-nb-q]');
     q?.addEventListener('input', () => { st.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { redrawPage(); const n = document.querySelector('.nb [data-nb-q]'); n?.focus(); n?.setSelectionRange(n.value.length, n.value.length); }, 250); });
   };
-  function redrawPage() { const b = document.querySelector('.nb'); if (!b) return; const host = b.parentNode; const tmp = document.createElement('div'); tmp.innerHTML = NB.pageHtml(); host.replaceChild(tmp.firstElementChild, b); NB.wirePage(host); }
+  function redrawPage() {
+    const b = document.querySelector('.nb'); if (!b) return; const host = b.parentNode;
+    // keep what is being typed in the meeting box, and where the meeting paper was scrolled to
+    const oi = b.querySelector('[data-nb-meetin]'), op = b.querySelector('[data-nb-mp]');
+    const typed = oi?.value || '', focused = oi && document.activeElement === oi, wk = b.querySelector('.nb-meet small')?.textContent;
+    const atEnd = !op || op.scrollTop + op.clientHeight >= op.scrollHeight - 8, top = op?.scrollTop || 0;
+    const tmp = document.createElement('div'); tmp.innerHTML = NB.pageHtml(); host.replaceChild(tmp.firstElementChild, b); NB.wirePage(host);
+    const ni = host.querySelector('.nb [data-nb-meetin]'), np = host.querySelector('.nb [data-nb-mp]');
+    const sameWk = wk === host.querySelector('.nb-meet small')?.textContent;
+    if (ni && typed && sameWk) { ni.value = typed; ni.dispatchEvent(new Event('input')); }
+    if (ni && focused) { ni.focus(); ni.setSelectionRange(ni.value.length, ni.value.length); }
+    if (np && !atEnd && sameWk) np.scrollTop = top;
+  }
 
   // ---------- windows ----------
   const stack = [];   // ‹ goes back ONE window
