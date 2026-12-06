@@ -276,11 +276,10 @@ const PAGES = [
   ['vehicles', '🚚', 'Trucks/Cars'],
   ['calendar', '🏖️', 'Time Off'],
   ['bills', '🧾', 'Bills'],
-  ['dispatch', '🌙', 'Dispatch Updates'],
   ['stats', '📊', 'Company Stats'],
   ['insurance', '🛡️', 'Insurance & Licenses'],
   ['resources', '📚', 'Company Resources'],
-  ['meetings', '🗣️', 'Company Meetings'],
+  ['notebook', '📒', 'Office Notebook'],   // owner 2026-12-06: replaces Dispatch Updates + Company Meetings (notebook.js)
   ['contacts', '👤', 'Contacts'],
   ['vault', '🗄️', 'Vault'],
   ['management', '⚙️', 'Settings']
@@ -289,6 +288,7 @@ const PAGES = [
 // Smart Scan is only in the top bar now). The menu lights up the parent while one of them is open.
 const NAV_PARENT = { passwords: 'vault', employees: 'vault' };
 function navCount(page) {
+  if (page === 'notebook') return typeof NB === 'object' && NB.count ? NB.count() : 0;
   if (page === 'approvals') return pendingApprovals().length;
   if (page === 'purchasing') return db.purchases.filter(p => purShop(p) && p.status === 'pending').length;
   if (page === 'bills') return db.bills.filter(b => !b.paidAt && daysUntil(b.due) <= 7).length;
