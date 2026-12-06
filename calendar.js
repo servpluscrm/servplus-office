@@ -56,12 +56,15 @@ function weekHtml() {
   // Monday first
   const t = today(), d0 = dayOf(t); const back = (d0.getDay() + 6) % 7;
   const mon = addDays(t, -back + calWeek * 7);
-  const days = [...Array(7)].map((_, i) => addDays(mon, i));
-  const label = `${fmtDay(days[0])} – ${fmtDay(days[6], true)}`;
+  // Monday – Friday only (owner 2026-12-05: she doesn't work weekends); Friday also lists that Saturday + Sunday, tagged
+  const days = [...Array(5)].map((_, i) => addDays(mon, i));
+  const label = `${fmtDay(days[0])} – ${fmtDay(days[4], true)}`;
+  const items5 = d => dayOf(d).getDay() !== 5 ? dayItems(d)
+    : dayItems(d).concat(...[1, 2].map(n => dayItems(addDays(d, n)).map(i => ({ ...i, text: (n === 1 ? 'Sat · ' : 'Sun · ') + i.text }))));
   return `<div class="card cal-card">${cardHead('🗓', 'My week', `<span class="cal-nav"><button class="btn sm" data-action="calWeek" data-n="-1">‹</button><button class="btn sm" data-action="calWeek" data-n="0">This week</button><button class="btn sm" data-action="calWeek" data-n="1">›</button></span><span class="muted small">${label}</span><button class="btn sm" style="margin-left:auto" data-action="calFocus">✏️ Focus days</button>`)}
     <div class="cal-week">${days.map(d => {
-      const dow = dayOf(d).getDay(), items = dayItems(d), f = focusOf(dow);
-      return `<div class="cal-day ${d === t ? 'today' : ''} ${d < t ? 'past' : ''}">
+      const dow = dayOf(d).getDay(), items = items5(d), f = focusOf(dow);
+      return `<div class="cal-day ${d === t ? 'today' : ''} ${d < t && !(dow === 5 && addDays(d, 2) >= t) ? 'past' : ''}">
         <div class="cal-dh"><b>${DOW[dow]}</b> <span>${fmtDay(d)}</span>${d === t ? '<span class="pill grn">Today</span>' : ''}</div>
         ${f ? `<div class="cal-focus">🎯 ${esc(f)}</div>` : ''}
         <div class="cal-list">${items.map(i => calItemHtml(i)).join('') || '<div class="muted small">Nothing due</div>'}</div>
@@ -168,7 +171,7 @@ Object.assign(actions, {
     Object.assign(e, v); await saveDb(); render(); toast('✓ Saved');
   },
   calFocus: async () => {
-    const order = [1, 2, 3, 4, 5, 6, 0];
+    const order = [1, 2, 3, 4, 5];   // weekdays only (no weekend columns any more)
     const names = { 0: 'Sunday', 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday' };
     const vals = Object.fromEntries(order.map(d => ['d' + d, focusOf(d)]));
     const v = await form('🎯 Focus days', order.map(d => ({ name: 'd' + d, label: names[d], hint: d === 1 ? 'One subject a day, so the rest can wait for its day. Leave empty for none.' : '' })), vals);

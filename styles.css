@@ -311,7 +311,7 @@ body.hp-off .hp-open { display: block; }
 
 /* 🗓 Week + month on My Workday */
 .cal-nav { display: inline-flex; gap: 4px; }
-.cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.cal-week { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .cal-day { background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; min-height: 210px; min-width: 0; }
 .cal-day.today { border: 2px solid var(--brand); background: #fff; }
 .cal-day.past { opacity: .65; }
@@ -1602,7 +1602,7 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .mc-cb.off .mc-tick { background: #fff; border: 1.5px solid #cbd5e1; color: transparent; }
 .mc-cb i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .mc-cb.mc-all { color: var(--brand); font-weight: 600; }
-.mc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.mc-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .mc-dn { font-size: 12px; color: var(--muted); text-align: center; }
 .mc-cell { min-height: 96px; border: 1px solid var(--line); border-radius: 8px; padding: 5px; background: #fff; display: flex; flex-direction: column; gap: 3px; min-width: 0; cursor: pointer; }
 .mc-cell.out { background: #fafbfc; }
@@ -1638,3 +1638,4 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 }
 .mc-cell { container-type: inline-size; }
 @container (max-width: 130px) { .mc-a, .mc-auto, .mc-bd { display: none; } }
+.mc-wk { font-style: normal; font-size: 9.5px; font-weight: 700; margin-right: 4px; padding: 0 4px; border-radius: 4px; background: #fff; color: #475569; }
