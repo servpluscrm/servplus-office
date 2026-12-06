@@ -180,12 +180,20 @@ function clGate(html) {
   return g;
 }
 function clGateOff() { document.body.classList.remove('cl-gate-on'); document.getElementById('clGate')?.remove(); }
+// A phone number signs in like ServPlus Dispatch: 5412233000 = 5412233000@servplus.crm (owner 2026-12-06, Kelika)
+function clLoginEmail(v) {
+  v = String(v || "").trim().toLowerCase();
+  if (v.includes("@")) return v;
+  let d = v.replace(/\D/g, "");
+  if (d.length === 11 && d[0] === "1") d = d.slice(1);
+  return d.length === 10 ? d + "@servplus.crm" : v;
+}
 function clSignInForm(msg = '', signup = false) {
   return new Promise(res => {
     const g = clGate(`<h3 style="margin:0 0 10px">${signup ? 'Make your login' : 'Sign in'}</h3>
       ${msg ? `<div class="cl-msg">${msg}</div>` : ''}
       <form autocomplete="on" class="cl-form">
-        <label>Email<input name="email" type="email" autocomplete="username" required></label>
+        <label>Email or phone number<input name="email" type="text" autocomplete="username" required></label>
         <label>Password<input name="pass" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" required minlength="${signup ? 10 : 1}"></label>
         ${signup ? '<label>Password again<input name="pass2" type="password" autocomplete="new-password" required></label>' : ''}
         <button class="btn pri" style="width:100%">${signup ? 'Make my login' : 'Sign in'}</button></form>
@@ -196,7 +204,7 @@ function clSignInForm(msg = '', signup = false) {
     fm.addEventListener('submit', e => {
       e.preventDefault();
       if (signup && fm.pass.value !== fm.pass2.value) return toast('The two passwords are not the same');
-      res({ email: fm.email.value.trim().toLowerCase(), pass: fm.pass.value, signup });
+      res({ email: clLoginEmail(fm.email.value), pass: fm.pass.value, signup });
     });
   });
 }
