@@ -28,9 +28,9 @@ var NB = window.NB || (window.NB = {});
   const kindRank = n => { const i = KINDS.findIndex(k => k.c === (n.color || 'y')); return i < 0 ? 9 : i; };
   const kindTag = n => { const k = KINDS.find(x => x.c === (n.color || 'y')); return k ? `<span class="nb-urg nb-kt-${k.c}">${k.t.toUpperCase()}</span>` : ''; };
   // who a sticky can go to, for now (owner 2026-12-06): Me, Deacon, Keith, Kelika, All Dispatch, All Office
-  const QUICK_TO = [{ l: 'Deacon', t: { p: 'Deacon' } }, { l: 'Keith', t: { p: 'Keith' } }, { l: 'Kelika', t: { p: 'Kelika' } }, { l: '👥 All Dispatch', t: { d: 'Dispatch' } }, { l: '👥 All Office', t: { d: 'Office' } }];
+  const QUICK_TO = [{ l: 'Deacon', t: { p: 'Deacon' } }, { l: 'Keith', t: { p: 'Keith' } }, { l: 'Kelika', t: { p: 'Kelika' } }, { l: 'Chris', t: { p: 'Chris Office' } }, { l: '👥 All Dispatch', t: { d: 'Dispatch' } }, { l: '👥 All Office', t: { d: 'Office' } }];
   // until Office / Dispatch are set in ⚙ People & departments, these are who is in them
-  const DEFAULT_DEPTS = [{ name: 'Deacon', depts: ['Dispatch'] }, { name: 'Keith', depts: ['Dispatch'] }, { name: 'Kelika', depts: ['Office'] }];
+  const DEFAULT_DEPTS = [{ name: 'Deacon', depts: ['Dispatch'] }, { name: 'Keith', depts: ['Dispatch'] }, { name: 'Kelika', depts: ['Office'] }, { name: 'Chris Office', depts: ['Office'] }];
   const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -42,7 +42,8 @@ var NB = window.NB || (window.NB = {});
   const notes = () => allNotes().filter(n => !n.meet);
   // "Keith" on a sticky reaches "Keith Smith" too (a one-word name = the first name)
   const first = s => String(s || '').trim().toLowerCase().split(/\s+/)[0];
-  const samePerson = (a, b) => same(a, b) || (!!first(a) && first(a) === first(b) && (!/\s/.test(String(a).trim()) || !/\s/.test(String(b).trim())));
+  // "ChrisOffice" and "Chris Office" are the same person (spaces ignored)
+  const samePerson = (a, b) => same(a, b) || same(String(a || '').replace(/\s+/g, ''), String(b || '').replace(/\s+/g, '')) || (!!first(a) && first(a) === first(b) && (!/\s/.test(String(a).trim()) || !/\s/.test(String(b).trim())));
   const people = () => {
     const l = H()?.people?.() || [];
     if (l.some(p => (p.depts || []).some(d => d === 'Office' || d === 'Dispatch'))) return l;
