@@ -1696,7 +1696,6 @@ button.md-hu:hover { background: #fde68a; }
 .mc-arw { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 20px; line-height: 1; cursor: pointer; color: var(--ink); }
 .mc-arw:hover { border-color: #94a3b8; }
 .mc-mt { font-size: 20px; font-weight: 600; min-width: 0; }
-.mc-view { margin-left: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
 .mc-grid { gap: 8px; }
 .mc-dn { background: #e9eff6; border: 1px solid #d6e0eb; border-radius: 8px; padding: 9px 8px; color: #1e293b; font-size: 15px; }
 .mc-dn b { color: #1e293b; font-weight: 700; }
@@ -1709,3 +1708,17 @@ button.md-hu:hover { background: #fde68a; }
 @media (max-width: 700px) { .mc-dn { font-size: 12px; padding: 6px 4px; } .mc-dn-f { display: none; } .mc-cell { min-height: 80px; } }
 .mc-dn { flex-wrap: wrap; row-gap: 3px; }
 .mc-dn-f { max-width: 100%; }
+/* Master calendar, 2026-12-06: dates in the middle of the top row; title, categories and day names stay put, only the days scroll */
+.mc-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.mc-hl { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mc-head .mc-nav2 { margin: 0; justify-self: center; }
+.mc-head .mc-hbtns { justify-self: end; }
+.mc-dns { margin-bottom: 8px; }
+.mc-card.lay-fixed .mc-top, .mc-card.lay-fixed .mc-days { scrollbar-gutter: stable; }
+.mc-card.lay-fixed .mc-top { overflow: hidden; }
+.mc-card.lay-fixed { display: flex; flex-direction: column; overflow: hidden; }
+.mc-card.lay-fixed > * { flex: none; }
+.mc-card.lay-fixed > .mc-in { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.mc-card.lay-fixed .mc-top { flex: none; }
+.mc-card.lay-fixed .mc-days { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 2px; }
+@media (max-width: 1100px) { .mc-head { grid-template-columns: 1fr auto; } .mc-head .mc-nav2 { grid-column: 1 / -1; grid-row: 2; } }

@@ -13,14 +13,14 @@ const MC_CATS = [
   { key: 'timeoff', label: 'Time Off', color: '#9333ea' },
   { key: 'equip', label: 'Equipment', color: '#0891b2' },
   { key: 'trucks', label: 'Trucks / Cars', color: '#64748b' },
-  { key: 'shop', label: 'Shop & Purchasing', color: '#ea580c' },
-  { key: 'gen', label: 'General events', color: '#2563eb' }
+  { key: 'shop', label: 'Purchase', color: '#ea580c' },
+  { key: 'gen', label: 'General', color: '#2563eb' }
 ];
 const MC_PAGE_CATS = { bills: ['bills'] };   // a department page opens on its own category; others = all
 let mcMonth = today().slice(0, 7);
 let mcState = { page: '', on: null };
 let mcLastRoute = '';
-let mcView = 'roll';   // 'roll' = this week + the next 4 weeks, 'month' = the whole month (the View drop-down)
+let mcView = 'roll';   // always 'roll' = this week + the next 4 weeks (the View drop-down was removed 2026-12-06)
 // No emojis on the calendar (owner 2026-12-05): tile words are shown without them
 const mcPlain = s => String(s || '').replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]️?/gu, '').replace(/\s{2,}/g, ' ').trim();
 const mcReg = new Map(); let mcN = 0;
@@ -127,12 +127,15 @@ function mcGridHtml(page) {
   const md = d => dayOf(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const title = roll ? `${md(days[0])} – ${md(days[days.length - 1])}, ${dayOf(days[days.length - 1]).getFullYear()}` : first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const cal = '<svg class="mc-ico" viewBox="0 0 24 24" width="26" height="26"><rect x="3" y="5" width="18" height="16" rx="3" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/><path d="M3 10h18" stroke="#2563eb" stroke-width="1.6"/><path d="M8 3v4M16 3v4" stroke="#2563eb" stroke-width="1.8" stroke-linecap="round"/><g fill="#2563eb"><rect x="6.5" y="12.5" width="2.5" height="2.2" rx=".5"/><rect x="10.75" y="12.5" width="2.5" height="2.2" rx=".5"/><rect x="15" y="12.5" width="2.5" height="2.2" rx=".5"/><rect x="6.5" y="16.2" width="2.5" height="2.2" rx=".5"/><rect x="10.75" y="16.2" width="2.5" height="2.2" rx=".5"/></g></svg>';
-  return `<div class="mc-head">${cal}<span class="mc-ttl">Master calendar</span><span class="mc-hbtns"><button class="btn sm" data-action="calFocus" title="One subject a day, shown beside each day name">Focus days</button><button class="btn pri mc-addev" data-mc-addev="1">+ Add event</button></span></div>
+  // Owner 2026-12-06: the dates sit in the middle of the top row (no View drop-down), and everything down to the day
+  // names stays put while only the days scroll (.mc-top / .mc-days)
+  return `<div class="mc-top"><div class="mc-head"><span class="mc-hl">${cal}<span class="mc-ttl">Master calendar</span></span>
+      <span class="mc-nav2"><button class="mc-arw" data-mc-mon="-1" title="Month before">‹</button><b class="mc-mt">${title}</b><button class="mc-arw" data-mc-mon="1" title="Next month">›</button>${mcMonth !== t.slice(0, 7) ? '<button class="btn sm" data-mc-mon="0">Today</button>' : ''}</span>
+      <span class="mc-hbtns"><button class="btn sm" data-action="calFocus" title="One subject a day, shown beside each day name">Focus days</button><button class="btn pri mc-addev" data-mc-addev="1">+ Add event</button></span></div>
     <div class="mc-cbs">${btns}</div>
-    <div class="mc-nav2"><button class="mc-arw" data-mc-mon="-1" title="Month before">‹</button><b class="mc-mt">${title}</b><button class="mc-arw" data-mc-mon="1" title="Next month">›</button>${mcMonth !== t.slice(0, 7) ? '<button class="btn sm" data-mc-mon="0">Today</button>' : ''}
-      <select class="mc-view" data-mc-view title="What the calendar shows"><option value="roll" ${mcView === 'roll' ? 'selected' : ''}>This week + 4 weeks</option><option value="month" ${mcView === 'month' ? 'selected' : ''}>Month</option></select></div>
-    <div class="mc-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d, i) => { const f = typeof focusOf === 'function' ? focusOf(i + 1) : ''; return `<div class="mc-dn"><b>${d}</b>${f ? `<span class="mc-dn-f" title="Focus: ${esc(f)}">${esc(f)}</span>` : ''}</div>`; }).join('')}${cells.join('')}</div>
-    <div class="small muted" style="margin-top:8px">Click a tile to open it. Drag a tile to another day to change its date. Click a day to see everything on it.</div>`;
+    <div class="mc-grid mc-dns">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d, i) => { const f = typeof focusOf === 'function' ? focusOf(i + 1) : ''; return `<div class="mc-dn"><b>${d}</b>${f ? `<span class="mc-dn-f" title="Focus: ${esc(f)}">${esc(f)}</span>` : ''}</div>`; }).join('')}</div></div>
+    <div class="mc-days"><div class="mc-grid">${cells.join('')}</div>
+    <div class="small muted" style="margin-top:8px">Click a tile to open it. Drag a tile to another day to change its date. Click a day to see everything on it.</div></div>`;
 }
 function mcHtml(page, extra = '') {
   if (mcOn(page).bills) billStatsLoad();
@@ -257,9 +260,3 @@ async function mcMove(it, nd) {
   toast('✓ Moved to ' + fmtDay(nd, true));
 }
 
-// The View drop-down: this week + 4 weeks, or the whole month (back to "this week + 4 weeks" each time a page opens)
-document.addEventListener('change', e => {
-  const s = e.target.closest?.('[data-mc-view]'); if (!s) return;
-  mcView = s.value; if (mcView === 'roll') mcMonth = today().slice(0, 7);
-  return route() === 'bills' ? render() : mcRedraw();
-});
