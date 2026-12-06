@@ -1,0 +1,220 @@
+/* 📅 Master calendar (owner 2026-12-05, picked Option 1 "buttons across the top", from a "Company Calendar" picture):
+   ONE calendar for the whole office. Every department keeps its own records; the calendar only SHOWS their dates
+   ("enter it once, manage it in its department, show it everywhere it matters"). Nothing is stored for it.
+   - Category buttons (tick = shown): Bills, Insurance & Licenses, Time Off, Equipment, Trucks / Cars, Shop & Purchasing,
+     General events. Dashboard + Calendar page open with all ticked, the Bills page with only Bills (not remembered).
+   - A tile click = its record as a window over the calendar. Drag a tile to another day = its real date changes
+     (one window asks; a monthly bill / weekly reminder asks "Just this one" / "This and every one after").
+   - The green "+$X in" (money collected that day in the ServPlus CRM) shows while Bills is ticked. */
+
+const MC_CATS = [
+  { key: 'bills', label: 'Bills', color: '#16a34a' },
+  { key: 'ins', label: 'Insurance & Licenses', color: '#d97706' },
+  { key: 'timeoff', label: 'Time Off', color: '#9333ea' },
+  { key: 'equip', label: 'Equipment', color: '#0891b2' },
+  { key: 'trucks', label: 'Trucks / Cars', color: '#64748b' },
+  { key: 'shop', label: 'Shop & Purchasing', color: '#ea580c' },
+  { key: 'gen', label: 'General events', color: '#2563eb' }
+];
+const MC_PAGE_CATS = { bills: ['bills'] };   // a department page opens on its own category; others = all
+let mcMonth = today().slice(0, 7);
+let mcState = { page: '', on: null };
+let mcLastRoute = '';
+const mcReg = new Map(); let mcN = 0;
+
+// Every draw of a new page starts the buttons over (not remembered)
+const _mcNav = drawNav;
+drawNav = function (r) { if (r !== mcLastRoute) { mcLastRoute = r; mcState = { page: '', on: null }; } return _mcNav.apply(this, arguments); };
+
+function mcOn(page) {
+  if (mcState.page !== page || !mcState.on) {
+    const only = MC_PAGE_CATS[page];
+    mcState = { page, on: Object.fromEntries(MC_CATS.map(c => [c.key, !only || only.includes(c.key)])) };
+  }
+  return mcState.on;
+}
+const mcCat = k => MC_CATS.find(c => c.key === k);
+
+// Everything on the days shown: { day: [item] }. item = { cat, text, amt, cls, attrs, mv, rep, day }
+function mcMap(days) {
+  const map = {}, t0 = today(), add = (day, it) => { (map[day] ||= []).push({ ...it, day }); };
+  const inRange = new Set(days);
+  // Bills (real + expected monthly ones) for each month the grid touches
+  [...new Set(days.map(d => d.slice(0, 7)))].forEach(ym => billsInMonth(ym).forEach(x => {
+    if (!inRange.has(x.d)) return;
+    const b = x.b, a = billGhostAmt(x), late = !b.paidAt && !x.ghost && x.d < t0;
+    add(x.d, { cat: 'bills', text: (b.paidAt && !x.ghost ? '✓ ' : '') + b.vendor, amt: a == null ? '—' : billShort(a), dot: billCat(b).color, auto: b.payHow === 'auto',
+      cls: x.ghost ? 'ghost' : b.paidAt ? 'paid' : late ? 'late' : '', attrs: `data-bl-open="${b.id}"`,
+      tip: x.ghost ? 'Expected (monthly). Move the real bill to change the day.' : '',
+      mv: x.ghost || b.paidAt ? null : { k: 'bill', id: b.id }, rep: b.repeat === 'monthly' });
+  }));
+  for (const day of days) {
+    db.renewals.filter(r => r.expires === day).forEach(r => add(day, { cat: 'ins', text: `${r.name} expires`, cls: day < t0 ? 'late' : '', attrs: `data-action="rnOpen" data-id="${r.id}"`, mv: { k: 'field', list: 'renewals', id: r.id, f: 'expires' } }));
+    (db.events || []).filter(e => e.date === day).forEach(e => add(day, { cat: 'gen', text: e.text, cls: e.done ? 'paid' : '', attrs: `data-action="calEvent" data-id="${e.id}"`, mv: { k: 'field', list: 'events', id: e.id, f: 'date' } }));
+    db.approvals.forEach(a => {
+      if (a.status === 'later' && a.laterDate === day) add(day, { cat: 'gen', text: `Owner: ${a.title}`, attrs: `data-action="apReview" data-id="${a.id}"`, mv: { k: 'field', list: 'approvals', id: a.id, f: 'laterDate' } });
+      if (a.status === 'more' && a.moreDate === day) add(day, { cat: 'gen', text: `Owner: ${a.title}`, attrs: `data-action="apReview" data-id="${a.id}"`, mv: { k: 'field', list: 'approvals', id: a.id, f: 'moreDate' } });
+    });
+    db.purchases.filter(p => p.status === 'ordered' && (p.eta || p.delivery) === day).forEach(p => {
+      const f = p.eta ? 'eta' : 'delivery';
+      if (p.equipId) add(day, { cat: 'equip', text: `Part for ${p.equipment || 'a machine'}: ${p.item}`, attrs: `data-action="eqOpen" data-id="${p.equipId}"`, mv: { k: 'field', list: 'purchases', id: p.id, f } });
+      else add(day, { cat: 'shop', text: `Delivery: ${p.item}`, attrs: `data-action="purOpen" data-id="${p.id}"`, mv: { k: 'field', list: 'purchases', id: p.id, f } });
+    });
+    calRulesOn(day).forEach(r => add(day, { cat: r.k === 'dispatch' ? 'gen' : 'shop', text: r.text, cls: 'rule', attrs: `data-action="calRule" data-k="${r.k}" data-day="${r.orig}"`, mv: { k: 'rule', rk: r.k, orig: r.orig }, rep: true }));
+    if (typeof tfCalItems === 'function') tfCalItems(day).forEach(i => add(day, { cat: 'trucks', text: i.text, cls: i.cls === 'late' && day < t0 ? 'late' : '', attrs: `data-action="${i.act}"`,
+      mv: i.mv ? { k: 'obj', o: i.mv[0], f: i.mv[1] } : null, tip: i.mv ? '' : 'Change this date in the truck file (✏️ Edit on the service).' }));
+  }
+  // Time off: one tile on every day off
+  db.timeOff.filter(t => t.from && t.to).forEach(t => {
+    for (let d = t.from, n = 0; d <= t.to && n < 120; d = addDays(d, 1), n++) if (inRange.has(d))
+      add(d, { cat: 'timeoff', text: `${/\boff\b/i.test(t.who || '') ? t.who : (t.who || 'Someone') + ' off'}${t.kind && t.kind !== 'Vacation' ? ' · ' + t.kind : ''}`, attrs: `data-action="toView" data-id="${t.id}"`, mv: { k: 'timeoff', id: t.id } });
+  });
+  return map;
+}
+
+function mcChip(it, big) {
+  const c = mcCat(it.cat), id = ++mcN; mcReg.set(String(id), it);
+  const tip = `${it.text}${it.amt ? ' · ' + it.amt : ''} · ${c.label}${it.tip ? '\n' + it.tip : it.mv ? '\nDrag it to another day to move it.' : ''}`;
+  return `<div class="mc-chip ${it.cls || ''}${big ? ' big' : ''}" ${it.attrs} ${it.mv && !big ? `draggable="true" data-mv="${id}"` : ''} style="--c:${c.color}" title="${esc(tip)}">
+    ${it.dot ? `<i class="mc-bd" style="background:${it.dot}"></i>` : ''}<span class="mc-n">${esc(it.text)}${it.auto ? '<em class="mc-auto">auto</em>' : ''}</span>${it.amt ? `<span class="mc-a">${esc(it.amt)}</span>` : ''}</div>`;
+}
+
+function mcGridHtml(page) {
+  const on = mcOn(page), t = today();
+  const [y, m] = mcMonth.split('-').map(Number);
+  const first = new Date(y, m - 1, 1), start = new Date(first); start.setDate(1 - first.getDay());
+  const days = [];
+  for (let i = 0; i < 42; i++) { const d = new Date(start); d.setDate(start.getDate() + i); if (i >= 35 && d.getMonth() !== m - 1) break; days.push(ymd(d)); }
+  if (mcN > 5000) { mcReg.clear(); mcN = 0; }
+  const map = mcMap(days);
+  const order = Object.fromEntries(MC_CATS.map((c, i) => [c.key, i]));
+  const cells = days.map(day => {
+    const out = dayOf(day).getMonth() !== m - 1;
+    const list = (map[day] || []).filter(it => on[it.cat]).sort((a, b) => order[a.cat] - order[b.cat]);
+    const inn = !out && on.bills ? billInFor(day) : null;
+    return `<div class="mc-cell ${out ? 'out' : ''} ${day === t ? 'today' : ''}" data-mc-day="${day}">
+      <div class="mc-dh"><span class="mc-d">${dayOf(day).getDate()}</span><button class="mc-add" data-mc-add="${day}" title="Add something on ${fmtDay(day)}">+</button></div>
+      ${list.slice(0, 4).map(it => mcChip(it)).join('')}${list.length > 4 ? `<button class="mc-more" data-mc-dayopen="${day}">+${list.length - 4} more</button>` : ''}
+      ${inn ? `<div class="mc-inm" title="Collected in the ServPlus CRM that day">+${billShort(inn)} in</div>` : ''}</div>`;
+  });
+  const btns = MC_CATS.map(c => `<button class="mc-cb ${on[c.key] ? '' : 'off'}" data-mc-cat="${c.key}"><span class="mc-tick">✓</span><i style="background:${c.color}"></i>${esc(c.label)}</button>`).join('')
+    + (MC_CATS.some(c => !on[c.key]) ? `<button class="mc-cb mc-all" data-mc-all="1">Show all</button>` : '');
+  return `<div class="mc-head"><span class="mc-ttl">📅 Master calendar</span><span class="mc-nav"><button class="btn sm" data-mc-mon="-1" title="Month before">‹</button><b>${first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b><button class="btn sm" data-mc-mon="1" title="Next month">›</button>${mcMonth !== t.slice(0, 7) ? '<button class="btn sm" data-mc-mon="0">This month</button>' : ''}</span></div>
+    <div class="mc-cbs">${btns}</div>
+    <div class="mc-grid">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="mc-dn">${d}</div>`).join('')}${cells.join('')}</div>
+    <div class="small muted" style="margin-top:8px">Click a tile to open it. Drag a tile to another day to change its date. Click a day to see everything on it.</div>`;
+}
+function mcHtml(page, extra = '') {
+  if (mcOn(page).bills) billStatsLoad();
+  return `<div class="card mc-card" data-lay="Master calendar" data-lay-def="12" data-mc-page="${page}"><div class="mc-in">${mcGridHtml(page)}</div>${extra}</div>`;
+}
+function mcRedraw() { document.querySelectorAll('.mc-card').forEach(c => { const i = c.querySelector('.mc-in'); if (i) i.innerHTML = mcGridHtml(c.dataset.mcPage); }); }
+
+// ---------- Where it shows ----------
+// Dashboard: all categories
+const _mcDash = views.dashboard.html;
+views.dashboard.html = function () { return _mcDash.apply(this, arguments) + mcHtml('dashboard'); };
+// Calendar page: replaces the old month box (the week stays above it)
+monthHtml = function () { return `<div style="margin-top:16px">${mcHtml('workday')}</div>`; };
+// Bills page: the same calendar with only Bills ticked + the black totals bar
+billCalHtml = function () { blMonth = mcMonth; return mcHtml('bills', billTotBarHtml()); };
+function billTotBarHtml() {
+  const [y, m] = blMonth.split('-').map(Number), first = new Date(y, m - 1, 1);
+  const items = billsInMonth(blMonth), tot = {}, cnt = {};
+  items.forEach(x => { const a = billGhostAmt(x), k = x.b.cat || ''; if (a) tot[k] = (tot[k] || 0) + a; cnt[k] = (cnt[k] || 0) + 1; });
+  const cats = [...billCats(), BILL_NONE].filter(c => cnt[c.key]);
+  let coll = null;
+  if (typeof stData !== 'undefined' && stData?.jobs) coll = stNums(null, first, new Date(y, m, 1)).collected;
+  return `<div class="bl-totbar">${cats.map(c => `<div><span><i style="background:${c.color}"></i>${cnt[c.key]} ${esc(c.label)}</span><b>${money(tot[c.key] || 0)}</b></div>`).join('')}
+    <div class="bl-tot-all"><span>All bills</span><b>${money(Object.values(tot).reduce((a, b) => a + b, 0))}</b></div>
+    <div class="bl-tot-in"><span>Collected (money in)</span><b>${coll != null ? money(coll) : window.officeCloud?.invoke && !stErr ? '…' : '—'}</b></div></div>`;
+}
+
+// ---------- Buttons, days, + ----------
+async function mcDayOpen(day) {
+  const page = mcState.page || mcLastRoute, on = mcOn(page);
+  const list = (mcMap([day])[day] || []).filter(it => on[it.cat]);
+  const inn = on.bills ? billInFor(day) : null;
+  const r = await ask(dayOf(day).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }),
+    `<div class="mc-daylist">${list.map(it => mcChip(it, true)).join('') || '<div class="muted">Nothing on this day.</div>'}</div>${inn ? `<div class="mc-inm" style="margin-top:10px">+${money(inn)} collected that day</div>` : ''}`,
+    [{ label: 'Close', value: null }, { label: '+ Add a bill', value: 'bill' }, { label: '+ Add to calendar', cls: 'pri', value: 'add' }]);
+  if (r === 'bill') billNew({ due: day }); else if (r === 'add') calAddTo(day);
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('.modal .mc-chip')) { setTimeout(() => t.closest('.modal-bg')?.remove(), 0); return; }
+  const cat = t.closest('[data-mc-cat]');
+  if (cat) { const on = mcOn(cat.closest('.mc-card')?.dataset.mcPage || ''); on[cat.dataset.mcCat] = !on[cat.dataset.mcCat]; return mcRedraw(); }
+  if (t.closest('[data-mc-all]')) { const on = mcOn(t.closest('.mc-card')?.dataset.mcPage || ''); MC_CATS.forEach(c => { on[c.key] = true; }); return mcRedraw(); }
+  const mon = t.closest('[data-mc-mon]');
+  if (mon) {
+    const n = +mon.dataset.mcMon;
+    if (!n) mcMonth = today().slice(0, 7); else { const d = dayOf(mcMonth + '-01'); d.setMonth(d.getMonth() + n); mcMonth = ymd(d).slice(0, 7); }
+    return route() === 'bills' ? render() : mcRedraw();
+  }
+  const add = t.closest('[data-mc-add]');
+  if (add) { const day = add.dataset.mcAdd; return route() === 'bills' ? billNew({ due: day }) : calAddTo(day); }
+  const more = t.closest('[data-mc-dayopen]');
+  if (more) return mcDayOpen(more.dataset.mcDayopen);
+  if (t.closest('.mc-chip, button, a')) return;
+  const cell = t.closest('.mc-cell');
+  if (cell && !cell.closest('.modal')) mcDayOpen(cell.dataset.mcDay);
+});
+
+// ---------- Drag a tile = change its date ----------
+let mcDrag = null;
+document.addEventListener('dragstart', e => {
+  const c = e.target.closest?.('.mc-chip[data-mv]'); if (!c) return;
+  mcDrag = mcReg.get(c.dataset.mv) || null; if (!mcDrag) return;
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', mcDrag.text);
+  setTimeout(() => c.classList.add('mc-dragging'), 0);
+});
+document.addEventListener('dragend', () => { mcDrag = null; document.querySelectorAll('.mc-dragging, .mc-cell.over').forEach(x => x.classList.remove('mc-dragging', 'over')); });
+document.addEventListener('dragover', e => {
+  const cell = mcDrag && e.target.closest?.('.mc-cell'); if (!cell) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('.mc-cell.over').forEach(x => x !== cell && x.classList.remove('over')); cell.classList.add('over');
+});
+document.addEventListener('drop', e => {
+  const cell = mcDrag && e.target.closest?.('.mc-cell'); if (!cell) return;
+  e.preventDefault(); const it = mcDrag; mcDrag = null; cell.classList.remove('over');
+  mcMove(it, cell.dataset.mcDay);
+});
+
+const mcNice = d => dayOf(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+async function mcMove(it, nd) {
+  if (!nd || nd === it.day) return;
+  const mv = it.mv, c = mcCat(it.cat);
+  let line = `<b>${esc(it.text)}</b> · ${esc(c.label)}`, when = `${mcNice(it.day)} → <b>${mcNice(nd)}</b>`;
+  let t = null;
+  if (mv.k === 'timeoff') {
+    t = byId(db.timeOff, mv.id); if (!t) return;
+    const dd = Math.round((dayOf(nd) - dayOf(it.day)) / 86400000);
+    when = `${toRange(t)} → <b>${toRange({ from: addDays(t.from, dd), to: addDays(t.to, dd) })}</b>`;
+    mv.dd = dd;
+  }
+  const html = `<ul class="ask-list"><li>${line}</li><li>${when}</li>${it.rep ? `<li class="small muted">${mv.k === 'rule' ? 'This happens every week.' : 'This bill comes every month.'}</li>` : ''}</ul>`;
+  const btns = it.rep
+    ? [{ label: 'Go back', value: null }, { label: mv.k === 'rule' ? 'Just this week' : 'Just this month', value: 'one' }, { label: mv.k === 'rule' ? 'Every week from now on' : 'This and every month after', cls: 'pri', value: 'all' }]
+    : [{ label: 'Go back', value: null }, { label: 'Move it', cls: 'pri', value: 'one' }];
+  const r = await ask('Move this to another day?', html, btns);
+  if (!r) return;
+  if (mv.k === 'bill') {
+    const b = byId(db.bills, mv.id); if (!b) return;
+    if (r === 'one' && it.rep) b.usual ||= b.due; else delete b.usual;
+    b.due = nd;
+  } else if (mv.k === 'field') {
+    const x = byId(db[mv.list] || [], mv.id); if (!x) return; x[mv.f] = nd;
+  } else if (mv.k === 'obj') {
+    if (!mv.o) return; mv.o[mv.f] = nd;
+  } else if (mv.k === 'timeoff') {
+    t.from = addDays(t.from, mv.dd); t.to = addDays(t.to, mv.dd);
+  } else if (mv.k === 'rule') {
+    const s = db.settings;
+    if (r === 'one') { s.calRuleMoves ||= {}; s.calRuleMoves[mv.rk + '|' + mv.orig] = nd; }
+    else { s.calRuleDow ||= {}; s.calRuleDow[mv.rk] = dayOf(nd).getDay(); Object.keys(s.calRuleMoves || {}).forEach(k => { if (k.startsWith(mv.rk + '|') && k.split('|')[1] >= it.day) delete s.calRuleMoves[k]; }); }
+  }
+  await saveDb(); render(); if (typeof billRedrawWins === 'function') billRedrawWins();
+  if (mv.k === 'timeoff' && typeof toLinkPush === 'function') toLinkPush();
+  toast('✓ Moved to ' + fmtDay(nd, true));
+}

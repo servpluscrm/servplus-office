@@ -16,6 +16,20 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 let calWeek = 0;    // weeks from this one
 let calMonth = 0;   // months from this one
 
+// Weekly reminders. Their weekday can be moved on the master calendar (db.settings.calRuleDow = { k: weekday }),
+// or one week only (db.settings.calRuleMoves = { 'k|usual day': new day }).
+const CAL_RULES = [
+  { k: 'shop', dow: 5, ico: '🛒', text: 'Purchasing day' },
+  { k: 'breakfast', dow: 5, ico: '🥐', text: 'Friday meeting breakfast' },
+  { k: 'redbull', dow: 4, ico: '🥤', text: 'Red Bulls for Friday' },
+  { k: 'dispatch', dow: 0, ico: '🌙', text: 'After-hours dispatch' }
+];
+function calRulesOn(day) {
+  const s = db.settings, moves = s.calRuleMoves || {}, dow = dayOf(day).getDay(), out = [];
+  CAL_RULES.forEach(r => { if ((s.calRuleDow?.[r.k] ?? r.dow) === dow && !moves[r.k + '|' + day]) out.push({ ...r, orig: day }); });
+  Object.entries(moves).forEach(([key, nd]) => { if (nd !== day) return; const [k, orig] = key.split('|'), r = CAL_RULES.find(x => x.k === k); if (r) out.push({ ...r, orig }); });
+  return out;
+}
 function focusOf(dow) { db.settings.focus ||= { ...FOCUS_DEFAULT }; return db.settings.focus[dow] ?? ''; }
 
 // Everything on one day: { ico, text, cls, act }
@@ -28,9 +42,7 @@ function dayItems(day) {
   db.approvals.filter(a => a.status === 'later' && a.laterDate === day).forEach(a => out.push({ ico: '🕒', text: `Owner: ${a.title}`, cls: 'bill', act: `apReview" data-id="${a.id}` }));
   db.approvals.filter(a => a.status === 'more' && a.moreDate === day).forEach(a => out.push({ ico: '🕒', text: `Owner: ${a.title}`, cls: 'bill', act: `apReview" data-id="${a.id}` }));
   db.purchases.filter(p => !p.equipId && (p.eta || p.delivery) === day && p.status === 'ordered').forEach(p => out.push({ ico: '📦', text: `Delivery: ${p.item}`, cls: '', act: `purOpen" data-id="${p.id}` }));
-  if (dow === 5) out.push({ ico: '🛒', text: 'Purchasing day', cls: 'rule', act: `calRule" data-k="shop" data-day="${day}` }, { ico: '🥐', text: 'Friday meeting breakfast', cls: 'rule', act: `calRule" data-k="breakfast" data-day="${day}` });
-  if (dow === 4) out.push({ ico: '🥤', text: 'Red Bulls for Friday', cls: 'rule', act: `calRule" data-k="redbull" data-day="${day}` });
-  if (dow === 0) out.push({ ico: '🌙', text: 'After-hours dispatch', cls: 'rule', act: `calRule" data-k="dispatch" data-day="${day}` });
+  calRulesOn(day).forEach(r => out.push({ ico: r.ico, text: r.text, cls: 'rule', act: `calRule" data-k="${r.k}" data-day="${r.orig}` }));
   if (typeof tfCalItems === 'function') out.push(...tfCalItems(day));
   if (typeof eqCalItems === 'function') out.push(...eqCalItems(day));
   return out;

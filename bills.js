@@ -36,12 +36,14 @@ let blMonth = today().slice(0, 7);   // the month the calendar shows
 function billsInMonth(ym) {
   const out = db.bills.filter(b => b.due && b.due.slice(0, 7) === ym).map(b => ({ b, d: b.due }));
   db.bills.filter(b => b.repeat === 'monthly' && !b.paidAt && b.due && b.due.slice(0, 7) < ym).forEach(b => {
-    let d = b.due, n = 0;
+    let d = billNextDue(b), n = 0;   // a monthly bill moved "just this month" goes back to its usual day
     while (d.slice(0, 7) < ym && n++ < 24) d = nextMonth(d);
     if (d.slice(0, 7) === ym) out.push({ b, d, ghost: true });
   });
   return out.sort((x, y) => x.d.localeCompare(y.d) || x.b.vendor.localeCompare(y.b.vendor));
 }
+// The next month's due date: from the usual day when this month's bill was moved on the calendar (b.usual)
+function billNextDue(b) { return nextMonth(b.usual || b.due); }
 const billGhostAmt = x => (x.ghost && x.b.varies ? null : billAmt(x.b));
 
 // Money collected that day in the ServPlus CRM (null while the numbers aren't loaded)
@@ -248,10 +250,10 @@ async function billPay(id) {
   if (!v) return;
   const amt = v.amount != null && v.amount !== '' ? v.amount : billAmt(b);
   const lines = [`${esc(b.vendor)} · ${amt == null ? '—' : money(amt)}`];
-  if (b.repeat === 'monthly') lines.push(`Next month's bill will be added (due ${fmtDay(nextMonth(b.due), true)}${b.varies ? ', amount empty until it comes in' : ''}).`);
+  if (b.repeat === 'monthly') lines.push(`Next month's bill will be added (due ${fmtDay(billNextDue(b), true)}${b.varies ? ', amount empty until it comes in' : ''}).`);
   if (!(await sure('Mark this bill paid?', lines, 'Yes, paid'))) return;
   Object.assign(b, v, { paidAt: Date.now(), paidBy: window.officeCloud?.name?.() || '' });
-  if (b.repeat === 'monthly') db.bills.push({ id: uid(), vendor: b.vendor, what: b.what, cat: b.cat, amount: b.varies ? '' : b.amount, varies: b.varies, payHow: b.payHow, payCard: b.payCard, website: b.website, due: nextMonth(b.due), repeat: 'monthly', note: b.note, at: Date.now() });
+  if (b.repeat === 'monthly') db.bills.push({ id: uid(), vendor: b.vendor, what: b.what, cat: b.cat, amount: b.varies ? '' : b.amount, varies: b.varies, payHow: b.payHow, payCard: b.payCard, website: b.website, due: billNextDue(b), repeat: 'monthly', note: b.note, at: Date.now() });
   await saveDb(); render(); billRedrawWins(); toast('✓ Paid');
 }
 
