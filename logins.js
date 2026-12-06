@@ -9,13 +9,15 @@ const lgShow = e => { const m = String(e || '').match(/^(\d{10})@servplus\.crm$/
 
 function lgCardHtml() {
   if (!window.officeCloud || !lgOwner()) return '';
-  const rows = LG.list ? LG.list.map(s => `<tr><td><b>${esc(s.name || '—')}</b></td><td>${esc(lgShow(s.email))}</td>
-      <td class="small muted">${s.hasLogin ? (s.lastSignIn ? 'Last signed in ' + new Date(s.lastSignIn).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never signed in yet') : '⚠ No password yet: Edit and pick one'}${s.mfa ? ' · 🔐 2-step' : ''}</td>
-      <td style="white-space:nowrap;text-align:right"><button class="btn sm" data-lg="edit" data-email="${esc(s.email)}">✏️ Edit</button>${s.email.toLowerCase() === String(window.officeCloud.me()).toLowerCase() ? '' : ` <button class="btn sm red" data-lg="del" data-email="${esc(s.email)}">Remove</button>`}</td></tr>`).join('')
-    : `<tr><td colspan="4" class="muted">${LG.err ? '⚠ ' + esc(LG.err) : 'Loading…'}</td></tr>`;
+  // Stacked rows (owner 2026-12-06: the table spilled out of the narrow Settings column)
+  const rows = LG.list ? LG.list.map(s => `<div class="lg-row">
+      <div class="lg-who"><b>${esc(s.name || '—')}</b><span>${esc(lgShow(s.email))}</span>
+        <small class="${s.hasLogin ? 'muted' : 'lg-need'}">${s.hasLogin ? (s.lastSignIn ? 'Last signed in ' + new Date(s.lastSignIn).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never signed in yet') : '⚠ No password yet: Edit and pick one'}${s.mfa ? ' · 🔐 2-step' : ''}</small></div>
+      <div class="lg-acts"><button class="btn sm" data-lg="edit" data-email="${esc(s.email)}">✏️ Edit</button>${s.email.toLowerCase() === String(window.officeCloud.me()).toLowerCase() ? '' : `<button class="btn sm red" data-lg="del" data-email="${esc(s.email)}">Remove</button>`}</div></div>`).join('')
+    : `<div class="muted">${LG.err ? '⚠ ' + esc(LG.err) : 'Loading…'}</div>`;
   return `<div class="card" id="lgCard">${cardHead('👥', 'Logins')}
     <div class="muted small" style="margin-bottom:8px">Who can open the Office CRM. A login can be a phone number (the same one they use for ServPlus Dispatch) or an email.</div>
-    <table class="tbl" style="width:100%">${rows}</table>
+    <div class="lg-list">${rows}</div>
     <button class="btn" style="margin-top:10px" data-lg="add">+ Add a person</button></div>`;
 }
 async function lgLoad() {
