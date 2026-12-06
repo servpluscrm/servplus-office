@@ -15,7 +15,7 @@ function lgCardHtml() {
         <small class="${s.hasLogin ? 'muted' : 'lg-need'}">${s.hasLogin ? (s.lastSignIn ? 'Last signed in ' + new Date(s.lastSignIn).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never signed in yet') : '⚠ No password yet: Edit and pick one'}${s.mfa ? ' · 🔐 2-step' : ''}</small></div>
       <div class="lg-acts"><button class="btn sm" data-lg="edit" data-email="${esc(s.email)}">✏️ Edit</button>${s.email.toLowerCase() === String(window.officeCloud.me()).toLowerCase() ? '' : `<button class="btn sm red" data-lg="del" data-email="${esc(s.email)}">Remove</button>`}</div></div>`).join('')
     : `<div class="muted">${LG.err ? '⚠ ' + esc(LG.err) : 'Loading…'}</div>`;
-  return `<div class="card" id="lgCard">${cardHead('👥', 'Logins')}
+  return `<div class="card" id="lgCard" data-lay-def="5">${cardHead('👥', 'Logins')}
     <div class="muted small" style="margin-bottom:8px">Who can open the Office CRM. A login can be a phone number (the same one they use for ServPlus Dispatch) or an email.</div>
     <div class="lg-list">${rows}</div>
     <button class="btn" style="margin-top:10px" data-lg="add">+ Add a person</button></div>`;
@@ -25,7 +25,11 @@ async function lgLoad() {
   const r = await window.officeCloud.invoke('office-logins', { action: 'list' });
   if (r?.error) { LG.err = /not found|404|Failed to send/i.test(r.error) ? 'The office-logins helper isn’t set up on Supabase yet.' : r.error; LG.list = null; }
   else { LG.err = ''; LG.list = r.staff || []; }
-  const c = document.getElementById('lgCard'); if (c) c.outerHTML = lgCardHtml();
+  // only the inside: the box keeps the size and place the Settings page gave it (layout.js)
+  const c = document.getElementById('lgCard'); if (!c) return;
+  const t = document.createElement('div'); t.innerHTML = lgCardHtml();
+  const grip = [...c.children].filter(x => /lay-/.test(x.className));   // the move / resize handles layout.js added
+  c.innerHTML = t.firstElementChild.innerHTML; grip.forEach(x => c.appendChild(x));
 }
 async function lgEdit(email) {
   const s = email ? LG.list?.find(x => x.email === email) : null;
