@@ -1674,3 +1674,6 @@ button.md-hu:hover { background: #fde68a; }
 .md-sec-row { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 6px; }
 .md-sec-row .md-sec { margin: 0; flex: none; }
 .md-focus { margin-left: auto; font-size: 12px; font-weight: 600; color: #6d28d9; background: #f3e8ff; border: 0; border-radius: 999px; padding: 2px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* ⏰ Pay later / Buy later (later.js) */
+.later-box { background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+.later-box div { margin-top: 3px; color: #78350f; }
