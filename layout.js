@@ -130,6 +130,20 @@ document.addEventListener('pointerdown', e => {
         if (Math.abs(dy) > Math.abs(dx)) st.col[card.dataset.lay] = +el.dataset.layAt || 0; else delete st.col[card.dataset.lay];
         layCols(lay, st); layStack(lay);
       }
+    } else if (!el && document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.lay') === lay) {
+      // Empty space (owner 2026-12-05: the gap beside the master calendar): the box goes in the columns under the
+      // pointer, at that height (after the last box that starts above the pointer)
+      const lr = lay.getBoundingClientRect(), colW = (lr.width - (LAY_COLS - 1) * LAY_GAP) / LAY_COLS;
+      const s = Math.min(LAY_COLS, +(String(card.style.gridColumn).match(/span (\d+)/)?.[1] || 4));
+      const col = Math.max(0, Math.min(LAY_COLS - s, Math.floor((ev.clientX - lr.left) / (colW + LAY_GAP)) - Math.floor(s / 2)));
+      const boxes = [...lay.children].filter(c => c !== card && c.classList.contains('lay-box'));
+      const after = boxes.filter(c => c.getBoundingClientRect().top <= ev.clientY).pop();
+      const sig = 'gap' + col + (after?.dataset.lay || '');
+      if (sig !== last) {
+        last = sig; lay.insertBefore(card, after ? after.nextSibling : lay.firstChild);
+        const st = layStore(route(), true); st.col ||= {}; st.col[card.dataset.lay] = col;
+        layCols(lay, st); layStack(lay);
+      }
     }
     clearInterval(scrollT);
     if (ev.clientY < 70) scrollT = setInterval(() => scrollBy(0, -14), 16);
