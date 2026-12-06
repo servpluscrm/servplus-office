@@ -25,6 +25,8 @@ grant execute on function public.office_is_staff() to authenticated;
 drop policy if exists "staff read staff" on public.office_staff;
 create policy "staff read staff" on public.office_staff for select to authenticated using (public.office_is_staff());
 grant select on public.office_staff to authenticated;
+-- the Logins card (Edge Function office-logins, owner 2026-12-06) adds / renames / removes people with the server key
+grant select, insert, update, delete on public.office_staff to service_role;
 
 -- ---------- The CRM's data: one row per bill, purchase, contact…; one row per setting ----------
 -- key = "bills|<id>" for a list item, "k:settings" for everything else. Removed = deleted true (never erased).
