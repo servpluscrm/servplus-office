@@ -401,7 +401,7 @@ views.dashboard = {
   html() {
     return `<div class="grid g-top">${budgetCard()}${approvalsCard()}</div>
       <div class="grid">${queueCard()}</div>
-      <div class="grid g-bot">${billsCard()}${spendCard()}${dispatchCard()}</div>`;
+      <div class="grid g-bot">${billsCard()}${spendCard()}</div>`;
   }
 };
 function budgetCard() {
