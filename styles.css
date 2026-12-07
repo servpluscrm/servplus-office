@@ -1734,3 +1734,4 @@ button.md-hu:hover { background: #fde68a; }
 .lg-acts { display: flex; gap: 6px; flex: none; }
 /* 🗒️ Dashboard sticky note: the box around it is see-through, the post-it inside is the look */
 .card.nb-wcard{background:none;box-shadow:none;border:0;padding:14px 6px 8px;overflow:visible}
+.mn-boxes { grid-template-columns: repeat(3, minmax(0, 1fr)); }

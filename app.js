@@ -399,10 +399,32 @@ function cardHead(ico, title, extra = '', link = '') {
 // ---------- Dashboard ----------
 views.dashboard = {
   html() {
-    return `<div class="grid g-top">${budgetCard()}${approvalsCard()}</div>
-      <div class="grid g-bot">${spendCard()}</div>`;   // owner 2026-12-06: Purchase Request Queue + Bills taken off the Dashboard (still on their own pages)
+    return `<div class="grid g-top">${moneyCard()}${approvalsCard()}</div>`;   // owner 2026-12-06: one money box (moneyCard); Purchase Request Queue, Bills and "How much can we spend" taken off
   }
 };
+// 💵 This week's money (Dashboard, owner 2026-12-06, Option 1): ONE box instead of "This week's purchase budget" +
+// "How much can we spend this week". Only the Budgets setting (Settings → Budgets): Friday – Thursday, purchase requests
+// = purPct % of what was collected, equipment parts up to equipHigh a week. Spent = bought this week + still waiting.
+function moneyCard() {
+  const s = shopWeek(), e = equipWeek();
+  const head = cardHead('💵', 'This week’s money', `<span class="week-lbl">📅 Fri, ${fmtDay(s.from)} – Thu, ${fmtDay(s.to)}</span>`);
+  const spent = s.spent + s.pending + e.spent + e.pending;
+  const known = s.budget != null;
+  const shopLeft = known ? s.budget - s.spent - s.pending : null, eqLeft = e.high - e.spent - e.pending;
+  // each budget on its own: one over its limit never eats the other one's room
+  const can = known ? Math.max(0, shopLeft) + Math.max(0, eqLeft) : null, overBy = known ? Math.min(0, shopLeft) + Math.min(0, eqLeft) : 0, over = known && can === 0 && overBy < 0;
+  const box = (lbl, v, cls = '') => `<div class="bud-box ${cls}"><div class="lbl">${lbl}</div><div class="num">${v}</div></div>`;
+  const m = n => money(Math.round(Math.abs(n)));
+  return `<div class="card mn-card" data-lay="This week’s money">${head}
+    <div class="bud-boxes mn-boxes">
+      ${box('Collected', known ? m(s.collected) : '—')}
+      ${box('Spent', m(spent), 'b-pen')}
+      ${box(over ? 'Over by' : 'Can still spend', can == null ? '—' : m(over ? overBy : can), can == null ? '' : over ? 'b-over' : 'b-left')}
+    </div>
+    <div class="small muted" style="margin-top:8px">${known
+      ? `🛒 Purchases ${shopLeft < 0 ? `<b class="sp-red">${m(shopLeft)} over</b> the ${m(s.budget)} (${s.pct}%)` : `<b>${m(shopLeft)}</b> left of ${m(s.budget)} (${s.pct}%)`} · 🔧 Equipment parts ${eqLeft < 0 ? `<b class="sp-red">${m(eqLeft)} over</b> the ${m(e.high)}` : `<b>${m(eqLeft)}</b> left of ${m(e.high)}`}`
+      : (window.officeCloud ? '⏳ Loading this week’s collected money from ServPlus Dispatch…' : 'Collected shows once you’re signed in online (it reads ServPlus Dispatch).')}</div></div>`;
+}
 function budgetCard() {
   const w = shopWeek();
   const head = cardHead('🛒', 'This week’s purchase budget', `<span class="week-lbl">📅 Fri, ${fmtDay(w.from)} – Thu, ${fmtDay(w.to)}</span>`);
