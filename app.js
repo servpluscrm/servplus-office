@@ -269,17 +269,17 @@ function shrinkPhoto(file, max = 500) {
 
 // ---------- Menu ----------
 const PAGES = [
+  // Menu order (owner 2026-12-06)
   ['dashboard', '🏠', 'Dashboard'],
-  // the four kinds of employee request, in this order, where "Employee Requests" was (owner 2026-12-03: that tab is gone)
   ['purchasing', '🛒', 'Purchase Requests'],
   ['shop', '🔧', 'Equipment'],
+  ['bills', '🧾', 'Bills'],
+  ['insurance', '🛡️', 'Insurance & Licenses'],
   ['vehicles', '🚚', 'Trucks/Cars'],
   ['calendar', '🏖️', 'Time Off'],
-  ['bills', '🧾', 'Bills'],
   ['stats', '📊', 'Company Stats'],
-  ['insurance', '🛡️', 'Insurance & Licenses'],
-  ['resources', '📚', 'Company Resources'],
   ['notebook', '📒', 'Office Notebook'],   // owner 2026-12-06: replaces Dispatch Updates + Company Meetings (notebook.js)
+  ['resources', '📚', 'Company Resources'],
   ['contacts', '👤', 'Contacts'],
   ['vault', '🗄️', 'Vault'],
   ['management', '⚙️', 'Settings']
