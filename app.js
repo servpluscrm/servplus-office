@@ -330,11 +330,22 @@ function purCollected(from, to) {
   const a = dayOf(from), b = dayOf(to); b.setDate(b.getDate() + 1);
   try { return stMaster(a, b).collected || 0; } catch { return null; }
 }
+// Other money out that comes out of the same 15% (owner 2026-12-06: "15% covers purchase requests and jobsite receipts,
+// bills, and truck repairs"; payroll is NOT in it): jobsite receipts by their date, bills by the day they were marked paid,
+// truck / car work by its day with the cost saved. One week = Friday – Thursday (from / to are YYYY-MM-DD).
+function shopOther(from, to) {
+  const inW = d => !!d && d >= from && d <= to, n = v => Number(v) || 0;
+  const receipts = (db.receipts || []).filter(r => !r.sample && inW(r.date)).reduce((a, r) => a + n(r.amount), 0);
+  const bills = (db.bills || []).filter(b => !b.sample && b.paidAt && inW(ymd(b.paidAt))).reduce((a, b) => a + n(b.amount), 0);
+  let trucks = 0;
+  if (typeof tfWork === 'function') (db.trucks || []).filter(t => !t.sample).forEach(t => { try { tfWork(t).forEach(w => { if (inW(w.day)) trucks += n(w.cost); }); } catch { /* a truck with odd data: skip it */ } });
+  return { receipts, bills, trucks, total: receipts + bills + trucks };
+}
 function shopWeek(s = today()) {
-  const w = purWeekBase(s, purShop);
+  const w = purWeekBase(s, purShop), o = shopOther(w.from, w.to);
   const pct = Number(db.settings.purPct) || 0, collected = purCollected(w.from, w.to);
   const budget = collected == null ? null : Math.round(collected * pct) / 100;
-  return { ...w, pct, collected, budget, left: budget == null ? null : budget - w.spent - w.pending };
+  return { ...w, other: o, pct, collected, budget, left: budget == null ? null : budget - w.spent - w.pending - o.total };
 }
 function equipWeek(s = today()) {
   const w = purWeekBase(s, p => !purShop(p));
@@ -405,17 +416,18 @@ views.dashboard = {
 };
 // 💵 Two money boxes on the Dashboard (owner 2026-12-06: "an exact replica for the equipment parts budget… separate them"),
 // both from the Budgets setting, Friday – Thursday. Spent = bought this week + still waiting (pending / owner / approved).
-// 🛒 Purchases: Collected · Spent · Can still spend (purPct % of collected). 🔧 Equipment parts: Budget · Spent · Can still spend (up to equipHigh).
+// 💵 Spending: Collected · Spent (purchase requests + jobsite receipts + bills paid + truck repairs, NOT payroll) · Can still spend (purPct % of collected). 🔧 Equipment parts: Budget · Spent · Can still spend (up to equipHigh).
 const mnBox = (lbl, v, cls = '') => `<div class="bud-box ${cls}"><div class="lbl">${lbl}</div><div class="num">${v}</div></div>`;
 const mnM = n => money(Math.round(Math.abs(n)));
 const mnWeek = w => `<span class="week-lbl">📅 Fri, ${fmtDay(w.from)} – Thu, ${fmtDay(w.to)}</span>`;
 const mnLeftBox = left => left == null ? mnBox('Can still spend', '—') : left < 0 ? mnBox('Over by', mnM(left), 'b-over') : mnBox('Can still spend', mnM(left), 'b-left');
 function moneyCard() {
-  const s = shopWeek(), known = s.budget != null, spent = s.spent + s.pending, left = known ? s.budget - spent : null;
-  return `<div class="card mn-card" data-lay="This week’s purchases">${cardHead('🛒', 'This week’s purchases', mnWeek(s))}
+  const s = shopWeek(), known = s.budget != null, o = s.other, spent = s.spent + s.pending + o.total, left = known ? s.left : null;
+  const parts = [`🛒 Purchases ${mnM(s.spent)}${s.pending ? ` + ${mnM(s.pending)} waiting` : ''}`, `🧾 Receipts ${mnM(o.receipts)}`, `📄 Bills paid ${mnM(o.bills)}`, `🚚 Truck repairs ${mnM(o.trucks)}`].join(' · ');
+  return `<div class="card mn-card" data-lay="This week’s spending">${cardHead('💵', 'This week’s spending', mnWeek(s))}
     <div class="bud-boxes mn-boxes">${mnBox('Collected', known ? mnM(s.collected) : '—')}${mnBox('Spent', mnM(spent), 'b-pen')}${mnLeftBox(left)}</div>
-    <div class="small muted" style="margin-top:8px">${known ? `Budget = ${s.pct}% of what was collected = <b>${mnM(s.budget)}</b> · bought ${mnM(s.spent)} · waiting ${mnM(s.pending)}`
-      : (window.officeCloud ? '⏳ Loading this week’s collected money from ServPlus Dispatch…' : 'Collected shows once you’re signed in online (it reads ServPlus Dispatch).')}</div></div>`;
+    <div class="small muted" style="margin-top:8px">${known ? `Budget = ${s.pct}% of what was collected = <b>${mnM(s.budget)}</b>`
+      : (window.officeCloud ? '⏳ Loading this week’s collected money from ServPlus Dispatch…' : 'Collected shows once you’re signed in online (it reads ServPlus Dispatch).')}<br>${parts}</div></div>`;
 }
 function equipMoneyCard() {
   const e = equipWeek(), spent = e.spent + e.pending, left = e.high - spent;
@@ -1626,7 +1638,7 @@ async function editBackups() {
 views.management = {
   html() {
     return `<div class="page-head"><h1>⚙️ Settings</h1></div>
-      <div class="grid g-top"><div class="card">${cardHead('💵', 'Budgets · each week Friday – Thursday')}<div class="bset"><div><span>🛒 Purchase Requests</span><b>${num(db.settings.purPct)}% of what was collected that week</b></div><div><span>🔧 Equipment parts</span><b>${money(Number(db.settings.equipHigh) || Number(db.settings.equipLow) || 0)} a week</b></div></div><button class="btn" style="margin-top:8px" data-action="setBudget">✏️ Change</button></div>
+      <div class="grid g-top"><div class="card">${cardHead('💵', 'Budgets · each week Friday – Thursday')}<div class="bset"><div><span>💵 Spending: purchase requests, jobsite receipts, bills paid, truck repairs</span><b>${num(db.settings.purPct)}% of what was collected that week</b></div><div><span>🔧 Equipment parts</span><b>${money(Number(db.settings.equipHigh) || Number(db.settings.equipLow) || 0)} a week</b></div></div><button class="btn" style="margin-top:8px" data-action="setBudget">✏️ Change</button></div>
 </div>
       <div class="card">${cardHead('💾', 'Backup')}<div class="btn-row"><button class="btn" data-action="download">⬇ Download backup</button><button class="btn red" data-action="clearSamples">Remove practice data</button></div>
       <div class="small muted" style="margin-top:8px">${window.officeCloud ? 'Everything is also saved in the office database online.' : 'The data is only on this computer until the online database is set up.'} 🔒 No Social Security numbers are stored in this CRM.</div></div>
@@ -1742,13 +1754,13 @@ const actions = {
     // owner 2026-12-06: equipment parts = ONE weekly number (kept in equipHigh; equipLow follows it)
     const s = db.settings, eqNow = Number(s.equipHigh) || Number(s.equipLow) || 0;
     const v = await form('Budgets', [
-      { name: 'purPct', label: '🛒 Purchase Requests: % of what was collected that week', type: 'number', required: true, hint: 'Everything except equipment parts. Example: 15 = 15% of the money collected Friday – Thursday.' },
+      { name: 'purPct', label: '💵 Spending: % of what was collected that week', type: 'number', required: true, hint: 'Purchase requests, jobsite receipts, bills paid and truck repairs (not payroll, not equipment parts). Example: 15 = 15% of the money collected Friday – Thursday.' },
       { name: 'equip', label: '🔧 Equipment parts: weekly budget', type: 'money', required: true, hint: 'Parts for machines only, Friday – Thursday.' }
     ], { purPct: s.purPct, equip: eqNow });
     if (!v) return;
     v.purPct = Number(v.purPct) || 0; const eq = Number(v.equip) || 0;
     const ch = [];
-    if (v.purPct !== Number(s.purPct)) ch.push(`🛒 Purchase Requests: ${num(s.purPct)}% → <b>${num(v.purPct)}%</b> of collected`);
+    if (v.purPct !== Number(s.purPct)) ch.push(`💵 Spending: ${num(s.purPct)}% → <b>${num(v.purPct)}%</b> of collected`);
     if (eq !== eqNow || Number(s.equipLow) !== eq) ch.push(`🔧 Equipment parts: ${money(eqNow)} → <b>${money(eq)}</b> a week`);
     if (!ch.length) return toast('Nothing changed');
     if (!(await sure('Change the budgets?', ch))) return;
