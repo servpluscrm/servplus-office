@@ -816,10 +816,11 @@ var NB = window.NB || (window.NB = {});
     const W = innerWidth, phone = W < 700;
     layer.innerHTML = big.map((n, i) => {
       const p = s[n.id] || {}; const w = phone ? Math.min(270, W * .88) : n.kind === 'pad' ? 290 : 250;
-      // new ones line up right to left along the top (a little overlap), then a second row; phones stack them down the middle
-      const per = Math.max(1, Math.min(4, Math.floor((W - 80) / 230))), col = i % per, rowN = Math.floor(i / per) % 3;
-      const x = Math.max(4, Math.min(W - w - 4, p.x ?? (phone ? (W - w) / 2 : W - w - 30 - col * 230)));
-      const y = Math.max(60, Math.min(innerHeight - 120, p.y ?? (phone ? 80 + (i % 5) * 46 : 110 + rowN * 260 + (col % 2) * 14)));
+      // owner 2026-12-06: new ones land in the BOTTOM-LEFT corner, each next one a little up and to the right
+      // (a fanned pile); dragged ones stay where they were put. Phones stack them down the middle.
+      const k = i % 6, fh = n.kind === "pad" ? 150 : 200;
+      const x = Math.max(4, Math.min(W - w - 4, p.x ?? (phone ? (W - w) / 2 : 16 + k * 26)));
+      const y = Math.max(60, Math.min(innerHeight - 120, p.y ?? (phone ? 80 + (i % 5) * 46 : innerHeight - fh - 14 - k * 38)));
       return n.kind === 'pad' ? `<div class="nb-fs nb-fpass" data-fs="${n.id}" style="left:${x}px;top:${y}px">
           <div class="pt"><span class="drag">⠿ 📝 Notepad passed to you</span><button type="button" data-fs-min title="Make it small">–</button></div>
           <div class="pb"><b>${esc(n.title)}</b><br>from ${esc((n.passes || []).slice(-1)[0]?.by || n.from)} · ${(n.entries || []).length} entries</div>
