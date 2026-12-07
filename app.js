@@ -1482,37 +1482,7 @@ async function dpNew(day) {
   await saveDb(); render(); toast('✓ Saved');
 }
 
-// ---------- Insurance & licenses ----------
-views.insurance = {
-  html() {
-    const list = db.renewals.slice().sort((a, b) => a.expires.localeCompare(b.expires));
-    const st = r => { const d = daysUntil(r.expires); return d < 0 ? ['red', 'Expired'] : d <= 30 ? ['red', d + ' days left'] : d <= 60 ? ['amb', d + ' days left'] : ['grn', d + ' days left']; };
-    return `<div class="page-head"><h1>🛡️ Insurance & Licenses</h1><button class="btn pri" data-action="rnNew">+ Add</button></div>
-      <div class="card">${cardHead('📅', 'Renewals')}<div class="rows">${list.map(r => { const [c, t] = st(r); return `<div class="row click" data-action="rnOpen" data-id="${r.id}"><div class="row-main"><div class="row-t">${esc(r.name)}</div><div class="row-s">Expires ${fmtDay(r.expires, true)}${r.contact ? ' · ' + esc(r.contact) : ''}</div></div><span class="pill ${c}">${t}</span></div>`; }).join('') || '<div class="empty">Add insurance, CCB, licenses, certificates and COIs.</div>'}</div></div>
-      <div class="small muted" style="margin-top:8px">Reminders at 90, 60, 30 and 7 days show on the Dashboard bell. Sending them to the shared Outlook calendar comes later.</div>`;
-  }
-};
-function rnFields() {
-  return [
-    { name: 'name', label: 'What it is', required: true, list: ['General Liability Insurance', 'Workers’ Compensation', 'Vehicle Insurance', 'Contractor License / CCB', 'IICRC Certification', 'COI'] },
-    { name: 'expires', label: 'Expires', type: 'date', required: true, half: true },
-    { name: 'cost', label: 'Renewal cost', type: 'money', half: true },
-    { name: 'contact', label: 'Who to call to renew' },
-    { name: 'note', label: 'Notes', type: 'textarea' }
-  ];
-}
-async function rnNew() {
-  const v = await form('Add renewal', rnFields()); if (!v) return;
-  if (!(await sure('Add this?', [esc(v.name) + ' · expires ' + fmtDay(v.expires, true)]))) return;
-  db.renewals.push({ id: uid(), ...v }); await saveDb(); render(); toast('✓ Added');
-}
-async function rnOpen(id) {
-  const r = byId(db.renewals, id); if (!r) return;
-  const v = await form(r.name, rnFields(), r, { top: (typeof ctFileTop === 'function' ? ctFileTop(r.contact) : '') + docPreviewHtml(r), onDelete: async () => { if (await sure('Delete this?', [esc(r.name)], 'Delete')) { db.renewals = db.renewals.filter(x => x !== r); await saveDb(); render(); return true; } } });
-  if (!v) return;
-  if (!(await sure('Save these changes?', [esc(v.name) + ' · expires ' + fmtDay(v.expires, true)]))) return;
-  Object.assign(r, v); await saveDb(); render(); toast('✓ Saved');
-}
+// ---------- Insurance & licenses: insurance.js (three lanes, the file, ✓ Renewed, on the Bills calendar) ----------
 
 // ---------- Time Off (owner 2026-11-30, from their picture: a tile per request, Upcoming + Coverage on the right) ----------
 const TO_KINDS = ['Vacation', 'Personal / Time Off', 'Sick', 'Medical Leave', 'Family / Personal', 'Training / Offsite'];
@@ -1701,7 +1671,7 @@ function wireSearch() {
 // ---------- Clicks ----------
 const actions = {
   toggleMenu: () => document.body.classList.toggle('menu-open'),
-  purNew, apNew: () => apNew(), billNew, eqNew: () => eqNew(), dpNew, rnNew, toNew, backups: editBackups,
+  purNew, apNew: () => apNew(), billNew, eqNew: () => eqNew(), dpNew, rnNew: () => rnNew(), toNew, backups: editBackups,
   toTab: el => { TO.tab = el.dataset.k; render(); }, toView: el => toView(el.dataset.id), toEdit: el => toEdit(el.dataset.id), toMore: el => toMore(el.dataset.id),
   purOpen: el => purOpen(el.dataset.id),
   purTab: el => { purTab = el.dataset.k; purHistOpen = true; render(); },

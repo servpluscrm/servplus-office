@@ -116,6 +116,7 @@ function billBoxesHtml() {
   // Where it went: this calendar month by category
   const items = billsInMonth(blMonth), tot = {};
   items.forEach(x => { const a = billGhostAmt(x); if (a) tot[x.b.cat || ''] = (tot[x.b.cat || ''] || 0) + a; });
+  if (typeof rnMonthItems === 'function') rnMonthItems(blMonth).forEach(x => { const k = rnBillCat().key, a = rnCostNum(x); if (a) tot[k] = (tot[k] || 0) + a; });
   const T = Object.values(tot).reduce((a, b) => a + b, 0);
   const cats = [...billCats(), BILL_NONE].filter(c => tot[c.key]).sort((a, b) => tot[b.key] - tot[a.key]);
   let acc = 0; const C = 2 * Math.PI * 48;
@@ -165,6 +166,7 @@ function billDayOpen(day) {
     const items = billsInMonth(day.slice(0, 7)).filter(x => x.d === day);
     const inn = billInFor(day);
     return items.map(x => billRowHtml(x.b, x.ghost ? 'Expected (monthly) · ' + esc(billCat(x.b).label) : (x.b.paidAt ? '<span class="ok-t">✓ Paid</span> · ' : '') + esc(billCat(x.b).label), !x.b.paidAt && !x.ghost)).join('')
+      + (typeof rnMonthItems === 'function' ? rnMonthItems(day.slice(0, 7)).filter(x => x.d === day).map(rnBillRow).join('') : '')
       + (inn ? `<div class="bl-in" style="margin-top:10px">+${money(inn)} collected that day</div>` : '');
   }, 'bl-day-win');
 }

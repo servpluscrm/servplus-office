@@ -16,7 +16,8 @@ const MC_CATS = [
   { key: 'shop', label: 'Purchase', color: '#ea580c' },
   { key: 'gen', label: 'General', color: '#2563eb' }
 ];
-const MC_PAGE_CATS = { bills: ['bills'] };   // a department page opens on its own category; others = all
+// A department page opens on its own category; others = all. Bills also shows Insurance & Licenses (owner 2026-12-06: "they are kind of like bills")
+const MC_PAGE_CATS = { bills: ['bills', 'ins'] };
 let mcMonth = today().slice(0, 7);
 let mcState = { page: '', on: null };
 let mcLastRoute = '';
@@ -51,8 +52,15 @@ function mcMap(days) {
       tip: x.ghost ? 'Expected (monthly). Move the real bill to change the day.' : '',
       mv: x.ghost || b.paidAt ? null : { k: 'bill', id: b.id }, rep: b.repeat === 'monthly' });
   }));
+  // Insurance & licenses: on the expiry day with the renewal cost; renewed ones (History) ✓ on their old date (insurance.js)
+  [...new Set(days.map(d => d.slice(0, 7)))].forEach(ym => rnMonthItems(ym).forEach(x => {
+    if (!inRange.has(x.d)) return;
+    const a = rnCostNum(x);
+    add(x.d, { cat: 'ins', text: (x.paid ? '✓ ' : '') + x.r.name + (x.paid ? ' renewed' : ' expires'), amt: a == null ? '' : billShort(a),
+      cls: x.paid ? 'paid' : x.d < t0 ? 'late' : '', attrs: `data-action="rnOpen" data-id="${x.r.id}"`,
+      mv: x.paid ? null : { k: 'field', list: 'renewals', id: x.r.id, f: 'expires' }, tip: x.paid ? 'Renewed. This is the old date.' : '' });
+  }));
   for (const day of days) {
-    db.renewals.filter(r => r.expires === day).forEach(r => add(day, { cat: 'ins', text: `${r.name} expires`, cls: day < t0 ? 'late' : '', attrs: `data-action="rnOpen" data-id="${r.id}"`, mv: { k: 'field', list: 'renewals', id: r.id, f: 'expires' } }));
     (db.events || []).filter(e => e.date === day).forEach(e => add(day, { cat: 'gen', text: e.text, cls: e.done ? 'paid' : '', attrs: `data-action="calEvent" data-id="${e.id}"`, mv: { k: 'field', list: 'events', id: e.id, f: 'date' } }));
     db.approvals.forEach(a => {
       if (a.status === 'later' && a.laterDate === day) add(day, { cat: 'gen', text: `Owner: ${a.title}`, attrs: `data-action="apReview" data-id="${a.id}"`, mv: { k: 'field', list: 'approvals', id: a.id, f: 'laterDate' } });
@@ -155,6 +163,7 @@ function billTotBarHtml() {
   const [y, m] = blMonth.split('-').map(Number), first = new Date(y, m - 1, 1);
   const items = billsInMonth(blMonth), tot = {}, cnt = {};
   items.forEach(x => { const a = billGhostAmt(x), k = x.b.cat || ''; if (a) tot[k] = (tot[k] || 0) + a; cnt[k] = (cnt[k] || 0) + 1; });
+  rnMonthItems(blMonth).forEach(x => { const a = rnCostNum(x), k = rnBillCat().key; if (a) tot[k] = (tot[k] || 0) + a; cnt[k] = (cnt[k] || 0) + 1; });
   const cats = [...billCats(), BILL_NONE].filter(c => cnt[c.key]);
   let coll = null;
   if (typeof stData !== 'undefined' && stData?.jobs) coll = stNums(null, first, new Date(y, m, 1)).collected;
