@@ -100,6 +100,8 @@ async function vtChangeMaster() {
   const key = await vtMakeKey(v.p1, salt);
   const items = [];
   for (const it of db.vault.items) items.push({ ...it, box: await vtSeal(await vtUnseal(it.box, oldKey), key) });
+  // Employees (employees.js) are locked with the same key: lock them again too, or stop if a scan can't be reached
+  if (typeof empRekey === 'function') { try { await empRekey(oldKey, key); } catch (e) { return toast('⚠ ' + e.message + ' Nothing was changed.'); } }
   db.vault = { ...db.vault, salt, iter: VT_ITER, check: await vtSeal({ ok: VT_CHECK }, key), items, setAt: Date.now() };
   await saveDb(); vtOpenCache.clear(); vtKeyNow = key; vtLast = Date.now();
   toast('🔑 Master password changed'); render();
@@ -108,9 +110,9 @@ async function vtForgot() {
   const a = await ask('Forgot the master password?', `<p>There is no way to get it back. That is what keeps the passwords safe.</p><p>Look for the paper copy first (the office safe), or ask the other person who knows it.</p><p class="muted">The last way out: start the vault over. <b>Every saved password is deleted</b> and you set a new master password.</p>`,
     [{ label: 'Go back', value: false }, { label: '🗑 Start the vault over', cls: 'red', value: true }]);
   if (!a) return;
-  const n = db.vault.items.length;
-  if (!(await sure('Delete every saved password?', [`${n} saved password${n === 1 ? '' : 's'} will be deleted for good.`, 'This can’t be undone.'], 'Yes, delete them all'))) return;
-  db.vault = null; await saveDb(); vtLock(); toast('The vault was emptied. Set a new master password.'); render();
+  const n = db.vault.items.length, ne = db.empVault?.items?.length || 0;
+  if (!(await sure('Delete every saved password?', [`${n} saved password${n === 1 ? '' : 's'} will be deleted for good.`, ne ? `⚠ ${ne} employee file${ne === 1 ? '' : 's'} (and their scans) are locked with the same password and will be deleted too.` : '', 'This can’t be undone.'].filter(Boolean), 'Yes, delete them all'))) return;
+  db.vault = null; db.empVault = null; await saveDb(); vtLock(); toast('The vault was emptied. Set a new master password.'); render();
 }
 
 // ---------- Items ----------
@@ -247,7 +249,7 @@ views.vault = {
     return `<div class="page-head"><h1>🗄️ Vault</h1><span class="pill gry">Owner + office manager only</span></div>
       <div class="vlt-grid">
         ${tile('#/passwords', '🔐', 'Passwords', vtReady() ? `${n} saved · locked with the master password` : 'Set up the master password to start')}
-        ${tile('#/employees', '👥', 'Employees', 'Employee records')}
+        ${tile('#/employees', '👥', 'Employees', vtReady() ? `${db.empVault?.items?.length || 0} on file · locked with the master password` : 'Set up the master password on Passwords first')}
       </div>`;
   }
 };

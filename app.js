@@ -1619,7 +1619,6 @@ views.management = {
 // ---------- Pages not built yet ----------
 const SOON = {
   requests: ['Employee Requests', ['One inbox for "Order something", "Need a document", "Question", "Problem"', 'Pick a priority and a day to handle it, so questions wait for your focus time', 'Employees see the answer without walking to your desk']],
-  employees: ['Employees', ['Which papers each person has turned in (W-4, I-9, ID, …) — no Social Security numbers', 'New hire packet sent on their first day', 'Who to contact for what']],
   // stats: built (stats.js)
   vehicles: ['Trucks/Cars', ['DMV registration dates', 'Insurance and maintenance', 'Reminders before they are due']],
   resources: ['Company Resources', ['One place to find answers: vendors, procedures, forms', 'How to request a COI (for when you are out)']],
