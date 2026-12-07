@@ -71,3 +71,9 @@ views.notebook = {
 setInterval(nbPull, 15000);
 setTimeout(nbPull, 1500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) nbPull(); });
+// 🗒️ Sticky note widget on the Dashboard (owner 2026-12-06): a post-it with Action / Urgent / Info / General tabs on top
+// (notebook.js NB.widgetHtml / NB.wireWidget), a normal movable box (layout.js), 3 columns wide to start
+const _nbDash = views.dashboard.html;
+views.dashboard.html = function () { return _nbDash.apply(this, arguments) + '<div class="card nb-wcard" data-lay="Sticky note" data-lay-def="4">' + NB.widgetHtml() + '</div>'; };
+const _nbDashAfter = views.dashboard.after;
+views.dashboard.after = function () { _nbDashAfter?.apply(this, arguments); NB.wireWidget(document.getElementById('main')); };

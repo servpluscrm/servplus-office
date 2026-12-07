@@ -1732,3 +1732,5 @@ button.md-hu:hover { background: #fde68a; }
 .lg-who small { font-size: 12px; }
 .lg-need { color: #b45309; }
 .lg-acts { display: flex; gap: 6px; flex: none; }
+/* 🗒️ Dashboard sticky note: the box around it is see-through, the post-it inside is the look */
+.card.nb-wcard{background:none;box-shadow:none;border:0;padding:14px 6px 8px;overflow:visible}

@@ -171,6 +171,15 @@ var NB = window.NB || (window.NB = {});
   .nb-qgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:10px}
   .nb-qc{border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 3px #0002}
   .nb-qc.nb-r{background:#fde2e2}.nb-qc.nb-g{background:#ddf0d8}.nb-qc.nb-b{background:#dce9fb}.nb-qc.nb-y{background:#fff0a8}
+  /* 🗒️ Dashboard sticky note widget: a post-it (tape on top, folded corner), kind tabs across the top */
+  .nb-wpost{position:relative;border-radius:3px 3px 26px 3px;padding:20px 16px 16px;box-shadow:0 6px 14px #0002,0 1px 3px #0001;transition:background .15s}
+  .nb-wpost::before{content:"";position:absolute;top:-8px;left:50%;width:84px;height:18px;margin-left:-42px;background:#ffffffaa;box-shadow:0 1px 2px #0001;transform:rotate(-2deg)}
+  .nb-wpost::after{content:"";position:absolute;right:0;bottom:0;width:26px;height:26px;background:linear-gradient(135deg,#0000 50%,#0000001a 50%);border-radius:0 0 26px 0}
+  .nb-wpost .wtabs{display:flex;flex-wrap:wrap;gap:6px}
+  .nb-wpost .wtab{border:1.5px solid transparent;border-radius:16px;padding:5px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;color:#1d2433}
+  .nb-wpost .wt-g{background:#c5ebbd}.nb-wpost .wt-r{background:#fbc8c8}.nb-wpost .wt-b{background:#c4dbf8}.nb-wpost .wt-y{background:#fde68a}
+  .nb-wpost .wtab.on{border-color:#1d2433;box-shadow:0 1px 3px #0003;transform:translateY(-1px)}
+  .nb-wpost .whint{font-size:12px;color:#5b6577}
   .nb-qc .qh{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.nb-qc .qh b{font-size:17px;color:#1d2433}
   .nb-qc .qh small{width:100%;font-size:12px;color:#5b6577}
   .nb-qc .qt{width:100%;box-sizing:border-box;min-height:84px;border:1px dashed #0002;border-radius:8px;background:#ffffff70;padding:8px 10px;font-family:"Segoe Print","Segoe UI",sans-serif;font-size:13.5px;resize:vertical;color:#1d2433}
@@ -662,6 +671,54 @@ var NB = window.NB || (window.NB = {});
     if (!H().phone?.()) w.querySelector('[data-nb-text]').focus();
     return w;
   }
+  // 🗒️ Sticky note widget (owner 2026-12-06, Office Dashboard): ONE post-it card. The kinds are tabs across the top
+  // (Action first, then Urgent, Info, General), each in its own color; picking one turns the whole note that color.
+  // Same To / 📎 📷 🎤 / job search / 📤 Send note as the ＋ Sticky note window.
+  const W_KINDS = ['g', 'r', 'b', 'y'].map(c => KINDS.find(k => k.c === c));
+  let wColor = 'g';
+  NB.widgetHtml = (attrs = '') => {
+    css();
+    const to = [{ l: '📌 Me', t: { p: me() } }, ...QUICK_TO.filter(x => !(x.t.p && samePerson(x.t.p, me())))];
+    const k = W_KINDS.find(x => x.c === wColor) || W_KINDS[0], jobs = H()?.jobs?.() || [];
+    return `<div class="nb-wpost nb-qc nb-${k.c}" data-nb-widget ${attrs}>
+      <div class="wtabs">${W_KINDS.map(x => `<button type="button" class="wtab wt-${x.c} ${x.c === k.c ? 'on' : ''}" data-wkind="${x.c}">${x.ico} ${x.t}</button>`).join('')}</div>
+      <small class="whint">${k.hint}</small>
+      <textarea class="qt" data-nb-text placeholder="${me() ? 'Write it here…' : 'Pick your name first (top right) to send notes'}"></textarea>
+      <div data-nb-files></div>
+      <div class="qto"><span>To</span>${to.map((x, i) => `<button type="button" class="nb-chip" data-qto="${i}">${esc(x.l)}</button>`).join('')}</div>
+      ${toolsHtml().replace('<span class="nb-hint">Paste a screenshot with Ctrl+V</span>', jobs.length ? jobBoxHtml() : '')}
+      <button type="button" class="qsend" data-qsend>📤 Send note</button></div>`;
+  };
+  NB.wireWidget = root => {
+    const c = (root || document).querySelector('[data-nb-widget]'); if (!c || c._nb) return; c._nb = 1;
+    const to = [{ l: '📌 Me', t: { p: me() } }, ...QUICK_TO.filter(x => !(x.t.p && samePerson(x.t.p, me())))];
+    const files = [];
+    const ta = c.querySelector('[data-nb-text]');
+    const drawFiles = () => { c.querySelector('[data-nb-files]').innerHTML = filesHtml(files, true); };
+    wireTools(c, ta, files, drawFiles);
+    wireJobBoxes(c);
+    c.querySelectorAll('[data-wkind]').forEach(b => b.onclick = () => {
+      wColor = b.dataset.wkind; const k = W_KINDS.find(x => x.c === wColor);
+      KINDS.forEach(x => c.classList.remove('nb-' + x.c)); c.classList.add('nb-' + wColor);
+      c.querySelectorAll('[data-wkind]').forEach(x => x.classList.toggle('on', x === b));
+      c.querySelector('.whint').textContent = k.hint; ta.focus();
+    });
+    c.querySelectorAll('[data-qto]').forEach(b => b.onclick = () => b.classList.toggle('on'));
+    const send = c.querySelector('[data-qsend]');
+    send.onclick = async () => {
+      if (!me()) { H().toast('Pick your name first.'); return; }
+      const text = ta.value.trim(), tgt = [...c.querySelectorAll('[data-qto].on')].map(b => to[+b.dataset.qto].t);
+      if (!text && !files.length) { H().toast('Write the note first.'); ta.focus(); return; }
+      if (!tgt.length) { H().toast('Tap who it goes to.'); return; }
+      const n = { id: nid('nbs_'), kind: 'sticky', from: me(), at: new Date().toISOString(), color: wColor, to: tgt, toNames: namesOf(tgt), text, files: files.slice(), done: {}, reviewed: {}, ...readJob(c) };
+      send.disabled = true;
+      try { await put(n); } catch (e) { H().toast('⚠ Not saved: ' + (e.message || e)); send.disabled = false; return; }
+      send.disabled = false; ta.value = ''; files.splice(0); drawFiles();
+      c.querySelectorAll('[data-qto].on').forEach(b => b.classList.remove('on'));
+      const jb = c.querySelector('[data-nb-job]'); if (jb) { jb.value = ''; jb.classList.remove('picked'); }
+      H().toast('📤 Sent to ' + tLabel(tgt));
+    };
+  };
   const toLocal = iso => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
   function openNote(id, o = {}) {
