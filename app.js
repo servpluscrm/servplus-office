@@ -399,31 +399,28 @@ function cardHead(ico, title, extra = '', link = '') {
 // ---------- Dashboard ----------
 views.dashboard = {
   html() {
-    return `<div class="grid g-top">${moneyCard()}${approvalsCard()}</div>`;   // owner 2026-12-06: one money box (moneyCard); Purchase Request Queue, Bills and "How much can we spend" taken off
+    return `<div class="grid g-top">${moneyCard()}${equipMoneyCard()}${approvalsCard()}</div>`;   // owner 2026-12-06: 🛒 purchases + 🔧 equipment parts money boxes; Purchase Request Queue, Bills and "How much can we spend" taken off
   }
 };
-// 💵 This week's money (Dashboard, owner 2026-12-06, Option 1): ONE box instead of "This week's purchase budget" +
-// "How much can we spend this week". Only the Budgets setting (Settings → Budgets): Friday – Thursday, purchase requests
-// = purPct % of what was collected, equipment parts up to equipHigh a week. Spent = bought this week + still waiting.
+// 💵 Two money boxes on the Dashboard (owner 2026-12-06: "an exact replica for the equipment parts budget… separate them"),
+// both from the Budgets setting, Friday – Thursday. Spent = bought this week + still waiting (pending / owner / approved).
+// 🛒 Purchases: Collected · Spent · Can still spend (purPct % of collected). 🔧 Equipment parts: Budget · Spent · Can still spend (up to equipHigh).
+const mnBox = (lbl, v, cls = '') => `<div class="bud-box ${cls}"><div class="lbl">${lbl}</div><div class="num">${v}</div></div>`;
+const mnM = n => money(Math.round(Math.abs(n)));
+const mnWeek = w => `<span class="week-lbl">📅 Fri, ${fmtDay(w.from)} – Thu, ${fmtDay(w.to)}</span>`;
+const mnLeftBox = left => left == null ? mnBox('Can still spend', '—') : left < 0 ? mnBox('Over by', mnM(left), 'b-over') : mnBox('Can still spend', mnM(left), 'b-left');
 function moneyCard() {
-  const s = shopWeek(), e = equipWeek();
-  const head = cardHead('💵', 'This week’s money', `<span class="week-lbl">📅 Fri, ${fmtDay(s.from)} – Thu, ${fmtDay(s.to)}</span>`);
-  const spent = s.spent + s.pending + e.spent + e.pending;
-  const known = s.budget != null;
-  const shopLeft = known ? s.budget - s.spent - s.pending : null, eqLeft = e.high - e.spent - e.pending;
-  // each budget on its own: one over its limit never eats the other one's room
-  const can = known ? Math.max(0, shopLeft) + Math.max(0, eqLeft) : null, overBy = known ? Math.min(0, shopLeft) + Math.min(0, eqLeft) : 0, over = known && can === 0 && overBy < 0;
-  const box = (lbl, v, cls = '') => `<div class="bud-box ${cls}"><div class="lbl">${lbl}</div><div class="num">${v}</div></div>`;
-  const m = n => money(Math.round(Math.abs(n)));
-  return `<div class="card mn-card" data-lay="This week’s money">${head}
-    <div class="bud-boxes mn-boxes">
-      ${box('Collected', known ? m(s.collected) : '—')}
-      ${box('Spent', m(spent), 'b-pen')}
-      ${box(over ? 'Over by' : 'Can still spend', can == null ? '—' : m(over ? overBy : can), can == null ? '' : over ? 'b-over' : 'b-left')}
-    </div>
-    <div class="small muted" style="margin-top:8px">${known
-      ? `🛒 Purchases ${shopLeft < 0 ? `<b class="sp-red">${m(shopLeft)} over</b> the ${m(s.budget)} (${s.pct}%)` : `<b>${m(shopLeft)}</b> left of ${m(s.budget)} (${s.pct}%)`} · 🔧 Equipment parts ${eqLeft < 0 ? `<b class="sp-red">${m(eqLeft)} over</b> the ${m(e.high)}` : `<b>${m(eqLeft)}</b> left of ${m(e.high)}`}`
+  const s = shopWeek(), known = s.budget != null, spent = s.spent + s.pending, left = known ? s.budget - spent : null;
+  return `<div class="card mn-card" data-lay="This week’s purchases">${cardHead('🛒', 'This week’s purchases', mnWeek(s))}
+    <div class="bud-boxes mn-boxes">${mnBox('Collected', known ? mnM(s.collected) : '—')}${mnBox('Spent', mnM(spent), 'b-pen')}${mnLeftBox(left)}</div>
+    <div class="small muted" style="margin-top:8px">${known ? `Budget = ${s.pct}% of what was collected = <b>${mnM(s.budget)}</b> · bought ${mnM(s.spent)} · waiting ${mnM(s.pending)}`
       : (window.officeCloud ? '⏳ Loading this week’s collected money from ServPlus Dispatch…' : 'Collected shows once you’re signed in online (it reads ServPlus Dispatch).')}</div></div>`;
+}
+function equipMoneyCard() {
+  const e = equipWeek(), spent = e.spent + e.pending, left = e.high - spent;
+  return `<div class="card mn-card" data-lay="This week’s equipment parts">${cardHead('🔧', 'This week’s equipment parts', mnWeek(e))}
+    <div class="bud-boxes mn-boxes">${mnBox('Budget', e.low !== e.high ? `${mnM(e.low)} – ${mnM(e.high)}` : mnM(e.high))}${mnBox('Spent', mnM(spent), 'b-pen')}${mnLeftBox(left)}</div>
+    <div class="small muted" style="margin-top:8px">Target ${mnM(e.low)}, top ${mnM(e.high)} a week · bought ${mnM(e.spent)} · waiting ${mnM(e.pending)}${spent > e.low && spent <= e.high ? ' · <b>past the target</b>' : ''}</div></div>`;
 }
 function budgetCard() {
   const w = shopWeek();
