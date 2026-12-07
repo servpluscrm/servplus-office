@@ -197,7 +197,7 @@ document.addEventListener('click', e => {
     else { on[k] = !on[k]; if (!MC_CATS.some(c => on[c.key])) MC_CATS.forEach(c => { on[c.key] = true; }); }
     return mcRedraw();
   }
-  if (t.closest('[data-mc-addev]')) return route() === 'bills' ? billNew({ due: today() }) : route() === 'calendar' ? toNew({ from: today(), to: today() }) : calAddTo(today());
+  if (t.closest('[data-mc-addev]')) return route() === 'bills' ? billNew({ due: today() }) : route() === 'calendar' ? toNew({ from: today(), to: today() }) : mcAddPick(today());
   if (t.closest('[data-mc-all]')) { const on = mcOn(t.closest('.mc-card')?.dataset.mcPage || ''); MC_CATS.forEach(c => { on[c.key] = true; }); return mcRedraw(); }
   const mon = t.closest('[data-mc-mon]');
   if (mon) {
@@ -206,7 +206,7 @@ document.addEventListener('click', e => {
     return route() === 'bills' ? render() : mcRedraw();
   }
   const add = t.closest('[data-mc-add]');
-  if (add) { const day = add.dataset.mcAdd; return route() === 'bills' ? billNew({ due: day }) : route() === 'calendar' ? toNew({ from: day, to: day }) : calAddTo(day); }
+  if (add) { const day = add.dataset.mcAdd; return route() === 'bills' ? billNew({ due: day }) : route() === 'calendar' ? toNew({ from: day, to: day }) : mcAddPick(day); }
   const more = t.closest('[data-mc-dayopen]');
   if (more) return mcDayOpen(more.dataset.mcDayopen);
   if (t.closest('.mc-chip, button, a')) return;
@@ -272,3 +272,37 @@ async function mcMove(it, nd) {
   toast('✓ Moved to ' + fmtDay(nd, true));
 }
 
+
+// "What are you adding?" (owner 2026-12-06): the calendar's + Add event and each day's + on the Dashboard ask first,
+// then open the SAME window that page uses, so it lands where it belongs in the CRM (and on this calendar).
+const MC_ADD_KINDS = [
+  { k: 'gen', ico: '📅', t: 'General event', s: 'A reminder, appointment or follow-up', go: d => calAddTo(d) },
+  { k: 'bills', ico: '🧾', t: 'Bill', s: 'Goes on the Bills page', go: d => billNew({ due: d }) },
+  { k: 'ins', ico: '🛡️', t: 'Insurance or license', s: 'Expires on this day', go: d => rnNew({ expires: d }) },
+  { k: 'timeoff', ico: '🏖️', t: 'Time off', s: 'Someone off from this day', go: d => toNew({ from: d, to: d }) },
+  { k: 'shop', ico: '🛒', t: 'Purchase request', s: 'Something the shop needs', go: () => purNew() },
+  { k: 'equip', ico: '📦', t: 'Part for a machine', s: 'Pick the machine, then the part', go: () => mcPartPick() }
+];
+function mcAddPick(day) {
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal mc-pick" role="dialog"><div class="modal-head"><h3>What are you adding?</h3><button class="btn sm" data-x>✕ Close</button></div>
+    <div class="modal-body"><div class="muted" style="margin-bottom:10px">📅 ${esc(fmtDay(day, true))}</div>
+    <div class="mc-pick-grid">${MC_ADD_KINDS.map((x, i) => `<button class="mc-pick-btn mc-c-${x.k}" data-pi="${i}"><span class="mc-pick-ico">${x.ico}</span><span><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span></button>`).join('')}</div></div></div>`;
+  const close = () => { bg.remove(); document.removeEventListener('keydown', key); };
+  const key = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', key);
+  bg.addEventListener('click', e => {
+    if (e.target === bg || e.target.closest('[data-x]')) return close();
+    const b = e.target.closest('[data-pi]'); if (!b) return;
+    close(); MC_ADD_KINDS[+b.dataset.pi].go(day);
+  });
+  document.body.appendChild(bg);
+}
+async function mcPartPick() {
+  const ms = (typeof eqOpenMachines === 'function' ? eqOpenMachines() : db.equipment || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  if (!ms.length) return toast('No machines on the Equipment page yet.');
+  const v = await form('Part for which machine?', [{ name: 'eq', label: 'Machine', type: 'select', options: ms.map(e => [e.id, e.name + (e.serial ? ' · S/N ' + e.serial : '')]) }], { eq: ms[0].id }, { saveLabel: 'Next ›' });
+  const e = v && byId(db.equipment, v.eq);
+  if (e) eqPartNew(e);
+}

@@ -1808,3 +1808,15 @@ button.md-hu:hover { background: #fde68a; }
 .emp-ck.y { background: var(--ok); color: #fff; } .emp-ck.n { border: 2px solid var(--danger); color: var(--danger); }
 .emp-prev { height: 70vh; display: flex; align-items: center; justify-content: center; background: #eef2f6; border-radius: 8px; color: var(--muted); }
 .emp-prev img { max-width: 100%; max-height: 100%; object-fit: contain; } .emp-prev iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+/* "What are you adding?" picker on the master calendar */
+.mc-pick .modal-head { display: flex; align-items: center; justify-content: space-between; }
+.mc-pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mc-pick-btn { display: flex; gap: 10px; align-items: center; text-align: left; padding: 12px; border: 1px solid #dbe3ee; border-left: 5px solid #94a3b8; border-radius: 10px; background: #fff; cursor: pointer; font: inherit; }
+.mc-pick-btn:hover { background: #f1f6fd; border-color: #93b4e0; }
+.mc-pick-btn b { display: block; color: #0f2a4a; }
+.mc-pick-btn small { display: block; color: #64748b; font-size: 12px; margin-top: 2px; }
+.mc-pick-ico { font-size: 22px; }
+.mc-pick-btn.mc-c-gen { border-left-color: #2563eb; } .mc-pick-btn.mc-c-bills { border-left-color: #16a34a; }
+.mc-pick-btn.mc-c-ins { border-left-color: #ea580c; } .mc-pick-btn.mc-c-timeoff { border-left-color: #9333ea; }
+.mc-pick-btn.mc-c-shop { border-left-color: #f97316; } .mc-pick-btn.mc-c-equip { border-left-color: #0891b2; }
+@media (max-width: 520px) { .mc-pick-grid { grid-template-columns: 1fr; } }
