@@ -400,8 +400,7 @@ function cardHead(ico, title, extra = '', link = '') {
 views.dashboard = {
   html() {
     return `<div class="grid g-top">${budgetCard()}${approvalsCard()}</div>
-      <div class="grid">${queueCard()}</div>
-      <div class="grid g-bot">${billsCard()}${spendCard()}</div>`;
+      <div class="grid g-bot">${spendCard()}</div>`;   // owner 2026-12-06: Purchase Request Queue + Bills taken off the Dashboard (still on their own pages)
   }
 };
 function budgetCard() {
