@@ -129,7 +129,7 @@ var NB = window.NB || (window.NB = {});
   .nb-row b{font-size:13.5px;display:block}.nb-row small{color:#6b7280;font-size:12px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60vw}
   .nb-row .t{margin-left:auto;font-size:11px;color:#8a94a6;white-space:nowrap;text-align:right}
   /* page = tiles on the left, the weekly meeting notepad on the right */
-  .nb-cols{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:26px;align-items:start}
+  .nb-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,560px);gap:26px;align-items:start}
   .nb-meet{position:sticky;top:12px;display:flex;flex-direction:column;height:calc(100dvh - 300px);min-height:380px;background:#fffbea;border-radius:4px 4px 8px 8px;box-shadow:0 6px 18px #0002,4px 4px 0 #e9dcb4;overflow:hidden}
   .nb-meet .mh{background:#b9a172;color:#3b2f17;display:flex;align-items:center;gap:6px;padding:10px 8px 12px;position:relative}
   .nb-meet .mh::after{content:"";position:absolute;left:0;right:0;bottom:-6px;height:8px;background:radial-gradient(circle at 8px 0,#b9a172 5px,transparent 6px) 0 0/18px 8px repeat-x}
@@ -137,16 +137,20 @@ var NB = window.NB || (window.NB = {});
   .nb-meet .mar{width:34px;height:34px;border-radius:50%;border:0;background:#ffffff55;font-size:22px;line-height:1;font-weight:800;cursor:pointer;color:#3b2f17;padding:0 0 3px}
   .nb-meet .mar:hover{background:#ffffff88}
   .nb-meet .mnow{margin:12px auto 0;border:1px solid #d9c99c;background:#fff;border-radius:14px;padding:3px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:#6b5420}
-  .nb-meet .mp{flex:1;overflow:auto;padding:14px 14px 10px 46px;background:repeating-linear-gradient(#fffbea 0 27px,#d6e4f5 27px 28px);background-position:0 10px;background-attachment:local;position:relative;font-size:13.5px;line-height:28px}
-  .nb-meet .mp::before{content:"";position:absolute;left:36px;top:0;bottom:0;width:1px;background:#f3a6a6;min-height:100%}
-  .nb-meet .me{margin-bottom:2px}
-  .nb-meet .mw{font-size:11.5px;color:#7b8798;display:flex;align-items:center;gap:4px}.nb-meet .mw b{color:#1f5fa8;font-size:12.5px}
+  .nb-meet .mp{flex:1;overflow:auto;padding:14px 14px 10px 56px;background:repeating-linear-gradient(#fffbea 0 27px,#d6e4f5 27px 28px);background-position:0 10px;background-attachment:local;position:relative;font-size:13.5px;line-height:28px}
+  .nb-meet .mp::before{content:"";position:absolute;left:48px;top:0;bottom:0;width:1px;background:#f3a6a6;min-height:100%}
+  .nb-meet .me{position:relative;min-height:28px;padding-right:16px}
+  .nb-meet .md{position:absolute;left:-54px;width:44px;text-align:right;font-size:11px;color:#8a7a52;font-weight:600}
   .nb-meet .mx{white-space:pre-wrap;word-break:break-word;font-family:"Segoe Print","Segoe UI",sans-serif;font-size:13px;color:#1d2433}
-  .nb-meet .mdel{margin-left:auto;border:0;background:none;color:#b0b8c4;cursor:pointer;font-size:12px;padding:0 2px}
-  .nb-meet .mdel:hover{color:#b91c1c}
+  .nb-meet .mby{font-style:italic;font-size:11.5px;color:#a7aebb;white-space:nowrap;margin-left:10px}
+  .nb-meet .mdel{position:absolute;right:0;top:0;line-height:28px;border:0;background:none;color:#c4cad3;cursor:pointer;font-size:11px;padding:0 2px;opacity:0}
+  .nb-meet .me:hover .mdel{opacity:1}.nb-meet .mdel:hover{color:#b91c1c}
+  @media (hover:none){.nb-meet .mdel{opacity:.7}}
+  .nb-meet .mline{height:28px;cursor:text}
+  .nb-meet .min{display:block;width:100%;height:28px;border:0;background:none;padding:0;margin:0;font-family:"Segoe Print","Segoe UI",sans-serif;font-size:13px;color:#1d2433;line-height:28px;outline:none;box-sizing:border-box}
+  .nb-meet .min::placeholder{color:#c5b98f;font-style:italic}
+  .nb-meet .min:focus{background:#fff6c8}
   .nb-meet .mempty{color:#8a94a6;font-size:13px}
-  .nb-meet .ma{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #eadfbf;background:#fff8dc;align-items:flex-end}
-  .nb-meet .ma textarea{flex:1;border:1px solid #d9c99c;border-radius:10px;padding:9px 11px;font:inherit;font-size:13.5px;min-height:42px;max-height:140px;resize:none;box-sizing:border-box;background:#fff}
   @media (max-width:1000px){.nb-cols{grid-template-columns:1fr}.nb-meet{position:static;height:auto;max-height:70dvh;min-height:320px;order:-1}}
   /* kanban: My notes · Sent · Done */
   .nb-kan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
@@ -363,15 +367,18 @@ var NB = window.NB || (window.NB = {});
     const s = weekStart(st.week), e = new Date(s); e.setDate(s.getDate() + 6);
     const n = allNotes().find(x => x.id === meetId(st.week)), ents = n?.entries || [];
     const lbl = st.week === 0 ? 'This week' : st.week === -1 ? 'Last week' : st.week === 1 ? 'Next week' : st.week < 0 ? `${-st.week} weeks ago` : `In ${st.week} weeks`;
-    const stamp = at => { const d = new Date(at); return d.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' }) + ' · ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+    // owner 2026-12-06: date as a plain 12/6 in the margin, the note, then the name faint + slanted at the end;
+    // the next empty line is where you write (click any empty line), Enter = saved
+    const stamp = at => { const d = new Date(at); return (d.getMonth() + 1) + '/' + d.getDate(); };
+    const line = x => `<div class="me"><span class="md">${esc(stamp(x.at))}</span><span class="mx">${esc(x.text)}</span><span class="mby">${esc(x.by)}</span>${same(x.by, me()) || owner() ? `<button type="button" class="mdel" data-nb-mdel="${x.id}" title="Take it out">✕</button>` : ''}</div>`;
     return `<aside class="nb-meet"><div class="mh"><button type="button" class="mar" data-nb-wk="-1" title="Week before">‹</button>
       <div class="mt"><b>🗓 Weekly meeting notes</b><small>${lbl} · ${md(s)} – ${md(e)}</small></div>
       <button type="button" class="mar" data-nb-wk="1" title="Week after">›</button></div>
       ${st.week ? '<button type="button" class="mnow" data-nb-wk="0">↺ Back to this week</button>' : ''}
-      <div class="mp" data-nb-mp>${ents.length ? ents.map(x => `<div class="me"><div class="mw"><b>${esc(x.by)}</b> · ${esc(stamp(x.at))}${same(x.by, me()) || owner() ? `<button type="button" class="mdel" data-nb-mdel="${x.id}" title="Take it out">✕</button>` : ''}</div><div class="mx">${esc(x.text)}</div></div>`).join('')
-        : `<div class="mempty">Nothing written for this week yet.</div>`}</div>
-      ${me() ? `<div class="ma"><textarea data-nb-meetin rows="1" placeholder="Write a note for the meeting…"></textarea><button type="button" class="nb-send" data-nb-meetgo title="Add it">➤</button></div>`
-        : '<div class="ma mempty">Pick your name to write here.</div>'}</aside>`;
+      <div class="mp" data-nb-mp>${ents.map(line).join('')}
+        ${me() ? `<input class="min" data-nb-meetin enterkeyhint="done" autocomplete="off" placeholder="${ents.length ? 'Click a line to write…' : 'Nothing yet · click a line to write a note for the meeting…'}">`
+          : `<div class="mempty">${ents.length ? '' : 'Nothing written for this week yet. '}Pick your name to write here.</div>`}
+        ${'<div class="mline" data-nb-mline></div>'.repeat(40)}</div></aside>`;
   }
   async function meetAdd(ta) {
     const text = ta.value.trim(); if (!text) return;
@@ -390,7 +397,8 @@ var NB = window.NB || (window.NB = {});
     n.entries = (n.entries || []).filter(e => e.id !== eid);
     await put(n);
   }
-  const meetBottom = root => { const p = root.querySelector('[data-nb-mp]'); if (p) p.scrollTop = p.scrollHeight; };
+  // show the line being written on (the empty lines under it are only paper)
+  const meetBottom = root => { const p = root.querySelector('[data-nb-mp]'), i = p?.querySelector('[data-nb-meetin]'); if (p && i) p.scrollTop = Math.max(0, i.offsetTop - p.clientHeight + 90); };
   NB.wirePage = root => {
     root = root || document;
     const box = root.querySelector('.nb'); if (!box || box._nb) return; box._nb = 1;
@@ -409,9 +417,9 @@ var NB = window.NB || (window.NB = {});
     });
     const mi = box.querySelector('[data-nb-meetin]');
     if (mi) {
-      const grow = () => { mi.style.height = 'auto'; mi.style.height = Math.min(140, mi.scrollHeight) + 'px'; };
-      mi.addEventListener('input', grow);
-      mi.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !H().phone?.()) { e.preventDefault(); meetAdd(mi); } });
+      box.querySelectorAll('[data-nb-mline]').forEach(l => l.onclick = () => mi.focus());
+
+      mi.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); meetAdd(mi); } });
     }
     meetBottom(box);
     const q = box.querySelector('[data-nb-q]');
@@ -422,7 +430,7 @@ var NB = window.NB || (window.NB = {});
     // keep what is being typed in the meeting box, and where the meeting paper was scrolled to
     const oi = b.querySelector('[data-nb-meetin]'), op = b.querySelector('[data-nb-mp]');
     const typed = oi?.value || '', focused = oi && document.activeElement === oi, wk = b.querySelector('.nb-meet small')?.textContent;
-    const atEnd = !op || op.scrollTop + op.clientHeight >= op.scrollHeight - 8, top = op?.scrollTop || 0;
+    const atEnd = !op || !oi || op.scrollTop + op.clientHeight >= oi.offsetTop + 20, top = op?.scrollTop || 0;
     const tmp = document.createElement('div'); tmp.innerHTML = NB.pageHtml(); host.replaceChild(tmp.firstElementChild, b); NB.wirePage(host);
     const ni = host.querySelector('.nb [data-nb-meetin]'), np = host.querySelector('.nb [data-nb-mp]');
     const sameWk = wk === host.querySelector('.nb-meet small')?.textContent;
