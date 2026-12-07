@@ -28,7 +28,7 @@ var NB = window.NB || (window.NB = {});
   const kindRank = n => { const i = KINDS.findIndex(k => k.c === (n.color || 'y')); return i < 0 ? 9 : i; };
   const kindTag = n => { const k = KINDS.find(x => x.c === (n.color || 'y')); return k ? `<span class="nb-urg nb-kt-${k.c}">${k.t.toUpperCase()}</span>` : ''; };
   // who a sticky can go to, for now (owner 2026-12-06): Me, Deacon, Keith, Kelika, All Dispatch, All Office
-  const QUICK_TO = [{ l: 'Deacon', t: { p: 'Deacon' } }, { l: 'Keith', t: { p: 'Keith' } }, { l: 'Kelika', t: { p: 'Kelika' } }, { l: 'Chris', t: { p: 'Chris Office' } }, { l: '👥 All Dispatch', t: { d: 'Dispatch' } }, { l: '👥 All Office', t: { d: 'Office' } }];
+  const QUICK_TO = [{ l: 'Deacon', t: { p: 'Deacon' } }, { l: 'Keith', t: { p: 'Keith' } }, { l: 'Kelika', t: { p: 'Kelika' } }, { l: '👥 All Dispatch', t: { d: 'Dispatch' } }, { l: '👥 All Office', t: { d: 'Office' } }];
   // until Office / Dispatch are set in ⚙ People & departments, these are who is in them
   const DEFAULT_DEPTS = [{ name: 'Deacon', depts: ['Dispatch'] }, { name: 'Keith', depts: ['Dispatch'] }, { name: 'Kelika', depts: ['Office'] }, { name: 'Chris Office', depts: ['Office'] }];
   const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -62,12 +62,18 @@ var NB = window.NB || (window.NB = {});
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' · ' + t; };
 
   // ---------- who sees / does what ----------
-  const isFor = (n, name = me()) => n.kind === 'sticky' && inTargets(n.to, name);
+  // A screen can also stand in for someone (owner 2026-12-06): a computer on the Keith Board gets Keith's stickies,
+  // like a note left on his desk, even when someone else is covering it that day (H().alsoMe() = those names)
+  const meAll = () => [...new Set([me(), ...(H()?.alsoMe?.() || [])].map(s => String(s || '').trim()).filter(Boolean))];
+  const isFor = (n, name) => n.kind === 'sticky' && (name ? inTargets(n.to, name) : meAll().some(x => inTargets(n.to, x)));
+  // the name this screen answers a sticky as (me first, else the board's person); Done is kept under that name
+  const forName = n => meAll().find(x => inTargets(n.to, x)) || me();
+  const myDone = n => didIt(n, forName(n));
   const canWrite = (n, name = me()) => n.kind === 'pad' && (inTargets(n.writers, name) || (same(n.from, name) && !(n.passes || []).length));
   const onPad = (n, name = me()) => n.kind === 'pad' && (canWrite(n, name) || (n.prev || []).some(x => same(x, name)) || same(n.from, name) || inTargets(n.passTo, name));
   const passedToMe = (n, name = me()) => n.kind === 'pad' && (n.passes || []).length && inTargets(n.writers, name);
   const canSee = n => owner() || same(n.from, me()) || isFor(n) || onPad(n);
-  const stickyOpen = n => isFor(n) && !(n.done || {})[me()];
+  const stickyOpen = n => isFor(n) && !myDone(n);
   const padNeedsMe = n => passedToMe(n) && !(n.reviewed || {})[me()];
   const didIt = (n, x) => Object.keys(n.done || {}).some(k => samePerson(k, x));
   const doneCount = n => { const names = n.toNames || namesOf(n.to); return { names, done: names.filter(x => didIt(n, x)) }; };
@@ -168,7 +174,11 @@ var NB = window.NB || (window.NB = {});
   .nb-qc .qto{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.nb-qc .qto>span{font-size:12px;font-weight:700;color:#5b6577;margin-right:2px}
   .nb-qc .nb-chip{padding:4px 9px;font-size:12px;background:#ffffffb0}.nb-qc .nb-chip.on{background:#1f5fa8;color:#fff}
   .nb-qc .nb-tools{margin-top:0}.nb-qc .nb-ico{width:32px;height:32px;font-size:14px;background:#ffffffb0}
-  .nb-qc .qjob{padding:6px 9px;font-size:13px}
+  .nb-jsr{position:relative;flex:1;min-width:150px}.nb-jsr .nb-in{width:100%;box-sizing:border-box;margin:0}.nb-qc .nb-jsr .nb-in{padding:6px 9px;font-size:13px;background:#ffffffc0}
+  .nb-jsr .nb-in.picked{border-color:#15803d;background:#effaf0;font-weight:600}
+  .nb-jsl{position:absolute;left:0;right:0;top:100%;margin-top:3px;background:#fff;border:1px solid #c9d4e3;border-radius:8px;box-shadow:0 6px 18px #0003;z-index:30;max-height:260px;overflow:auto}
+  .nb-jsl button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 11px;font:inherit;font-size:13px;cursor:pointer;color:#1d2433}
+  .nb-jsl button.on,.nb-jsl button:hover{background:#e8f0fb}.nb-jsl .no{padding:8px 11px;font-size:12.5px;color:#7b8798}
   .nb-qc .qsend{margin-top:auto;border:1px solid #0001;background:#ffffffc8;border-radius:9px;padding:10px;font:inherit;font-weight:800;font-size:14px;cursor:pointer;color:#1d2433}
   .nb-qc .qsend:hover{background:#fff}
   @media (max-width:700px){.nb-qgrid{grid-template-columns:1fr}}
@@ -279,7 +289,7 @@ var NB = window.NB || (window.NB = {});
       ${n.jobName ? `<span class="nb-job">📁 ${esc(n.jobName)}</span>` : ''}
       ${dc.names.length > 1 ? `<div class="nb-who">${dc.names.slice(0, 6).map(x => `<span class="${didIt(n, x) ? 'dn' : ''}">${esc(x)}</span>`).join('')}</div>` : ''}
       <div class="nb-foot"><span>${(n.files || []).length ? '📎 ' + n.files.length : ''}${(n.replies || []).length ? ' 💬 ' + n.replies.length : ''}${dc.names.length > 1 ? ` ${dc.done.length} of ${dc.names.length} done` : ''}</span>
-        <span>${isFor(n) ? ((n.done || {})[me()] ? '✓ Done' : '☐ To do') : (dc.done.length === dc.names.length && dc.names.length ? '✓ All done' : '')}</span></div></button>`; };
+        <span>${isFor(n) ? (myDone(n) ? '✓ Done' : '☐ To do') : (dc.done.length === dc.names.length && dc.names.length ? '✓ All done' : '')}</span></div></button>`; };
   const padSub = n => {
     if (n.kind === 'tpl') return `Starts ${DOW[n.startDow]} ${tm(n.startTime)} · passes ${DOW[n.passDow]} ${tm(n.passTime)} to ${tLabel(n.passTo)}`;
     const p = (n.passes || []).slice(-1)[0];
@@ -321,8 +331,8 @@ var NB = window.NB || (window.NB = {});
     const byKind = (a, b) => kindRank(a) - kindRank(b) || newest(a, b);   // Urgent, Action, Info, General
     const mine = all.filter(stickyOpen).sort(byKind);
     const sent = all.filter(n => same(n.from, me()) && toOthers(n) && !allDone(n)).sort(byKind);
-    const doneAt = n => (n.done || {})[me()] || Object.values(n.done || {}).sort().pop() || n.edited || n.at;
-    const done = all.filter(n => (isFor(n) && (n.done || {})[me()]) || (same(n.from, me()) && toOthers(n) && allDone(n)))
+    const doneAt = n => (n.done || {})[forName(n)] || Object.values(n.done || {}).sort().pop() || n.edited || n.at;
+    const done = all.filter(n => (isFor(n) && myDone(n)) || (same(n.from, me()) && toOthers(n) && allDone(n)))
       .sort((a, b) => String(doneAt(b)).localeCompare(String(doneAt(a))));
     const doneShown = st.doneAll ? done : done.slice(0, 24);
     const col = (k, title, sub, list, empty, faded, more) => `<section class="nb-kcol nb-k-${k}"><div class="kh"><b>${title}</b><span class="kn">${list.length}</span><small>${sub}</small></div>
@@ -509,9 +519,37 @@ var NB = window.NB || (window.NB = {});
   }
   const jobHtml = (jobId) => { const jobs = H().jobs?.() || []; if (!jobs.length) return '';
     const cur = jobs.find(j => j.id === jobId);
-    return `<label class="nb-lbl">Job (optional)</label><input class="nb-in" list="nbJobsList" data-nb-job placeholder="Type a job name… (leave empty for no job)" value="${esc(cur?.name || '')}">
-      <datalist id="nbJobsList">${jobs.slice(0, 800).map(j => `<option value="${esc(j.name)}">`).join('')}</datalist>
+    return `<label class="nb-lbl">Job (optional)</label>${jobBoxHtml(cur?.name)}
       <div class="nb-hint">A note tied to a job also shows in that job's Notes.</div>`; };
+  // 🔍 Job search box (owner 2026-12-06: "just have a search bar and the customer auto populates as you type"):
+  // our own list under the box (every word must match the job name), tap one to pick it
+  const jobBoxHtml = (val = '') => `<div class="nb-jsr"><input class="nb-in" data-nb-job autocomplete="off" placeholder="🔍 Search a customer / job (optional)" value="${esc(val)}"><div class="nb-jsl" hidden></div></div>`;
+  function wireJobBoxes(root) {
+    root.querySelectorAll('.nb-jsr').forEach(box => {
+      const inp = box.querySelector('[data-nb-job]'), list = box.querySelector('.nb-jsl'); let hit = [], at = 0;
+      const show = () => {
+        const words = inp.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        if (!words.length) { list.hidden = true; return; }
+        hit = (H().jobs?.() || []).filter(j => { const s = j.name.toLowerCase(); return words.every(w => s.includes(w)); })
+          .sort((a, b) => (b.name.toLowerCase().startsWith(words[0]) - a.name.toLowerCase().startsWith(words[0])) || a.name.localeCompare(b.name)).slice(0, 8);
+        if (hit.length === 1 && same(hit[0].name, inp.value)) { list.hidden = true; return; }
+        at = 0;
+        list.innerHTML = hit.length ? hit.map((j, i) => `<button type="button" data-i="${i}" class="${i ? '' : 'on'}">${esc(j.name)}</button>`).join('') : '<div class="no">No job matches that</div>';
+        list.hidden = false;
+        list.querySelectorAll('[data-i]').forEach(b => b.onmousedown = e => { e.preventDefault(); pick(hit[+b.dataset.i]); });
+      };
+      const pick = j => { if (!j) return; inp.value = j.name; list.hidden = true; inp.classList.add('picked'); };
+      inp.addEventListener('input', () => { inp.classList.remove('picked'); show(); });
+      inp.addEventListener('focus', show);
+      inp.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 150));
+      inp.addEventListener('keydown', e => {
+        if (list.hidden || !hit.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : hit.length - 1)) % hit.length; list.querySelectorAll('[data-i]').forEach((b, i) => b.classList.toggle('on', i === at)); }
+        else if (e.key === 'Enter') { e.preventDefault(); pick(hit[at]); }
+        else if (e.key === 'Escape') { e.stopPropagation(); list.hidden = true; }
+      });
+    });
+  }
   const readJob = root => { const v = root.querySelector('[data-nb-job]')?.value.trim(); if (!v) return {}; const j = (H().jobs?.() || []).find(x => same(x.name, v)); return j ? { jobId: j.id, jobName: j.name } : { jobName: v }; };
 
   // ＋ Sticky note / 📝 New notepad (also editing my own). ONE window: its button is the check.
@@ -543,7 +581,7 @@ var NB = window.NB || (window.NB = {});
     const btn = edit ? '💾 Save changes' : kind === 'sticky' ? '📤 Send sticky note' : isTpl ? '🔁 Save repeating notepad' : '📝 Start notepad';
     const w = win(kind === 'sticky' ? (edit ? 'Change sticky note' : '＋ Sticky note') : edit ? (isTpl ? 'Change repeating notepad' : 'Change notepad') : '📝 New notepad', body,
       `${edit ? '<button type="button" class="nb-btn red" data-nb-del>🗑 Delete</button><span class="sp"></span>' : ''}<button type="button" class="nb-btn" data-nb-cancel>Cancel</button><button type="button" class="nb-btn pri" data-nb-go>${btn}</button>`, { back: o.back });
-    wireTargets(w);
+    wireTargets(w); wireJobBoxes(w);
     w.querySelector('[data-nb-cancel]').onclick = () => w._close(false);
     w.querySelectorAll('.nb-cl').forEach(b => b.onclick = () => { w.querySelectorAll('.nb-cl').forEach(x => x.classList.toggle('on', x === b)); });
     const rep = w.querySelector('[data-nb-rep]');
@@ -593,17 +631,15 @@ var NB = window.NB || (window.NB = {});
         <textarea class="qt" data-nb-text placeholder="Write it here…"></textarea>
         <div data-nb-files></div>
         <div class="qto"><span>To</span>${to.map((x, i) => `<button type="button" class="nb-chip" data-qto="${i}">${esc(x.l)}</button>`).join('')}</div>
-        ${toolsHtml().replace('<span class="nb-hint">Paste a screenshot with Ctrl+V</span>', jobs.length ? '<button type="button" class="nb-ico" data-qjob title="Tie it to a job">📁</button>' : '')}
-        ${jobs.length ? `<input class="nb-in qjob" list="nbJobsList" data-nb-job placeholder="Job (optional) · type a job name" hidden>` : ''}
+        ${toolsHtml().replace('<span class="nb-hint">Paste a screenshot with Ctrl+V</span>', jobs.length ? jobBoxHtml() : '')}
         <button type="button" class="qsend" data-qsend>📤 Send note</button></div>`;
     const w = win('＋ Sticky note', `<div class="nb-wb"><div class="nb-qgrid">${KINDS.map(card).join('')}</div>
-      ${jobs.length ? `<datalist id="nbJobsList">${jobs.slice(0, 800).map(j => `<option value="${esc(j.name)}">`).join('')}</datalist>` : ''}
       <div class="nb-hint" style="text-align:center">Type on the card you want, pick who it goes to, then 📤 Send note. Paste a screenshot with Ctrl+V.</div></div>`, '', { cls: 'nb-qwin' });
     w.querySelectorAll('[data-qc]').forEach(c => {
       const files = [], ta = c.querySelector('[data-nb-text]');
       wireTools(c, ta, files, () => { c.querySelector('[data-nb-files]').innerHTML = filesHtml(files, true); });
       c.querySelectorAll('[data-qto]').forEach(b => b.onclick = () => b.classList.toggle('on'));
-      c.querySelector('[data-qjob]')?.addEventListener('click', () => { const i = c.querySelector('[data-nb-job]'); i.hidden = !i.hidden; if (!i.hidden) i.focus(); });
+      wireJobBoxes(c);
       const send = c.querySelector('[data-qsend]');
       send.onclick = async () => {
         const text = ta.value.trim(), tgt = [...c.querySelectorAll('[data-qto].on')].map(b => to[+b.dataset.qto].t);
@@ -638,7 +674,7 @@ var NB = window.NB || (window.NB = {});
       ${(n.replies || []).length ? `<div class="nb-replies">${n.replies.map(r => `<div class="nb-rep"><b>${esc(r.by)}</b> · <span style="color:#7b8798;font-size:11.5px">${esc(when(r.at))}</span><br>${esc(r.text)}</div>`).join('')}</div>` : ''}
       <label class="nb-lbl" style="margin-top:14px">Write back</label><div style="display:flex;gap:6px"><input class="nb-in" data-nb-rep placeholder="Your answer goes back to ${esc(mine ? 'everyone on it' : n.from)}…"><button type="button" class="nb-btn pri" data-nb-repgo>➤</button></div></div>`;
     const foot = `${mine || owner() ? '<button type="button" class="nb-btn" data-nb-edit>✏️ Change</button>' : ''}<span class="sp"></span>
-      ${forMe ? ((n.done || {})[me()] ? '<button type="button" class="nb-btn" data-nb-undone>↩ Not done</button>' : '<button type="button" class="nb-btn ok" data-nb-done>✓ Done</button>') : ''}`;
+      ${forMe ? (myDone(n) ? '<button type="button" class="nb-btn" data-nb-undone>↩ Not done</button>' : '<button type="button" class="nb-btn ok" data-nb-done>✓ Done</button>') : ''}`;
     const w = win('🗒️ Sticky note', body, foot, { back: o.back });
     w.querySelector('[data-nb-edit]')?.addEventListener('click', () => { w._close(true); compose('sticky', n); });
     w.querySelector('[data-nb-done]')?.addEventListener('click', async () => { await setDone(n, true); w._close(true); });
@@ -651,7 +687,8 @@ var NB = window.NB || (window.NB = {});
   }
   async function setDone(n, on) {
     const cur = notes().find(x => x.id === n.id) || n;
-    cur.done = { ...(cur.done || {}) }; if (on) cur.done[me()] = new Date().toISOString(); else delete cur.done[me()];
+    const k = forName(cur); cur.done = { ...(cur.done || {}) };
+    if (on) cur.done[k] = new Date().toISOString(); else Object.keys(cur.done).filter(x => samePerson(x, k)).forEach(x => delete cur.done[x]);
     await put(cur); if (on) H().toast('✓ Done · it is off your screen');
   }
   // A reply = a line on the sticky + a new sticky back to the sender (so it pops up on THEIR screen)
@@ -715,7 +752,7 @@ var NB = window.NB || (window.NB = {});
     const w = win('✈ Pass it on · ' + esc(n.title), `<div class="nb-wb">${targetsHtml('to', (n.passTo || []).length ? n.passTo : [], 'Pass it to')}
       <p class="nb-hint">They get it on their screen and can write in it. You and the others writing now can still read it but not write in it.</p></div>`,
       `<button type="button" class="nb-btn" data-nb-cancel>Cancel</button><button type="button" class="nb-btn pri" data-nb-go>✈ Pass it on</button>`, { back: () => {} });
-    wireTargets(w);
+    wireTargets(w); wireJobBoxes(w);
     w.querySelector('[data-nb-cancel]').onclick = () => w._close(false);
     w.querySelector('[data-nb-go]').onclick = async () => {
       const to = readTargets(w, 'to'); if (!to.length) { H().toast('Tap who it goes to.'); return; }
@@ -781,7 +818,7 @@ var NB = window.NB || (window.NB = {});
           <div class="pa"><button type="button" class="nb-btn pri sm" data-fs-open>Open it</button><button type="button" class="nb-btn sm" data-fs-snz>💤 Later</button></div></div>`
         : `<div class="nb-fs" data-fs="${n.id}" style="left:${x}px;top:${y}px;transform:rotate(${((i % 3) - 1) * 1.2}deg)"><div class="nb-stk nb-${n.color || 'y'}">
           <span class="drag" title="Drag me">⠿⠿</span><div class="bar"><button type="button" data-fs-min title="Make it small">–</button></div>
-          <div style="height:16px"></div>${kindTag(n)}<div class="nb-from">From ${esc(n.from)} · ${esc(when(n.at))}</div>
+          <div style="height:16px"></div>${kindTag(n)}<div class="nb-from">From ${esc(n.from)}${samePerson(forName(n), me()) ? "" : " → for " + esc(forName(n))} · ${esc(when(n.at))}</div>
           <div class="nb-txt" data-fs-open title="Open it">${esc(n.text)}</div>
           ${(n.files || []).length ? `<span style="font-size:11px;margin-top:4px">📎 ${n.files.length} attached · <a href="#" data-fs-open>open</a></span>` : ''}
           ${n.jobName ? `<span class="nb-job" ${n.jobId ? 'data-fs-job style="cursor:pointer"' : ''}>📁 ${esc(n.jobName)}</span>` : ''}
