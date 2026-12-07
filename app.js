@@ -338,7 +338,8 @@ function shopWeek(s = today()) {
 }
 function equipWeek(s = today()) {
   const w = purWeekBase(s, p => !purShop(p));
-  const low = Number(db.settings.equipLow) || 0, high = Number(db.settings.equipHigh) || low;
+  // one weekly number (owner 2026-12-06); low = high so every older "target / top" line reads it the same
+  const high = Number(db.settings.equipHigh) || Number(db.settings.equipLow) || 0, low = high;
   return { ...w, low, high, budget: high, left: high - w.spent - w.pending, toLow: low - w.spent - w.pending };
 }
 // "Are you sure?" lines for spending this amount (p = the request, or { equipId } for a new part)
@@ -346,7 +347,7 @@ function purBudgetLines(p, amount) {
   if (!(amount > 0)) return [];
   if (!purShop(p)) {
     const w = equipWeek(), used = w.spent + w.pending + (p.id && w.open.includes(p) ? 0 : amount);
-    return used > w.high ? [`⚠️ This puts equipment over the ${money(w.high)} weekly top (${money(used)}).`] : used > w.low ? [`🔧 Equipment this week will be ${money(used)}: past the ${money(w.low)} target, under the ${money(w.high)} top.`] : [];
+    return used > w.high ? [`⚠️ This puts equipment over the ${money(w.high)} weekly budget (${money(used)}).`] : used > w.low ? [`🔧 Equipment this week will be ${money(used)}: past the ${money(w.low)} target, under the ${money(w.high)} top.`] : [];
   }
   const w = shopWeek(); if (w.budget == null) return [];
   const used = w.spent + w.pending + (p.id && w.open.includes(p) ? 0 : amount);
@@ -420,7 +421,7 @@ function equipMoneyCard() {
   const e = equipWeek(), spent = e.spent + e.pending, left = e.high - spent;
   return `<div class="card mn-card" data-lay="This week’s equipment parts">${cardHead('🔧', 'This week’s equipment parts', mnWeek(e))}
     <div class="bud-boxes mn-boxes">${mnBox('Budget', e.low !== e.high ? `${mnM(e.low)} – ${mnM(e.high)}` : mnM(e.high))}${mnBox('Spent', mnM(spent), 'b-pen')}${mnLeftBox(left)}</div>
-    <div class="small muted" style="margin-top:8px">Target ${mnM(e.low)}, top ${mnM(e.high)} a week · bought ${mnM(e.spent)} · waiting ${mnM(e.pending)}${spent > e.low && spent <= e.high ? ' · <b>past the target</b>' : ''}</div></div>`;
+    <div class="small muted" style="margin-top:8px">Budget ${mnM(e.high)} a week · bought ${mnM(e.spent)} · waiting ${mnM(e.pending)}</div></div>`;
 }
 function budgetCard() {
   const w = shopWeek();
@@ -451,13 +452,11 @@ function budgetCard() {
 // Equipment page: parts only, $500 target / $700 top a week
 function equipBudgetCard() {
   const w = equipWeek(), used = w.spent + w.pending, top = Math.max(w.high, used) || 1;
-  const cls = used > w.high ? 'red' : used > w.low ? 'amb' : 'grn';
-  const msg = used > w.high ? `🛑 ${money(used - w.high)} over the ${money(w.high)} top this week.`
-    : used > w.low ? `Past the ${money(w.low)} target · ${money(w.high - used)} until the ${money(w.high)} top.`
-    : `${money(w.low - used)} until ${money(w.low)} · ${money(w.high - used)} until the ${money(w.high)} top.`;
-  return `<div class="card eqb-card" data-lay-first="1">${cardHead('🔧', 'This week’s equipment budget', `<span class="week-lbl">${money(w.low)} – ${money(w.high)} · Fri, ${fmtDay(w.from)} – Thu, ${fmtDay(w.to)}</span>`)}
-    <div class="eqb-bar"><div class="eqb-fill ${cls}" style="width:${Math.min(100, used / top * 100)}%"></div><div class="eqb-mark" style="left:${w.low / top * 100}%" title="${money(w.low)} target"></div></div>
-    <div class="eqb-under"><span>${money(w.spent)} bought + ${money(w.pending)} pending = <b>${money(used)}</b></span><span>${money(w.low)} target · ${money(w.high)} top</span></div>
+  const cls = used > w.high ? 'red' : used > w.high * 0.8 ? 'amb' : 'grn';   // one weekly number (owner 2026-12-06): amber past 80%
+  const msg = used > w.high ? `🛑 ${money(used - w.high)} over the ${money(w.high)} budget this week.` : `${money(w.high - used)} left of the ${money(w.high)} budget this week.`;
+  return `<div class="card eqb-card" data-lay-first="1">${cardHead('🔧', 'This week’s equipment budget', `<span class="week-lbl">${money(w.high)} · Fri, ${fmtDay(w.from)} – Thu, ${fmtDay(w.to)}</span>`)}
+    <div class="eqb-bar"><div class="eqb-fill ${cls}" style="width:${Math.min(100, used / top * 100)}%"></div></div>
+    <div class="eqb-under"><span>${money(w.spent)} bought + ${money(w.pending)} pending = <b>${money(used)}</b></span><span>${money(w.high)} a week</span></div>
     <div class="alert ${cls}" style="margin:10px 0 0">${msg}</div></div>`;
 }
 function approvalsCard() {
@@ -1627,7 +1626,7 @@ async function editBackups() {
 views.management = {
   html() {
     return `<div class="page-head"><h1>⚙️ Settings</h1></div>
-      <div class="grid g-top"><div class="card">${cardHead('💵', 'Budgets · each week Friday – Thursday')}<div class="bset"><div><span>🛒 Purchase Requests</span><b>${num(db.settings.purPct)}% of what was collected that week</b></div><div><span>🔧 Equipment parts</span><b>${money(db.settings.equipLow)} – ${money(db.settings.equipHigh)} a week</b></div></div><button class="btn" style="margin-top:8px" data-action="setBudget">✏️ Change</button></div>
+      <div class="grid g-top"><div class="card">${cardHead('💵', 'Budgets · each week Friday – Thursday')}<div class="bset"><div><span>🛒 Purchase Requests</span><b>${num(db.settings.purPct)}% of what was collected that week</b></div><div><span>🔧 Equipment parts</span><b>${money(Number(db.settings.equipHigh) || Number(db.settings.equipLow) || 0)} a week</b></div></div><button class="btn" style="margin-top:8px" data-action="setBudget">✏️ Change</button></div>
 </div>
       <div class="card">${cardHead('💾', 'Backup')}<div class="btn-row"><button class="btn" data-action="download">⬇ Download backup</button><button class="btn red" data-action="clearSamples">Remove practice data</button></div>
       <div class="small muted" style="margin-top:8px">${window.officeCloud ? 'Everything is also saved in the office database online.' : 'The data is only on this computer until the online database is set up.'} 🔒 No Social Security numbers are stored in this CRM.</div></div>
@@ -1740,21 +1739,20 @@ const actions = {
     const l = db.settings.workday; [l[i - 1], l[i]] = [l[i], l[i - 1]]; await saveDb(); render();
   },
   setBudget: async () => {
-    const s = db.settings;
+    // owner 2026-12-06: equipment parts = ONE weekly number (kept in equipHigh; equipLow follows it)
+    const s = db.settings, eqNow = Number(s.equipHigh) || Number(s.equipLow) || 0;
     const v = await form('Budgets', [
       { name: 'purPct', label: '🛒 Purchase Requests: % of what was collected that week', type: 'number', required: true, hint: 'Everything except equipment parts. Example: 15 = 15% of the money collected Friday – Thursday.' },
-      { name: 'equipLow', label: '🔧 Equipment: weekly target', type: 'money', required: true, half: true },
-      { name: 'equipHigh', label: '🔧 Equipment: weekly top', type: 'money', required: true, half: true, hint: 'Parts for machines only.' }
-    ], { purPct: s.purPct, equipLow: s.equipLow, equipHigh: s.equipHigh });
+      { name: 'equip', label: '🔧 Equipment parts: weekly budget', type: 'money', required: true, hint: 'Parts for machines only, Friday – Thursday.' }
+    ], { purPct: s.purPct, equip: eqNow });
     if (!v) return;
-    v.purPct = Number(v.purPct) || 0;
-    if (Number(v.equipHigh) < Number(v.equipLow)) [v.equipLow, v.equipHigh] = [v.equipHigh, v.equipLow];
+    v.purPct = Number(v.purPct) || 0; const eq = Number(v.equip) || 0;
     const ch = [];
     if (v.purPct !== Number(s.purPct)) ch.push(`🛒 Purchase Requests: ${num(s.purPct)}% → <b>${num(v.purPct)}%</b> of collected`);
-    if (Number(v.equipLow) !== Number(s.equipLow) || Number(v.equipHigh) !== Number(s.equipHigh)) ch.push(`🔧 Equipment: ${money(s.equipLow)} – ${money(s.equipHigh)} → <b>${money(v.equipLow)} – ${money(v.equipHigh)}</b>`);
+    if (eq !== eqNow || Number(s.equipLow) !== eq) ch.push(`🔧 Equipment parts: ${money(eqNow)} → <b>${money(eq)}</b> a week`);
     if (!ch.length) return toast('Nothing changed');
     if (!(await sure('Change the budgets?', ch))) return;
-    Object.assign(s, { purPct: v.purPct, equipLow: Number(v.equipLow), equipHigh: Number(v.equipHigh) }); await saveDb(); render(); toast('✓ Saved');
+    Object.assign(s, { purPct: v.purPct, equipLow: eq, equipHigh: eq }); await saveDb(); render(); toast('✓ Saved');
   },
   download: () => {
     const a = document.createElement('a');
