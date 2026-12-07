@@ -1562,8 +1562,8 @@ function toFields() {
   ];
 }
 const toCheck = v => v.to < v.from ? 'The end date is before the start date' : '';
-async function toNew() {
-  const v = await form('Add time off', toFields(), {}, { check: toCheck });
+async function toNew(pre) {
+  const v = await form('Add time off', toFields(), pre && !pre.nodeType ? pre : {}, { check: toCheck });
   if (!v) return;
   if (!(await sure('Add this time off?', [`${esc(v.who)} · ${esc(v.kind)} · ${toRange(v)}`]))) return;
   db.timeOff.push({ id: uid(), ...v, at: Date.now() }); await saveDb(); render(); toast('✓ Added'); toLinkPush();

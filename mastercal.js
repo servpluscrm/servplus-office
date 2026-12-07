@@ -17,7 +17,7 @@ const MC_CATS = [
   { key: 'gen', label: 'General', color: '#2563eb' }
 ];
 // A department page opens on its own category; others = all. Bills also shows Insurance & Licenses (owner 2026-12-06: "they are kind of like bills")
-const MC_PAGE_CATS = { bills: ['bills', 'ins'] };
+const MC_PAGE_CATS = { bills: ['bills', 'ins'], calendar: ['timeoff'] };   // calendar = the Time Off page (owner 2026-12-06)
 let mcMonth = today().slice(0, 7);
 let mcState = { page: '', on: null };
 let mcLastRoute = '';
@@ -157,6 +157,9 @@ const _mcDash = views.dashboard.html;
 views.dashboard.html = function () { return _mcDash.apply(this, arguments) + mcHtml('dashboard'); };
 // Calendar page: replaces the old month box (the week stays above it)
 monthHtml = function () { return `<div style="margin-top:16px">${mcHtml('workday')}</div>`; };
+// Time Off page: the same calendar under the time off tiles, opened with only Time Off ticked (owner 2026-12-06); its + adds time off
+const _mcTimeOff = views.calendar.html;
+views.calendar.html = function () { return _mcTimeOff.apply(this, arguments) + `<div style="margin-top:16px">${mcHtml('calendar')}</div>`; };
 // Bills page: the same calendar with only Bills ticked + the black totals bar
 billCalHtml = function () { blMonth = mcMonth; return mcHtml('bills', billTotBarHtml()); };
 function billTotBarHtml() {
@@ -194,7 +197,7 @@ document.addEventListener('click', e => {
     else { on[k] = !on[k]; if (!MC_CATS.some(c => on[c.key])) MC_CATS.forEach(c => { on[c.key] = true; }); }
     return mcRedraw();
   }
-  if (t.closest('[data-mc-addev]')) return route() === 'bills' ? billNew({ due: today() }) : calAddTo(today());
+  if (t.closest('[data-mc-addev]')) return route() === 'bills' ? billNew({ due: today() }) : route() === 'calendar' ? toNew({ from: today(), to: today() }) : calAddTo(today());
   if (t.closest('[data-mc-all]')) { const on = mcOn(t.closest('.mc-card')?.dataset.mcPage || ''); MC_CATS.forEach(c => { on[c.key] = true; }); return mcRedraw(); }
   const mon = t.closest('[data-mc-mon]');
   if (mon) {
@@ -203,7 +206,7 @@ document.addEventListener('click', e => {
     return route() === 'bills' ? render() : mcRedraw();
   }
   const add = t.closest('[data-mc-add]');
-  if (add) { const day = add.dataset.mcAdd; return route() === 'bills' ? billNew({ due: day }) : calAddTo(day); }
+  if (add) { const day = add.dataset.mcAdd; return route() === 'bills' ? billNew({ due: day }) : route() === 'calendar' ? toNew({ from: day, to: day }) : calAddTo(day); }
   const more = t.closest('[data-mc-dayopen]');
   if (more) return mcDayOpen(more.dataset.mcDayopen);
   if (t.closest('.mc-chip, button, a')) return;
