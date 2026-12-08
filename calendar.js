@@ -25,6 +25,7 @@ const CAL_RULES = [
   { k: 'dispatch', dow: 0, ico: '🌙', text: 'After-hours dispatch' }
 ];
 function calRulesOn(day) {
+  if (db.settings.calRulesOn !== true) return [];   // owner 2026-12-08: weekly reminders (Purchasing day, breakfast, Red Bulls, after-hours dispatch) are off; set db.settings.calRulesOn = true to bring them back
   const s = db.settings, moves = s.calRuleMoves || {}, dow = dayOf(day).getDay(), out = [];
   CAL_RULES.forEach(r => { if ((s.calRuleDow?.[r.k] ?? r.dow) === dow && !moves[r.k + '|' + day]) out.push({ ...r, orig: day }); });
   Object.entries(moves).forEach(([key, nd]) => { if (nd !== day) return; const [k, orig] = key.split('|'), r = CAL_RULES.find(x => x.k === k); if (r) out.push({ ...r, orig }); });
