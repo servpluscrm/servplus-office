@@ -286,7 +286,7 @@ const PAGES = [
 ];
 // Pages that live inside another menu item (owner 2026-11-26: Passwords + Employees = one "Vault" section;
 // Smart Scan is only in the top bar now). The menu lights up the parent while one of them is open.
-const NAV_PARENT = { passwords: 'vault', employees: 'vault' };
+const NAV_PARENT = { passwords: 'vault', employees: 'vault', officefolder: 'vault' };
 function navCount(page) {
   if (page === 'notebook') return typeof NB === 'object' && NB.count ? NB.count() : 0;
   if (page === 'approvals') return pendingApprovals().length;

@@ -250,6 +250,7 @@ views.vault = {
       <div class="vlt-grid">
         ${tile('#/passwords', '🔐', 'Passwords', vtReady() ? `${n} saved · locked with the master password` : 'Set up the master password to start')}
         ${tile('#/employees', '👥', 'Employees', vtReady() ? `${db.empVault?.items?.length || 0} on file · locked with the master password` : 'Set up the master password on Passwords first')}
+        ${tile('#/officefolder', '📁', 'Office Manager folder', 'Google Drive · no master password needed')}
       </div>`;
   }
 };

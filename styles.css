@@ -1820,3 +1820,26 @@ button.md-hu:hover { background: #fde68a; }
 .mc-pick-btn.mc-c-ins { border-left-color: #ea580c; } .mc-pick-btn.mc-c-timeoff { border-left-color: #9333ea; }
 .mc-pick-btn.mc-c-shop { border-left-color: #f97316; } .mc-pick-btn.mc-c-equip { border-left-color: #0891b2; }
 @media (max-width: 520px) { .mc-pick-grid { grid-template-columns: 1fr; } }
+
+/* 📁 Office Manager folder (drivefolder.js, 2026-12-07) */
+.df-card { position: relative; padding: 0; overflow: hidden; container-type: inline-size; }
+.df-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); background: #f8fafc; }
+.df-crumbs { flex: 1 1 220px; font-size: 15px; min-width: 0; }
+.df-crumbs a { color: var(--brand); text-decoration: none; }
+.df-search { flex: 0 1 220px; min-width: 140px; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
+.df-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 80px 170px auto; gap: 10px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.df-row:hover { background: #f1f7fc; }
+.df-ico { font-size: 22px; text-align: center; }
+.df-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.df-back .df-name { color: var(--brand); font-weight: 500; }
+.df-acts { display: flex; gap: 4px; justify-content: flex-end; }
+.df-msg { padding: 22px 14px; text-align: center; }
+.df-msg.red { color: var(--danger); }
+.df-up { padding: 8px 14px; background: #fffbeb; border-bottom: 1px solid #fde68a; font-size: 13px; }
+.df-drop { position: absolute; inset: 0; background: rgba(11, 111, 184, .12); border: 3px dashed var(--brand); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; color: var(--brand); pointer-events: none; }
+.df-drop[hidden] { display: none; }
+.modal.df-prev { width: min(1100px, 96vw); max-width: 96vw; }
+.df-prev-body { height: min(78vh, 900px); display: flex; align-items: center; justify-content: center; background: #f1f5f9; }
+.df-prev-body img, .df-prev-body video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.df-prev-body iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+@container (max-width: 620px) { .df-row { grid-template-columns: 30px minmax(0, 1fr) auto; } .df-row .df-meta { display: none; } }
