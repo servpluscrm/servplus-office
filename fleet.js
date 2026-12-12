@@ -136,8 +136,8 @@ function tfFields() {
 function tfCheckNum(t) {
   return v => { const k = trKey(v.num); if (!k) return 'Type the truck number'; if (db.trucks.some(x => x !== t && trKey(x.num) === k)) return `Truck ${k} is already on the list`; return ''; };
 }
-async function tfAdd(pre = {}) {
-  const v = await form('Add truck', tfFields(), pre, { check: tfCheckNum(null) });
+async function tfAdd(pre = {}, onDelete) {
+  const v = await form('Add truck', tfFields(), pre, { check: tfCheckNum(null), ...(onDelete ? { onDelete } : {}) });
   if (!v) return null;
   if (!(await sure('Add this truck?', [`Truck ${esc(v.num)}${tfName(v) ? ' · ' + esc(tfName(v)) : ''}`]))) return null;
   const t = { id: uid(), ...v, num: trKey(v.num), service: [], at: Date.now() };
@@ -145,7 +145,7 @@ async function tfAdd(pre = {}) {
 }
 async function tfEdit(key) {
   const x = tfGet(key); if (!x) return;
-  if (!x.real) { const t = await tfAdd({ num: x.num }); if (t && TF.key === key) TF.key = t.id; if (t) tfDraw(); return; }
+  if (!x.real) { const t = await tfAdd({ num: x.num }, () => tfRemoveGhost(x)); if (t && TF.key === key) TF.key = t.id; if (t) tfDraw(); return; }
   const t = x.real, old = trKey(t.num);
   const v = await form('Truck ' + t.num, tfFields(), t, { check: tfCheckNum(t), onDelete: () => tfRemove(t) });
   if (!v) return;
@@ -158,6 +158,16 @@ async function tfRemove(t) {
   const n = tfReqs(t).length;
   if (!(await sure(`Remove Truck ${esc(t.num)}?`, [`Its details and the work logged by hand are removed`, ...(n ? [`Its ${n} request${n === 1 ? '' : 's'} stay (the tile comes back with just the number)`] : [])], 'Remove'))) return false;
   db.trucks = db.trucks.filter(x => x !== t); await saveDb(); render(); tfClose(); toast('Removed'); return true;
+}
+
+// A tile that only exists because requests / work were logged with its number (no truck was ever made): removing it deletes those
+async function tfRemoveGhost(x) {
+  const k = trKey(x.num), mine = db.truckReqs.filter(r => trKey(r.truck) === k), n = mine.length;
+  if (!(await sure(`Remove Truck ${esc(x.num)}?`, [n ? `This truck was never added, it only shows because of ${n} request${n === 1 ? '' : 's'} / work entr${n === 1 ? 'y' : 'ies'}. ${n === 1 ? 'It is' : 'They are'} deleted too.` : 'Nothing is lost.'], 'Remove'))) return false;
+  const ids = new Set(mine.map(r => r.id));
+  db.truckReqs = db.truckReqs.filter(r => !ids.has(r.id));
+  db.staffReqs = (db.staffReqs || []).filter(r => !ids.has(r.recId));
+  await saveDb(); render(); tfClose(); toast('Removed'); return true;
 }
 
 // ---------- The truck file ----------
@@ -621,11 +631,11 @@ async function tfWorkOpen(key) {
 // ---------- ⋯ menu on a tile ----------
 async function tfMore(key) {
   const t = tfGet(key); if (!t) return;
-  const a = await ask('Truck ' + t.num, '', [{ label: 'Close', value: null }, { label: '✏️ Edit truck', value: 'edit' }, { label: '+ New request', value: 'req' }, { label: '+ Log work done', value: 'work' }, ...(t.real ? [{ label: '🗑 Remove truck', cls: 'red', value: 'del' }] : [])]);
+  const a = await ask('Truck ' + t.num, '', [{ label: 'Close', value: null }, { label: '✏️ Edit truck', value: 'edit' }, { label: '+ New request', value: 'req' }, { label: '+ Log work done', value: 'work' }, { label: '🗑 Remove truck', cls: 'red', value: 'del' }]);
   if (!a) return;
   TF.key = key;
   if (a === 'edit') return tfEdit(key);
-  if (a === 'del') return tfRemove(t.real);
+  if (a === 'del') return t.real ? tfRemove(t.real) : tfRemoveGhost(t);
   tfOpen(key); if (a === 'req') tfNewReq(); else tfWorkAdd();
 }
 
