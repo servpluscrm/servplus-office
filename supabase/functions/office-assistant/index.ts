@@ -251,6 +251,49 @@ with "- " lines. Money as $1,234.50. You can't change anything or send anything;
     }
   }
 
+  // mode "web" = 🌐 Look it up online (helper.js hpWebAi, 2026-12-11): a question that is NOT about her own records
+  // (truck specs, Oregon / Washington rules, a company's phone number…). Haiku + up to 3 web searches (~4¢).
+  // Only the question (and a few earlier lines of the chat) goes out: none of her records. Words + the pages it used; changes nothing.
+  if (body.mode === "web") {
+    const question = String(body.question || "").slice(0, 600);
+    if (!question.trim()) return reply({ error: "Type a question first." }, 400);
+    const recent = (Array.isArray(body.recent) ? body.recent : []).map((x: unknown) => String(x).slice(0, 300)).slice(-4).join("\n");
+    const SYS = `You answer a question for the office manager of SERVPLUS, a water damage restoration company in Portland, Oregon /
+Vancouver, Washington. Search the web, then answer in 1 to 5 short plain sentences (or a few "- " lines). Prefer official or
+manufacturer pages. Say plainly when sources disagree or you couldn't confirm something. Give numbers (specs, fees, phone
+numbers) exactly as the source says. No preamble, no markdown headings.`;
+    const tool = { type: "web_search_20250305", name: "web_search", max_uses: 3, user_location: { type: "approximate", city: "Portland", region: "Oregon", country: "US", timezone: "America/Los_Angeles" } };
+    // deno-lint-ignore no-explicit-any
+    const messages: any[] = [{ role: "user", content: `${recent ? "EARLIER IN THIS CHAT:\n" + recent + "\n\n" : ""}QUESTION: ${question}` }];
+    let cost = 0, searches = 0;
+    try {
+      const client = new Anthropic({ apiKey: key });
+      // deno-lint-ignore no-explicit-any
+      let res: any;
+      for (let turn = 0; turn < 3; turn++) {
+        // deno-lint-ignore no-explicit-any
+        res = await client.messages.create({ model: MODEL, max_tokens: 1200, system: SYS, tools: [tool as any], messages });
+        cost += costOf(res.usage, MODEL); searches += res.usage?.server_tool_use?.web_search_requests || 0;
+        if (res.stop_reason !== "pause_turn") break;
+        messages.push({ role: "assistant", content: res.content });
+      }
+      cost += searches * 0.01;
+      const after = await usageNow();
+      await putRow("ai_usage", { month: after.month, cost: after.cost + cost, calls: after.calls + 1 });
+      // deno-lint-ignore no-explicit-any
+      const text = res.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("").trim();
+      if (!text) return reply({ error: "No answer" }, 502);
+      const srcs: { url: string; title: string }[] = [];
+      // deno-lint-ignore no-explicit-any
+      for (const b of res.content as any[]) if (b?.type === "text" && Array.isArray(b.citations)) b.citations.forEach((c: any) => { if (/^https?:\/\//.test(c.url || "") && !srcs.some(s => s.url === c.url)) srcs.push({ url: c.url, title: String(c.title || "").slice(0, 120) }); });
+      return reply({ answer: text.slice(0, 2000), sources: srcs.slice(0, 4), cost });
+    } catch (err) {
+      if (err instanceof Anthropic.RateLimitError) return reply({ error: "The assistant is busy, try again in a moment." }, 429);
+      if (err instanceof Anthropic.APIError) return reply({ error: `Assistant error ${err.status}` }, 502);
+      return reply({ error: "Assistant error" }, 500);
+    }
+  }
+
   // mode "price" = 🛒 ✨ Find the best price (app.js purPriceCheck, 2026-12-02): searches the web for one shop item, near
   // Portland / Vancouver and online. Quick = Haiku + up to 4 searches (~6¢); deep = Sonnet + up to 8 searches (~20¢).
   // Web search costs $10 per 1,000 searches on top of tokens. Nothing is bought: the CRM shows links to check.

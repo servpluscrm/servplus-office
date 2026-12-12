@@ -190,7 +190,10 @@ function hpAnswer(text) {
   const res = searchAll(text.replace(/^(where is|find|search( for)?|look up|show me)\s+/i, ''));
   if (res.length) { hpLastRes = res; return `Here's what I found:<br>${res.slice(0, 6).map((r, i) => `<button class="hp-res" data-action="hpPickChat" data-i="${i}"><b>${esc(r.t)}</b><small>${esc(r.w)}</small></button>`).join('')}`; }
   // Nothing in her own records answered it. The real AI costs a little, so it only runs when she taps the button (owner 2026-12-11).
-  return `I couldn't answer that from your records.<br><button class="btn pri sm" style="margin-top:6px" data-action="hpAskAi" data-q="${esc(text)}">✨ Ask the AI (about 1¢)</button><br><small>Or try: "what should I do now", "bills this week", "budget", or tell me something to put away: "remind me to call the agent Friday"</small>`;
+  return `🔎 I searched your CRM and couldn't find that. Want me to look further?<div class="hp-asks" style="display:flex;flex-direction:column;gap:6px;margin:8px 0">
+    <button class="btn pri sm" data-action="hpAskAi" data-q="${esc(text)}">✨ Ask the AI about my records (about 1¢)</button>
+    <button class="btn sm" data-action="hpWebAi" data-q="${esc(text)}">🌐 Look it up online (about 4¢)</button></div>
+    <small>Online is for things outside the CRM, like: <button class="hp-link" data-action="hpFillQ" data-q="What is the oil capacity of a 2014 Nissan NV2500?">oil capacity of a 2014 Nissan NV2500</button> · <button class="hp-link" data-action="hpFillQ" data-q="Does Oregon require the CCB number on invoices?">Oregon CCB number on invoices</button> · <button class="hp-link" data-action="hpFillQ" data-q="What are Grainger's hours in Portland?">Grainger hours in Portland</button></small>`;
 }
 
 // ---------- ✨ The real AI, second (office-assistant mode "ask") ----------
@@ -214,6 +217,23 @@ function hpFacts(text) {
   const found = searchAll(text.replace(/^(where is|find|search( for)?|look up|show me)\s+/i, '')).slice(0, 5).map(r => `${r.t} (${r.w})`);
   if (found.length) f.closest_matches = found;
   return JSON.stringify(f).length > 9000 ? JSON.parse(JSON.stringify(f, (k, v) => Array.isArray(v) ? v.slice(0, 15) : v)) : f;
+}
+// 🌐 Outside the CRM: only the question goes out (none of her records). Web search, about 4¢.
+async function hpWebAi(text) {
+  if (!window.officeCloud?.invoke) { hpChat.push({ who: 'ai', html: 'Looking things up online works once you’re signed in.' }); return drawHelperBody(); }
+  hpChat.push({ who: 'ai', html: '🌐 Looking it up online…' });
+  const slot = hpChat[hpChat.length - 1]; hpView = 'chat'; drawHelperBody();
+  const strip = h => String(h || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const recent = hpChat.slice(-7, -2).filter(m => !m.sp).map(m => `${m.who === 'me' ? 'Her' : 'You'}: ${strip(m.html)}`);
+  try {
+    const r = await window.officeCloud.invoke('office-assistant', { mode: 'web', question: text, recent });
+    if (r?.error || typeof r?.answer !== 'string') throw new Error(r?.error || 'No answer');
+    const src = (r.sources || []).filter(s => /^https?:\/\//.test(s.url)).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</a>`).join(' · ');
+    slot.html = `${esc(r.answer).replace(/\n/g, '<br>')}${src ? `<br><small>Sources: ${src}</small>` : ''}<br><small class="muted">🌐 From the web, check anything important · nothing was changed</small>`;
+  } catch (err) {
+    slot.html = '⚠ ' + (/Unknown mode/i.test(err.message) ? 'The online search isn’t updated on the server yet.' : esc(err.message || 'The search didn’t work right now.'));
+  }
+  drawHelperBody();
 }
 async function hpAskAi(text) {
   if (!window.officeCloud?.invoke) { hpChat.push({ who: 'ai', html: 'The AI works once you’re signed in online.' }); return drawHelperBody(); }
@@ -244,6 +264,8 @@ Object.assign(actions, {
   hpPick: el => { const r = searchAll(hpFind)[+el.dataset.i]; if (r) hpPickRes(r); },
   hpPickChat: el => { const r = hpLastRes[+el.dataset.i]; if (r) hpPickRes(r); },
   hpAskAi: el => hpAskAi(el.dataset.q || ''),
+  hpWebAi: el => hpWebAi(el.dataset.q || ''),
+  hpFillQ: el => { const i = document.getElementById('hpInput'); if (i) { i.value = el.dataset.q || ''; i.focus(); } },
   hpHide: () => { localStorage.setItem('office-hp-hidden', '1'); drawHelper(); },
   hpShow: () => { localStorage.setItem('office-hp-hidden', '0'); drawHelper(); },
   hpGo: () => { const c = hpCurrent(); c?.act(); },
