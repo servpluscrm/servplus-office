@@ -213,6 +213,44 @@ with what to do, names the thing. No greetings, no filler, no emojis. If nothing
     }
   }
 
+  // mode "ask" = ✨ Ask SERVPLUS AI (helper.js hpAskAi, 2026-12-11): a question her own records could not answer. The CRM
+  // sends only the sections the question is about (facts), already cut short. Haiku, short answer, about a cent. Words only:
+  // it never changes anything. The CRM asks her before sending (a button), so no tokens are spent on what it can answer itself.
+  if (body.mode === "ask") {
+    const question = String(body.question || "").slice(0, 600);
+    if (!question.trim()) return reply({ error: "Type a question first." }, 400);
+    const facts = JSON.stringify(body.facts || {}).slice(0, 10000);
+    const recent = (Array.isArray(body.recent) ? body.recent : []).map((x: unknown) => String(x).slice(0, 300)).slice(-6).join("\n");
+    const SYS = `You are the office assistant inside the office CRM of SERVPLUS, a water damage restoration company in Oregon /
+Washington. You talk to the office manager. Answer ONLY from the FACTS the CRM sent (her bills, purchase requests, equipment,
+trucks, renewals, time off, to-dos). If the facts don't contain the answer, say so plainly in one sentence and say what to
+check or where in the CRM; never invent names, amounts or dates. Be short and plain: 1 to 4 sentences, or a short list
+with "- " lines. Money as $1,234.50. You can't change anything or send anything; you only answer.
+"go" = the CRM page that best matches the answer, one of: #/dashboard #/purchasing #/shop #/bills #/insurance #/vehicles
+#/calendar #/stats #/notebook #/contacts #/management, or "" when none fits.`;
+    const SCHEMA = { type: "object", additionalProperties: false, required: ["answer", "go"], properties: { answer: STR, go: STR } };
+    try {
+      const client = new Anthropic({ apiKey: key });
+      const res = await client.messages.create({
+        model: MODEL, max_tokens: 500,
+        output_config: { format: { type: "json_schema", schema: SCHEMA } },
+        system: SYS,
+        messages: [{ role: "user", content: `${recent ? "EARLIER IN THIS CHAT:\n" + recent + "\n\n" : ""}TODAY: ${String(body.today || (body.facts && body.facts.today) || "").slice(0, 10)}\nFACTS: ${facts}\n\nHER QUESTION: ${question}` }],
+      });
+      const after = await usageNow();
+      await putRow("ai_usage", { month: after.month, cost: after.cost + costOf(res.usage, MODEL), calls: after.calls + 1 });
+      const out = res.content.find((b) => b.type === "text");
+      if (!out || out.type !== "text") return reply({ error: "No answer" }, 502);
+      const j = JSON.parse(out.text);
+      return reply({ answer: String(j.answer || "").slice(0, 1500), go: String(j.go || ""), cost: costOf(res.usage, MODEL) });
+    } catch (err) {
+      if (err instanceof Anthropic.AuthenticationError) return reply({ error: "The assistant's key isn't working (check ANTHROPIC_API_KEY)." }, 500);
+      if (err instanceof Anthropic.RateLimitError) return reply({ error: "The assistant is busy, try again in a moment." }, 429);
+      if (err instanceof Anthropic.APIError) return reply({ error: `Assistant error ${err.status}` }, 502);
+      return reply({ error: "Assistant error" }, 500);
+    }
+  }
+
   // mode "price" = 🛒 ✨ Find the best price (app.js purPriceCheck, 2026-12-02): searches the web for one shop item, near
   // Portland / Vancouver and online. Quick = Haiku + up to 4 searches (~6¢); deep = Sonnet + up to 8 searches (~20¢).
   // Web search costs $10 per 1,000 searches on top of tokens. Nothing is bought: the CRM shows links to check.
