@@ -1523,7 +1523,7 @@ textarea.pf-in { resize: vertical; font-weight: 500; min-height: 44px; }
 .tf-file .modal-head .tf-mtabs { flex: 1 1 0; min-width: 0; margin: 0 8px; }
 .tf-file .modal-head h3 { flex: 0 0 auto; white-space: nowrap; }   /* the title only takes its own width; the tabs take the rest */
 .tf-mtab b { color: var(--brand-dark); }
-.tf-mtab { flex: 1 1 0; min-width: 110px; max-width: none; }   /* the mechanic tabs share the whole space between the title and Edit truck (owner 2026-12-11) */
+.tf-mtab { flex: 0 1 240px; min-width: 46px; padding: 0 10px; }   /* like Chrome tabs: full width while there is room, every tab shortens together as more are added (owner 2026-12-11) */
 /* What the owner said, on purchase requests and bills (owner 2026-12-03) */
 .pf-owner { margin: 0 0 12px; }
 .pf-owner .eqf-card { margin: 0; }
