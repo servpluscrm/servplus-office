@@ -327,7 +327,9 @@ function purWeekBase(s, keep) {
 function purCollected(from, to) {
   if (typeof spendEnsure === 'function') spendEnsure();   // kept numbers show at once; fresh ones are fetched (every 2 min at most)
   if (typeof stData === 'undefined' || !stData || typeof stMaster !== 'function') { if (typeof spendEnsure === 'function') spendEnsure(); return null; }
-  const a = dayOf(from), b = dayOf(to); b.setDate(b.getDate() + 1);
+  // Same week as the ServPlus Dispatch stats (owner 2026-12-12: Dispatch said ~$5,000, here only $1,200): Thursday 1 PM before the
+  // Friday → Thursday 1 PM at the end, so Thursday afternoon's money counts toward the week it starts.
+  const a = dayOf(from), b = dayOf(to); a.setDate(a.getDate() - 1); a.setHours(13, 0, 0, 0); b.setHours(13, 0, 0, 0);
   try { return stMaster(a, b).collected || 0; } catch { return null; }
 }
 // Other money out that comes out of the same 15% (owner 2026-12-06: "15% covers purchase requests and jobsite receipts,
