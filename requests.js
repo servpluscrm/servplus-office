@@ -20,10 +20,15 @@ const QR_FN = 'office-request';
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 
 // ---------- Truck maintenance (Trucks/Cars) ----------
+// The trucks that are really made on the Trucks/Cars page (owner 2026-12-11: the QR form only PICKS one of these)
+function qrTruckNums() {
+  const k = x => String(x ?? '').replace(/truck|#/gi, '').trim().toUpperCase();
+  return [...new Set((db.trucks || []).map(t => k(t.num)).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
 function truckFields() {
   return [
     { name: 'who', label: 'Technician name', required: true },
-    { name: 'truck', label: 'Truck number', required: true, half: true, list: [...new Set((db.truckReqs || []).map(t => t.truck).filter(Boolean))] },
+    { name: 'truck', label: 'Truck number', required: true, half: true, list: qrTruckNums() },
     { name: 'mileage', label: 'Mileage', type: 'number', half: true },
     { name: 'request', label: 'Request', type: 'textarea', required: true, placeholder: 'What does the truck need?' },
     { name: 'photo', label: 'Picture', type: 'photo' },
@@ -41,7 +46,8 @@ const QR_TYPES = {
     staff: ['name', 'note', 'photo'], prefill: 'name', words: 'Scan to report broken equipment, ask for a part or mark it fixed',
     adjust: { name: { label: 'Which machine', hint: 'e.g. Dehu #12', list: () => db.equipment.map(e => e.name) }, note: { label: 'What is wrong' }, photo: { label: 'Picture' } } },
   truck: { ico: '🚚', label: 'Truck maintenance', list: 'truckReqs', page: 'vehicles', fields: () => truckFields(), nameField: 'who',
-    staff: ['truck', 'mileage', 'request', 'photo', 'photo2', 'photo3'], prefill: 'truck', words: 'Scan to report a truck problem' },
+    staff: ['truck', 'mileage', 'request', 'photo', 'photo2', 'photo3'], prefill: 'truck', words: 'Scan to report a truck problem',
+    adjust: { truck: { pick: () => qrTruckNums(), pickWord: 'Pick your truck' } } },
   timeoff: { ico: '🏖️', label: 'Time off', list: 'timeOff', page: 'calendar', fields: () => toFields(), nameField: 'who',
     staff: ['kind', 'from', 'to', 'note'], prefill: null, words: 'Scan to ask for time off' }
 };
@@ -57,6 +63,10 @@ function qrFormFor(type) {
     const hint = 'hint' in a ? a.hint : f.hint; if (hint) o.hint = hint;
     const list = a.list ? a.list() : f.list; if (list?.length) o.list = [...new Set(list)].slice(0, 200);
     if (f.options) o.options = f.options;
+    if (a.pick) {   // a drop-down of what already exists: people on the QR form can only choose, never make one
+      o.type = 'select'; delete o.list;
+      o.options = [['', a.pickWord || 'Pick one'], ...a.pick().map(x => [x, 'Truck ' + x])];
+    }
     if (f.half) o.half = true;
     if (f.placeholder) o.placeholder = f.placeholder;
     if (f.value != null && f.name !== T.nameField) o.value = f.value;
