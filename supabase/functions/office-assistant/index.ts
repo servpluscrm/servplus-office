@@ -252,7 +252,7 @@ with "- " lines. Money as $1,234.50. You can't change anything or send anything;
   }
 
   // mode "web" = 🌐 Look it up online (helper.js hpWebAi, 2026-12-11): a question that is NOT about her own records
-  // (truck specs, Oregon / Washington rules, a company's phone number…). Haiku + up to 3 web searches (~4¢).
+  // (truck specs, Oregon / Washington rules, a company's phone number…). Haiku + ONE web search (~1-2¢; complicated ones she can Google).
   // Only the question (and a few earlier lines of the chat) goes out: none of her records. Words + the pages it used; changes nothing.
   if (body.mode === "web") {
     const question = String(body.question || "").slice(0, 600);
@@ -260,9 +260,9 @@ with "- " lines. Money as $1,234.50. You can't change anything or send anything;
     const recent = (Array.isArray(body.recent) ? body.recent : []).map((x: unknown) => String(x).slice(0, 300)).slice(-4).join("\n");
     const SYS = `You answer a question for the office manager of SERVPLUS, a water damage restoration company in Portland, Oregon /
 Vancouver, Washington. Search the web, then answer in 1 to 5 short plain sentences (or a few "- " lines). Prefer official or
-manufacturer pages. Say plainly when sources disagree or you couldn't confirm something. Give numbers (specs, fees, phone
+manufacturer pages. For "is this a normal price?" questions say whether it looks LOW, NORMAL or HIGH and give the usual range with where you saw it (new vs used, brand matter). Say plainly when sources disagree or you couldn't confirm something. Give numbers (specs, fees, phone
 numbers) exactly as the source says. No preamble, no markdown headings.`;
-    const tool = { type: "web_search_20250305", name: "web_search", max_uses: 3, user_location: { type: "approximate", city: "Portland", region: "Oregon", country: "US", timezone: "America/Los_Angeles" } };
+    const tool = { type: "web_search_20250305", name: "web_search", max_uses: 1, user_location: { type: "approximate", city: "Portland", region: "Oregon", country: "US", timezone: "America/Los_Angeles" } };
     // deno-lint-ignore no-explicit-any
     const messages: any[] = [{ role: "user", content: `${recent ? "EARLIER IN THIS CHAT:\n" + recent + "\n\n" : ""}QUESTION: ${question}` }];
     let cost = 0, searches = 0;

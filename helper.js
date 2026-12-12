@@ -192,8 +192,9 @@ function hpAnswer(text) {
   // Nothing in her own records answered it. The real AI costs a little, so it only runs when she taps the button (owner 2026-12-11).
   return `🔎 I searched your CRM and couldn't find that. Want me to look further?<div class="hp-asks" style="display:flex;flex-direction:column;gap:6px;margin:8px 0">
     <button class="btn pri sm" data-action="hpAskAi" data-q="${esc(text)}">✨ Ask the AI about my records (about 1¢)</button>
-    <button class="btn sm" data-action="hpWebAi" data-q="${esc(text)}">🌐 Look it up online (about 4¢)</button></div>
-    <small>Online is for things outside the CRM, like: <button class="hp-link" data-action="hpFillQ" data-q="What is the oil capacity of a 2014 Nissan NV2500?">oil capacity of a 2014 Nissan NV2500</button> · <button class="hp-link" data-action="hpFillQ" data-q="Does Oregon require the CCB number on invoices?">Oregon CCB number on invoices</button> · <button class="hp-link" data-action="hpFillQ" data-q="What are Grainger's hours in Portland?">Grainger hours in Portland</button></small>`;
+    <button class="btn sm" data-action="hpWebAi" data-q="${esc(text)}">🌐 Look it up online (about 1–2¢)</button>
+    <a class="btn sm" href="https://www.google.com/search?q=${encodeURIComponent(text)}" target="_blank" rel="noopener">🔍 Just Google it (free)</a></div>
+    <small>Online is for things outside the CRM (including "is this a normal price?"), like: <button class="hp-link" data-action="hpFillQ" data-q="What is the oil capacity of a 2014 Nissan NV2500?">oil capacity of a 2014 Nissan NV2500</button> · <button class="hp-link" data-action="hpFillQ" data-q="Does Oregon require the CCB number on invoices?">Oregon CCB number on invoices</button> · <button class="hp-link" data-action="hpFillQ" data-q="Is $85 a normal price for a 20 gallon wet/dry shop vac?">is $85 a normal price for a shop vac</button> · <button class="hp-link" data-action="hpFillQ" data-q="What are Grainger's hours in Portland?">Grainger hours in Portland</button></small>`;
 }
 
 // ---------- ✨ The real AI, second (office-assistant mode "ask") ----------
