@@ -1845,3 +1845,14 @@ button.md-hu:hover { background: #fde68a; }
 .df-prev-body iframe { width: 100%; height: 100%; border: 0; background: #fff; }
 @container (max-width: 620px) { .df-row { grid-template-columns: 30px minmax(0, 1fr) auto; } .df-row .df-meta { display: none; } }
 .emp-wuhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 20px 0 8px; flex-wrap: wrap; }
+/* Passwords as a compact sheet (owner 2026-12-16, from a Google Sheets picture) */
+.vt-sheet { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.vt-sheet th { text-align: left; font-weight: 600; padding: 5px 8px; border: 1px solid #d5dbe5; background: #f4f6fa; position: sticky; top: 0; }
+.vt-sheet td { padding: 4px 8px; border: 1px solid #e3e7ee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 26px; }
+.vt-sheet tr.vt-row { cursor: pointer; } .vt-sheet tr.vt-row:hover td { background: #eef5fc; }
+.vt-sheet .vt-t { display: inline-block; max-width: calc(100% - 26px); overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.vt-sheet .vt-cp { border: 0; background: none; cursor: pointer; padding: 0 3px; font-size: 12px; opacity: .55; vertical-align: middle; } .vt-sheet .vt-cp:hover { opacity: 1; }
+.vt-sheet tr.vt-row { display: table-row; padding: 0; border: 0; border-radius: 0; background: none; }
+.vt-sheet tr.vt-row:hover { background: none; border: 0; }
+.vt-sheet td { display: table-cell; }
+@media (max-width: 700px) { .vt-list { overflow-x: auto; } .vt-sheet { min-width: 640px; } }

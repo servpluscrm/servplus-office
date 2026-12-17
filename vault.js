@@ -201,15 +201,17 @@ views.passwords = {
       rows.push({ it, o });
     }
     rows.sort((a, b) => String(a.o.name).localeCompare(String(b.o.name)));
-    box.innerHTML = rows.length ? rows.map(({ it, o }) => {
+    const cell = (v, cls = '') => `<td class="${cls}">${v}</td>`;
+    box.innerHTML = rows.length ? `<table class="vt-sheet"><colgroup><col style="width:22%"><col style="width:20%"><col style="width:17%"><col style="width:23%"><col style="width:18%"></colgroup>
+      <tr><th>Name of the thing</th><th>Website</th><th>User name</th><th>Password</th><th>Notes</th></tr>${rows.map(({ it, o }) => {
       const site = o.url ? (/^https?:/i.test(o.url) ? o.url : 'https://' + o.url) : '';
-      return `<div class="vt-row" data-vt-edit="${it.id}">
-        <div class="vt-main"><b>${esc(o.name)}</b>${o.user ? `<span class="muted"> · ${esc(o.user)}</span>` : ''}${site ? `<div><a href="${esc(site)}" target="_blank" rel="noopener" data-stop>${esc(o.url)}</a></div>` : ''}</div>
-        <code class="vt-pw">${o.pass ? (vtShown.has(it.id) ? esc(o.pass) : '••••••••••') : '<span class="muted">none</span>'}</code>
-        <div class="vt-btns">${o.pass ? `<button class="btn sm" data-vt-eye="${it.id}">${vtShown.has(it.id) ? '🙈' : '👁'}</button>` : ''}
-          ${o.user ? `<button class="btn sm" data-vt-copy="${it.id}|user">📋 Username</button>` : ''}
-          ${o.pass ? `<button class="btn sm pri" data-vt-copy="${it.id}|pass">📋 Password</button>` : ''}</div></div>`;
-    }).join('') : `<div class="empty">${db.vault.items.length ? 'Nothing matches that.' : 'No passwords saved yet. Tap “+ Add password”.'}</div>`;
+      return `<tr class="vt-row" data-vt-edit="${it.id}" title="Click the row to change it">
+        ${cell(`<b>${esc(o.name)}</b>`)}
+        ${cell(site ? `<a href="${esc(site)}" target="_blank" rel="noopener" data-stop>${esc(o.url)}</a>` : '')}
+        ${cell(o.user ? `<span class="vt-t">${esc(o.user)}</span><button class="vt-cp" data-vt-copy="${it.id}|user" title="Copy the user name">📋</button>` : '')}
+        ${cell(o.pass ? `<code class="vt-t">${vtShown.has(it.id) ? esc(o.pass) : '••••••••••'}</code><button class="vt-cp" data-vt-eye="${it.id}" title="Show / hide">${vtShown.has(it.id) ? '🙈' : '👁'}</button><button class="vt-cp" data-vt-copy="${it.id}|pass" title="Copy the password">📋</button>` : '<span class="muted">none</span>')}
+        ${cell(o.notes ? `<span class="vt-t" title="${esc(o.notes)}">${esc(String(o.notes).replace(/\s*\n\s*/g, ' · '))}</span>` : '')}</tr>`;
+    }).join('')}</table>` : `<div class="empty">${db.vault.items.length ? 'Nothing matches that.' : 'No passwords saved yet. Tap “+ Add password”.'}</div>`;
     const qi = document.querySelector('[data-vt-q]');
     qi?.addEventListener('input', () => { vtQ = qi.value; const pos = qi.selectionStart; render(); const n = document.querySelector('[data-vt-q]'); n?.focus(); n?.setSelectionRange(pos, pos); });
   }
