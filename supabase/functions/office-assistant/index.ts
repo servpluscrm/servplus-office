@@ -56,6 +56,20 @@ const SCAN_SCHEMA = {
   additionalProperties: false,
 };
 
+
+// Employee write-up papers (warnings). Sent with body.doc = "writeup". Never guess: unreadable boxes stay "".
+const WU_SYSTEM = `You read ONE paper employee write-up (a warning / disciplinary notice) for the office manager of SERVPLUS, a water damage
+restoration company. Pull out: employee (the person it is for), date (YYYY-MM-DD, the date of the write-up), level ("verbal" =
+verbal warning / coaching, "written" = written warning, "final" = final warning / last chance / suspension; "" if unclear),
+title (a short plain label of what it is about, under 8 words), what (what happened, 1-4 plain sentences, no opinions added),
+by (who wrote it up / the supervisor), signed ("yes" = an employee signature is present, "no" = it says refused or the employee
+line is blank, "" if unclear). Never invent anything. Never copy a Social Security number.`;
+const WU_SCHEMA = {
+  type: "object",
+  properties: { employee: STR, date: STR, level: { type: "string", enum: ["verbal", "written", "final", ""] }, title: STR, what: STR, by: STR, signed: { type: "string", enum: ["yes", "no", ""] } },
+  required: ["employee", "date", "level", "title", "what", "by", "signed"],
+  additionalProperties: false,
+};
 const thisMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit" }).format(new Date());
 // deno-lint-ignore no-explicit-any
 const costOf = (u: any, model: string) => { const P = PRICES[model] || PRICES[MODEL]; return ((u?.input_tokens || 0) * P.input + (u?.output_tokens || 0) * P.output) / 1e6; };
@@ -441,6 +455,7 @@ TODAY: ${String(body.today || "").slice(0, 10)}`;
   const data = String(body.data || "");
   if (!data) return reply({ error: "No document" }, 400);
   if (data.length > 30_000_000) return reply({ error: "That file is too big (max about 20 MB)." }, 413);
+  const isWu = body.doc === "writeup";
   const isPdf = /pdf/.test(mediaType);
   const imgType = ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mediaType) ? mediaType : "";
   if (!isPdf && !imgType) return reply({ error: "Send a picture (JPG / PNG) or a PDF." }, 400);
@@ -450,8 +465,8 @@ TODAY: ${String(body.today || "").slice(0, 10)}`;
     const res = await client.messages.create({
       model: MODEL,
       max_tokens: 2000,
-      output_config: { format: { type: "json_schema", schema: SCAN_SCHEMA } },
-      system: [{ type: "text", text: SCAN_SYSTEM, cache_control: { type: "ephemeral" } }],
+      output_config: { format: { type: "json_schema", schema: isWu ? WU_SCHEMA : SCAN_SCHEMA } },
+      system: [{ type: "text", text: isWu ? WU_SYSTEM : SCAN_SYSTEM, cache_control: { type: "ephemeral" } }],
       messages: [{
         role: "user",
         content: [

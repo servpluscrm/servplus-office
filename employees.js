@@ -176,7 +176,8 @@ function empFileHtml(o, id) {
         <div>${o.packetAt ? `✓ Sent ${fmtDay(ymd(o.packetAt), true)}${o.packetHow ? ' · ' + esc(o.packetHow) : ''}${o.packetBy ? ' by ' + esc(o.packetBy) : ''} · <a href="#" data-emp-packet="${id}">Change</a>` : `<button class="btn sm pri" data-emp-packet="${id}">📦 Mark packet sent</button>`}</div>
         ${o.notes ? `<div class="emp-sec">🗒 Notes</div><div class="muted" style="white-space:pre-wrap">${esc(o.notes)}</div>` : ''}
         <div class="emp-acts"><button class="btn" data-emp-edit="${id}">✏️ Edit</button><button class="btn" data-emp-past="${id}">${o.past ? '↩ Back to current' : 'Mark as past employee'}</button><button class="btn red" data-emp-del="${id}">🗑 Delete</button></div></div>
-      <div><div class="emp-sec">📄 Papers turned in</div>${papers}<div class="small muted" style="margin-top:8px">🔒 Every scan is locked with the master password before it is saved.</div></div></div></div>`;
+      <div><div class="emp-sec">📄 Papers turned in</div>${papers}<div class="small muted" style="margin-top:8px">🔒 Every scan is locked with the master password before it is saved.</div>
+        ${wuBoxHtml(o, id)}</div></div></div>`;
 }
 function empRedraw() { empWins.forEach(w => w.bg.isConnected ? w.redraw() : empWins.delete(w)); }
 async function empFile(id) {
@@ -187,6 +188,8 @@ async function empFile(id) {
   w.bg.addEventListener('click', async e => {
     const t = e.target;
     if (t.closest('[data-emp-edit]')) return empEdit(id);
+    const wn = t.closest('[data-emp-wu]'); if (wn) return wuNew(id, wn.dataset.empWu.split('|')[1]);
+    const wo = t.closest('[data-emp-wuopen]'); if (wo) return wuOpen(id, wo.dataset.empWuopen.split('|')[1]);
     if (t.closest('[data-emp-packet]')) { e.preventDefault(); return empPacket(id); }
     const add = t.closest('[data-emp-add]'); if (add) return empAddPaper(id, add.dataset.empAdd.split('|')[1]);
     const pv = t.closest('[data-emp-prev]'); if (pv) { const [, k, i] = pv.dataset.empPrev.split('|'); return empPreview(id, k, +i); }
@@ -199,7 +202,7 @@ async function empFile(id) {
     if (t.closest('[data-emp-del]')) {
       const x = empItems().find(y => y.id === id); if (!x) return; const c = await empOpen(x);
       if (!(await sure('Delete this employee?', [`<b>${esc(c.name)}</b> and every paper on file.`, 'This can’t be undone. To keep their file, use “Mark as past employee”.'], 'Delete'))) return;
-      Object.values(c.papers || {}).forEach(p => (p.files || []).forEach(f => fileDel(f.fid)));
+      Object.values(c.papers || {}).forEach(p => (p.files || []).forEach(f => fileDel(f.fid))); (c.writeups || []).forEach(u => (u.files || []).forEach(f => fileDel(f.fid)));
       db.empVault.items = empItems().filter(y => y !== x); await saveDb(); w.close(); render(); toast('Deleted');
     }
   });
@@ -232,6 +235,10 @@ async function empDelPaper(id, key) {
 async function empPreview(id, key, i) {
   const it = empItems().find(x => x.id === id); if (!it || !vtKeyNow) return;
   const o = await empOpen(it), f = o.papers?.[key]?.files?.[i]; if (!f) return;
+  return empShowFile(f);
+}
+async function empShowFile(f) {
+  if (!f || !vtKeyNow) return;
   const w = eqWin('📄 ' + f.name, () => `<div class="emp-prev" data-emp-pv>Opening…</div>`, 'rn-prev-win');
   empPrevWins.add(w);   // closed when the vault locks
   let blob; try { blob = await empOpenFile(f); } catch { blob = null; }
@@ -311,3 +318,99 @@ async function empRekey(oldKey, key) {
 }
 // Another tab saved: forget what was opened
 if (typeof chan !== 'undefined' && chan) chan.addEventListener('message', () => empCache.clear());
+
+// ---------- ⚠️ Write-ups (owner 2026-12-16: a running log in the employee's file; the papers are on paper, so they are uploaded
+// and the AI reads them and fills the boxes in). o.writeups = [{ id, date, level, title, what, by, signed, files [sealed], at, addedBy }]
+const WU_LEVELS = ['Verbal', 'Written warning', 'Final warning'];
+const WU_SIGNED = ['Not signed yet', 'Signed', 'Refused to sign'];
+const wuPill = l => /final/i.test(l) ? 'red' : /written/i.test(l) ? 'amb' : 'grn';
+const wuShort = l => /final/i.test(l) ? 'Final' : /written/i.test(l) ? 'Written' : 'Verbal';
+function wuFields() {
+  return [
+    { name: 'date', label: 'Date', type: 'date', half: true, required: true },
+    { name: 'level', label: 'Level', type: 'select', options: WU_LEVELS, half: true },
+    { name: 'title', label: 'Short title', required: true, placeholder: 'Left job site early, no call' },
+    { name: 'what', label: 'What happened', type: 'textarea' },
+    { name: 'by', label: 'Written up by', half: true },
+    { name: 'signed', label: 'Employee signed?', type: 'select', options: WU_SIGNED, half: true }
+  ];
+}
+function wuBoxHtml(o, id) {
+  const l = [...(o.writeups || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return `<div class="emp-wuhead"><div class="emp-sec" style="margin:0">⚠️ Write-ups ${l.length ? `<span class="pill red">${l.length}</span>` : ''}</div>
+      <span><button class="btn sm pri" data-emp-wu="${id}|scan">📄 Upload paper</button> <button class="btn sm" data-emp-wu="${id}|type">✍️ Type one</button></span></div>
+    ${l.length ? l.map(w => `<div class="emp-pp" style="align-items:flex-start"><span class="pill ${wuPill(w.level)}">${wuShort(w.level)}</span>
+      <span class="t">${esc(w.title)}<small>${fmtDay(w.date, true)}${w.by ? ' · ' + esc(w.by) : ''} · ${w.signed === 'Signed' ? '✓ signed' : w.signed === 'Refused to sign' ? '✗ refused to sign' : 'not signed yet'}${w.files?.length ? ' · 📎 ' + w.files.length : ''}</small></span>
+      <button class="btn sm" data-emp-wuopen="${id}|${w.id}">Open</button></div>`).join('') : '<div class="small muted">No write-ups.</div>'}`;
+}
+// The AI reads the paper (office-assistant, mode "scan" with doc "writeup"). An older server answers with its normal scan, which still gives a date, title and summary.
+async function wuRead(file) {
+  if (!window.officeCloud?.invoke) return { pretend: true };
+  const data = await readBase64(file);
+  const r = await window.officeCloud.invoke('office-assistant', { mode: 'scan', doc: 'writeup', mediaType: file.type || 'application/pdf', data, name: file.name, today: today() });
+  if (r?.error) throw new Error(r.error);
+  return r;
+}
+async function wuNew(id, how) {
+  const it = empItems().find(x => x.id === id); if (!it || !vtKeyNow) return;
+  const o = await empOpen(it);
+  let files = [], vals = { date: today(), level: 'Verbal', by: empWho(), signed: 'Not signed yet' }, top = '';
+  if (how === 'scan') {
+    const picked = await new Promise(res => { const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = 'application/pdf,image/*'; inp.onchange = () => res([...inp.files]); inp.oncancel = () => res([]); inp.click(); });
+    if (!picked.length) return;
+    if (picked.some(f => f.size > 25 * 1024 * 1024)) return toast('⚠ A file is bigger than 25 MB');
+    files = picked; toast('🔎 Reading the paper…');
+    try {
+      const r = await wuRead(files[0]);
+      if (r.pretend) top = '<div class="small muted" style="margin-bottom:8px">The assistant isn’t connected yet. Fill the boxes in by hand.</div>';
+      else {
+        const lv = r.level === 'final' ? WU_LEVELS[2] : r.level === 'written' ? WU_LEVELS[1] : r.level === 'verbal' ? WU_LEVELS[0] : vals.level;
+        const sg = r.signed === 'yes' ? 'Signed' : r.signed === 'no' ? 'Refused to sign' : 'Not signed yet';
+        vals = { date: /^\d{4}-\d\d-\d\d$/.test(r.date || r.doc_date || '') ? (r.date || r.doc_date) : today(), level: lv, title: r.title || '', what: r.what || r.summary || '', by: r.by || r.vendor || vals.by, signed: r.signed ? sg : vals.signed };
+        const nm = String(r.employee || '').trim(), first = String(o.name).trim().split(/\s+/)[0].toLowerCase();
+        top = `<div class="small" style="margin-bottom:8px;background:#e6f1fa;border-radius:8px;padding:8px">✨ Filled in from the paper. Check every box before you save.${nm && !nm.toLowerCase().includes(first) ? `<br><b>⚠ The paper says it is for “${esc(nm)}”, not ${esc(o.name)}.</b>` : ''}</div>`;
+      }
+    } catch (e) { top = `<div class="small" style="margin-bottom:8px;color:#b42318">Couldn’t read it (${esc(e.message || 'error')}). Fill the boxes in by hand.</div>`; }
+  }
+  const v = await form('⚠️ New write-up · ' + o.name, wuFields(), vals, { top, saveLabel: 'Save write-up', check: empCheck }); if (!v) return;
+  if (!vtKeyNow) return toast('The vault locked. Unlock it and try again.');
+  const sealed = []; for (const f of files) sealed.push(await empSealFile(f));
+  const x = empItems().find(y => y.id === id), c = await empOpen(x);
+  await empSave(x, { ...c, writeups: [...(c.writeups || []), { id: uid(), ...v, files: sealed, at: Date.now(), addedBy: empWho() }] });
+  render(); empRedraw(); toast('🔒 Write-up saved and locked');
+}
+async function wuOpen(id, wid) {
+  const win = eqWin('⚠️ Write-up', () => {
+    const it = empItems().find(x => x.id === id), c = it && empCache.get(it.box.ct), u = c?.writeups?.find(x => x.id === wid);
+    if (!u) return '<div class="empty">Gone.</div>';
+    return `<div class="emp-fhead"><span class="pill ${wuPill(u.level)}">${esc(u.level)}</span><div class="emp-fid"><b>${esc(u.title)}</b><span>${esc(c.name)} · ${fmtDay(u.date, true)}${u.by ? ' · written up by ' + esc(u.by) : ''} · ${esc(u.signed || '')}</span></div></div>
+      <div style="white-space:pre-wrap;margin-bottom:12px">${esc(u.what || '')}</div>
+      <div class="emp-sec">📎 The paper</div>${(u.files || []).map((f, i) => `<div class="emp-pp"><span class="t">${esc(f.name)}<small>${fmtDay(ymd(f.at))}${f.by ? ' · ' + esc(f.by) : ''}</small></span><button class="btn sm" data-wu-prev="${i}">👁 Preview</button></div>`).join('') || '<div class="small muted">No paper attached.</div>'}
+      <div class="emp-acts"><button class="btn sm" data-wu-add>+ Add paper</button><button class="btn" data-wu-edit>✏️ Edit</button><button class="btn red" data-wu-del>🗑 Delete</button></div>`;
+  }, 'bl-file-win');
+  empWins.add(win);
+  win.bg.addEventListener('click', async e => {
+    const t = e.target, it = empItems().find(x => x.id === id); if (!it || !vtKeyNow) return;
+    const c = await empOpen(it), u = c.writeups?.find(x => x.id === wid); if (!u) return;
+    const pv = t.closest('[data-wu-prev]'); if (pv) return empShowFile(u.files[+pv.dataset.wuPrev]);
+    if (t.closest('[data-wu-add]')) {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = 'application/pdf,image/*';
+      inp.onchange = async () => {
+        const fs = [...inp.files]; if (!fs.length || !vtKeyNow) return; if (fs.some(f => f.size > 25 * 1024 * 1024)) return toast('⚠ A file is bigger than 25 MB');
+        const sealed = []; for (const f of fs) sealed.push(await empSealFile(f));
+        const x = empItems().find(y => y.id === id), cc = await empOpen(x);
+        await empSave(x, { ...cc, writeups: cc.writeups.map(z => z.id === wid ? { ...z, files: [...sealed, ...(z.files || [])] } : z) }); render(); empRedraw(); win.redraw(); toast('🔒 Added and locked');
+      }; inp.click(); return;
+    }
+    if (t.closest('[data-wu-edit]')) {
+      const v = await form('✏️ Write-up · ' + c.name, wuFields(), u, { check: empCheck }); if (!v || !vtKeyNow) return;
+      const x = empItems().find(y => y.id === id), cc = await empOpen(x);
+      await empSave(x, { ...cc, writeups: cc.writeups.map(z => z.id === wid ? { ...z, ...v } : z) }); render(); empRedraw(); win.redraw(); toast('✓ Saved and locked'); return;
+    }
+    if (t.closest('[data-wu-del]')) {
+      if (!(await sure('Delete this write-up?', [`<b>${esc(u.title)}</b> · ${fmtDay(u.date, true)}`, 'The scans are deleted too. This can’t be undone.'], 'Delete'))) return;
+      (u.files || []).forEach(f => fileDel(f.fid));
+      await empSave(it, { ...c, writeups: c.writeups.filter(z => z.id !== wid) }); render(); empRedraw(); win.close(); toast('Deleted');
+    }
+  });
+}
