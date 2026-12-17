@@ -12,6 +12,7 @@ const SCAN_KINDS = {
   dmv: { label: 'DMV registration', ico: '🚚', file: 'DMV' },
   order: { label: 'Order confirmation / shipping', ico: '📦', file: 'Order' },
   payment: { label: 'Payment confirmation', ico: '✅', file: 'Payment' },
+  writeup: { label: 'Employee write-up', ico: '⚠️', file: 'Write-up' },
   email: { label: 'Email', ico: '📧', file: 'Email' },
   other: { label: 'Something else', ico: '📁', file: 'Document' }
 };
@@ -160,6 +161,7 @@ function scanConfirm(file, ai, n, of) {
       const pair = (a, b) => `<div class="fld-2">${a}${b}</div>`;
       const vendorLbl = { bill: 'Supplier', shop_receipt: 'Supplier', jobsite_receipt: 'Store', renewal: 'Insurance company / agency', coi: 'Insurance company', dmv: 'Issued by', order: 'Supplier', payment: 'Paid to', other: 'From' }[k];
       const titleLbl = { bill: 'What it is for', shop_receipt: 'What was bought', jobsite_receipt: 'What was bought', renewal: 'Policy / license name', coi: 'Certificate for', dmv: 'Vehicle', order: 'Item', payment: 'What was paid', other: 'Name' }[k];
+      if (k === 'writeup') { scanWuNorm(st); box('[data-sc-fields]').innerHTML = scanWuFields(st, fld, pair); drawActs(); return; }
       let h = fld('vendor', vendorLbl) + fld('title', titleLbl);
       if (k === 'bill') h += pair(fld('invoice_no', 'Invoice #'), fld('amount', 'Amount ($)')) + fld('due_date', 'Due date', 'date');
       if (k === 'shop_receipt' || k === 'jobsite_receipt') h += pair(fld('amount', 'Total ($)'), fld('doc_date', 'Date', 'date'));
@@ -181,6 +183,7 @@ function scanConfirm(file, ai, n, of) {
     const amount = () => moneyParse(v('amount')) || 0;
     const actsFor = k => {
       const a = amount(), out = [];
+      if (k === 'writeup') return [['wu', 'Lock it and file it in the employee’s file (no password needed)', true]];
       if (k === 'bill') {
         out.push(['bill', 'Create unpaid bill record', true], ['reminder', 'Remind me before it’s due', true]);
         if (a >= 300) out.push(['owner', `Ask the owner to approve it (${money(a)} is over your $300 comfort level)`, false]);
@@ -197,7 +200,7 @@ function scanConfirm(file, ai, n, of) {
       const prev = {};
       bg.querySelectorAll('[data-act]').forEach(c => { prev[c.dataset.act] = c.checked; });
       box('[data-sc-acts]').innerHTML = `<div class="scan-acts-t">Suggested actions</div>` + actsFor(st.kind).map(([id, label, on]) =>
-        `<label class="wd-item"><input type="checkbox" data-act="${id}" ${(id in prev ? prev[id] : on) ? 'checked' : ''} ${id === 'save' ? 'disabled' : ''}><span>${esc(label)}</span></label>`).join('');
+        `<label class="wd-item"><input type="checkbox" data-act="${id}" ${(id in prev ? prev[id] : on) ? 'checked' : ''} ${id === 'save' || id === 'wu' ? 'disabled' : ''}><span>${esc(label)}</span></label>`).join('');
       const dup = scanDuplicate();
       box('[data-sc-warn]').innerHTML = dup ? `<div class="alert red small">⚠️ Possible duplicate: ${esc(dup)}</div>` : '';
     };
@@ -247,12 +250,12 @@ function scanConfirm(file, ai, n, of) {
       const del = e.target.closest('[data-itdel]'); if (del) { st.items.splice(+del.dataset.itdel, 1); return draw(); }
       if (e.target.closest('[data-itadd]')) { st.items.push({ name: '', qty: '1', price: '' }); return draw(); }
       if (e.target.closest('[data-file]')) {
-        const need = { bill: ['vendor', 'amount', 'due_date'], shop_receipt: ['vendor', 'amount'], jobsite_receipt: ['amount'], renewal: ['title', 'expires'], coi: ['title', 'expires'], dmv: ['title', 'expires'], order: ['title'], payment: ['vendor', 'amount'], other: [] }[st.kind];
+        const need = { bill: ['vendor', 'amount', 'due_date'], shop_receipt: ['vendor', 'amount'], jobsite_receipt: ['amount'], renewal: ['title', 'expires'], coi: ['title', 'expires'], dmv: ['title', 'expires'], order: ['title'], payment: ['vendor', 'amount'], writeup: ['employee', 'title'], other: [] }[st.kind];
         const miss = need.filter(k => !v(k));
         bg.querySelectorAll('[data-sc]').forEach(i => i.classList.toggle('need', miss.includes(i.dataset.sc)));
         if (miss.length) return toast('Fill in the red boxes first');
         const acts = {}; bg.querySelectorAll('[data-act]').forEach(c => { acts[c.dataset.act] = c.checked; });
-        const out = await scanFile(file, st.kind, Object.fromEntries(['vendor', 'title', 'invoice_no', 'amount', 'due_date', 'doc_date', 'expires'].map(k => [k, v(k)])), st.items, acts, scanMatchBill(), byId(db.purchases, st.pur), { ...ai, equip: st.pur ? '' : st.equip || '' });
+        const out = await scanFile(file, st.kind, Object.fromEntries(['vendor', 'title', 'invoice_no', 'amount', 'due_date', 'doc_date', 'expires', 'employee', 'level', 'what', 'by', 'signed'].map(k => [k, v(k)])), st.items, acts, scanMatchBill(), byId(db.purchases, st.pur), { ...ai, equip: st.pur ? '' : st.equip || '' });
         if (out) { finish('ok'); toast('✓ Filed: ' + out); }
       }
     });
@@ -262,6 +265,7 @@ function scanConfirm(file, ai, n, of) {
 
 // Make the records, keep the original. Returns a short line of what was done.
 async function scanFile(file, kind, f, items, acts, bill, pur, ai) {
+  if (kind === 'writeup') return scanWriteup(file, f);
   const amt = moneyParse(f.amount) || 0, now = Date.now(), done = [];
   const docId = uid();
   const ext = (file.name.match(/\.[a-z0-9]+$/i) || [/pdf/.test(file.type) ? '.pdf' : '.jpg'])[0];
@@ -345,3 +349,28 @@ document.addEventListener('drop', e => {
   if (document.querySelector('.modal-bg')) return toast('Finish the open window first');
   scanFiles([...e.dataTransfer.files]);
 });
+
+// ---------- ⚠️ Employee write-ups (owner 2026-12-16): filed WITHOUT the vault password ----------
+// The write-up and its scan are locked with the vault's public key (vault.js vtDropPut) and wait in the vault's drop box; the next time the
+// vault is unlocked they are opened and put in the right employee's file (employees.js empDropFile). Nothing readable is kept here.
+function scanWuNorm(st) {
+  const L = { verbal: 'Verbal', written: 'Written warning', final: 'Final warning' }, S = { yes: 'Signed', no: 'Refused to sign' };
+  if (!['Verbal', 'Written warning', 'Final warning'].includes(st.level)) st.level = L[st.level] || 'Verbal';
+  if (!['Not signed yet', 'Signed', 'Refused to sign'].includes(st.signed)) st.signed = S[st.signed] || 'Not signed yet';
+  st.doc_date ||= today();
+}
+function scanWuFields(st, fld, pair) {
+  const sel = (key, label, opts) => `<div class="fld"><label>${label}</label><select data-sc="${key}">${opts.map(o => `<option ${o === st[key] ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
+  return fld('employee', 'Employee (the name on the paper)')
+    + pair(fld('doc_date', 'Date', 'date'), sel('level', 'Level', ['Verbal', 'Written warning', 'Final warning']))
+    + fld('title', 'Short title')
+    + `<div class="fld"><label>What happened</label><textarea data-sc="what" rows="4">${esc(st.what || st.summary || '')}</textarea></div>`
+    + pair(fld('by', 'Written up by'), sel('signed', 'Employee signed?', ['Not signed yet', 'Signed', 'Refused to sign']));
+}
+async function scanWriteup(file, f) {
+  if (!db.vault?.drop) { await ask('Open the vault once first', 'To file write-ups without the password, the vault has to be unlocked one time (Vault → Passwords) so it can set up its drop box. After that this works by itself.', [{ label: 'OK', value: 1 }]); return ''; }
+  const ok = await vtDropPut({ employee: f.employee, date: f.doc_date || today(), level: f.level, title: f.title, what: f.what, by: f.by, signed: f.signed, name: file.name, type: file.type || 'application/pdf', scannedBy: window.officeCloud?.name?.() || '' }, file);
+  if (!ok) return '';
+  if (vtKeyNow && typeof empDropFile === 'function') empDropFile().catch(() => {});
+  return `write-up for ${f.employee} locked and waiting for ${vtKeyNow ? 'filing' : 'the next unlock'}`;
+}

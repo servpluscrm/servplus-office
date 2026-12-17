@@ -83,10 +83,11 @@ views.employees = {
       <div class="vt-links"><span class="muted">${empItems().length} ${empItems().length === 1 ? 'person' : 'people'} saved</span></div></div>`;
     return head + `<span class="pill grn">🔓 Unlocked · locks itself after ${VT_IDLE_MIN} min</span><span style="flex:1"></span>
       <button class="btn" data-vt-act="lock">🔒 Lock now</button><button class="btn" data-emp-act="papers">⚙ Papers list</button><button class="btn pri" data-emp-act="new">+ Add employee</button></div>
-      <div class="emp-filters" data-emp-filters></div><div class="emp-grid" data-emp-grid><div class="muted">Opening…</div></div>`;
+      <div data-emp-drops></div><div class="emp-filters" data-emp-filters></div><div class="emp-grid" data-emp-grid><div class="muted">Opening…</div></div>`;
   },
   async after() {
     if (!vtKeyNow || !document.querySelector('[data-emp-grid]')) { setTimeout(() => document.querySelector('[data-vt-pass]')?.focus(), 30); return; }
+    if (typeof empDropFile === "function") await empDropFile();
     const rows = [];
     for (const it of empItems()) {
       let o; try { o = await empOpen(it); } catch { o = { name: '⚠ Could not open this one', broken: true, papers: {} }; }
@@ -94,6 +95,7 @@ views.employees = {
       rows.push({ it, o });
     }
     rows.sort((a, b) => (!!a.o.past - !!b.o.past) || String(a.o.name).localeCompare(String(b.o.name)));
+    empDropsDraw(rows);
     const cur = rows.filter(r => !r.o.past);
     const groups = [['all', 'Everyone', cur], ['miss', 'Missing papers', cur.filter(r => empState(r.o).miss.length || !r.o.packetAt)],
       ['office', 'Office', cur.filter(r => r.o.job && r.o.job !== 'Technician')], ['tech', 'Technicians', cur.filter(r => r.o.job === 'Technician')],
@@ -347,7 +349,7 @@ function wuBoxHtml(o, id) {
 async function wuRead(file) {
   if (!window.officeCloud?.invoke) return { pretend: true };
   const data = await readBase64(file);
-  const r = await window.officeCloud.invoke('office-assistant', { mode: 'scan', doc: 'writeup', mediaType: file.type || 'application/pdf', data, name: file.name, today: today() });
+  const r = await window.officeCloud.invoke('office-assistant', { mode: 'scan', mediaType: file.type || 'application/pdf', data, name: file.name, today: today() });
   if (r?.error) throw new Error(r.error);
   return r;
 }
@@ -414,3 +416,66 @@ async function wuOpen(id, wid) {
     }
   });
 }
+
+// ---------- 📥 Write-ups that came in from Scan anything while the vault was locked (vault.js drop box) ----------
+let empDropBusy = false;
+function empMatchName(people, name) {
+  const q = norm(name || ''); if (!q) return null;
+  let hits = people.filter(p => norm(p.o.name) === q);
+  if (!hits.length) hits = people.filter(p => { const n = norm(p.o.name); return n && (n.includes(q) || q.includes(n)); });
+  if (!hits.length) { const t = q.split(/\s+/); if (t.length > 1) hits = people.filter(p => { const n = norm(p.o.name).split(/\s+/); return n.length > 1 && n[0] === t[0] && n[n.length - 1] === t[t.length - 1]; }); }
+  return hits.length === 1 ? hits[0] : null;
+}
+async function empDropPut(id, d, m) {
+  const it = empItems().find(x => x.id === id); if (!it || !vtKeyNow) return false;
+  const o = await empOpen(it), me = m.meta, files = [];
+  if (m.blob) files.push(await empSealFile(new File([m.blob], me.name || 'write-up.pdf', { type: me.type || 'application/pdf' })));
+  await empSave(it, { ...o, writeups: [...(o.writeups || []), { id: uid(), date: me.date || today(), level: me.level || 'Verbal', title: me.title || 'Write-up', what: me.what || '', by: me.by || '', signed: me.signed || 'Not signed yet', files, at: Date.now(), addedBy: me.scannedBy || '', via: 'scan' }] });
+  db.empVault.drops = (db.empVault.drops || []).filter(z => z.id !== d.id); fileDel(d.fid); await saveDb();
+  return true;
+}
+async function empDropFile() {
+  const st = db.empVault; if (!st?.drops?.length || !vtKeyNow || !db.vault?.drop || empDropBusy) return 0;
+  empDropBusy = true; let n = 0;
+  try {
+    const people = []; for (const it of empItems()) { try { people.push({ it, o: await empOpen(it) }); } catch { /* skip */ } }
+    for (const d of [...st.drops]) {
+      if (!vtKeyNow) break;
+      let m; try { m = await vtDropOpen(d); } catch { continue; }
+      const hit = empMatchName(people, m.meta.employee);
+      if (hit && await empDropPut(hit.it.id, d, m)) n++;
+    }
+  } finally { empDropBusy = false; }
+  if (n) { toast(`⚠️ ${n} write-up${n > 1 ? 's' : ''} filed in the employee file${n > 1 ? 's' : ''}`); render(); empRedraw(); }
+  return n;
+}
+// The ones whose name matched nobody wait here until someone picks the employee
+async function empDropsDraw(rows) {
+  const box = document.querySelector('[data-emp-drops]'); if (!box) return;
+  const ds = db.empVault?.drops || [];
+  if (!ds.length || !vtKeyNow) { box.innerHTML = ''; return; }
+  const out = [];
+  for (const d of ds) {
+    let m; try { m = await vtDropOpen(d); } catch { continue; }
+    out.push(`<div class="emp-pp" style="align-items:center;flex-wrap:wrap"><span class="t"><b>⚠️ ${esc(m.meta.title || 'Write-up')}</b><small>The paper says: “${esc(m.meta.employee || '?')}” · ${fmtDay(m.meta.date, true)} · ${esc(m.meta.level || '')}</small></span>
+      <select data-emp-droppick="${d.id}"><option value="">Which employee?</option>${rows.map(r => `<option value="${r.it.id}">${esc(r.o.name)}</option>`).join('')}</select>
+      <button class="btn sm pri" data-emp-dropfile="${d.id}">File it</button><button class="btn sm" data-emp-dropprev="${d.id}">👁</button><button class="btn sm" data-emp-dropdel="${d.id}">🗑</button></div>`);
+  }
+  box.innerHTML = out.length ? `<div class="card" style="margin-bottom:12px;border-left:5px solid #d97706"><div class="emp-sec">📥 Write-ups waiting for an employee (${out.length})</div><div class="small muted" style="margin-bottom:6px">They came in from Scan anything and the name on the paper didn’t match one employee. Pick who it is for.</div>${out.join('')}</div>` : '';
+}
+document.addEventListener('click', async e => {
+  const f = e.target.closest('[data-emp-dropfile],[data-emp-dropprev],[data-emp-dropdel]'); if (!f || !vtKeyNow) return;
+  const id = f.dataset.empDropfile || f.dataset.empDropprev || f.dataset.empDropdel, d = (db.empVault?.drops || []).find(x => x.id === id); if (!d) return;
+  if (f.dataset.empDropprev) {
+    const m = await vtDropOpen(d); if (!m.blob) return toast('The scan isn’t on this computer yet');
+    const url = URL.createObjectURL(m.blob), w = eqWin('📄 ' + (m.meta.name || 'Write-up'), () => `<div class="emp-prev">${/pdf/i.test(m.meta.type) ? `<iframe src="${url}#view=FitH"></iframe>` : `<img src="${url}" alt="">`}</div>`, 'rn-prev-win');
+    empPrevWins.add(w); return;
+  }
+  if (f.dataset.empDropdel) {
+    if (!(await sure('Throw this write-up away?', ['The scan is deleted. This can’t be undone.'], 'Delete'))) return;
+    db.empVault.drops = db.empVault.drops.filter(z => z.id !== id); fileDel(d.fid); await saveDb(); return render();
+  }
+  const pick = document.querySelector(`[data-emp-droppick="${id}"]`)?.value; if (!pick) return toast('Pick the employee first');
+  const m = await vtDropOpen(d);
+  if (await empDropPut(pick, d, m)) { toast('🔒 Filed in the employee’s file'); render(); empRedraw(); }
+});

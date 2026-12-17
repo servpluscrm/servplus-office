@@ -68,7 +68,7 @@ async function vtSetup() {
   db.vault = { v: 1, salt, iter: VT_ITER, check: await vtSeal({ ok: VT_CHECK }, key), items: (db.vault?.items || []), setAt: Date.now() };
   await saveDb();
   vtKeyNow = key; vtLast = Date.now();
-  toast('🔐 Vault is on and unlocked'); render();
+  vtAfterUnlock(); toast('🔐 Vault is on and unlocked'); render();
 }
 async function vtTryKey(pass, vault = db.vault) {
   const key = await vtMakeKey(pass, vault.salt, vault.iter || VT_ITER);
@@ -85,7 +85,7 @@ async function vtUnlock(inp) {
     inp.value = ''; inp.focus(); inp.classList.add('need');
     return toast('That’s not the master password');
   }
-  vtFails = 0; vtKeyNow = key; vtLast = Date.now(); render();
+  vtFails = 0; vtKeyNow = key; vtLast = Date.now(); vtAfterUnlock(); render();
 }
 async function vtChangeMaster() {
   const v = await form('🔑 Change the master password', [
@@ -102,7 +102,8 @@ async function vtChangeMaster() {
   for (const it of db.vault.items) items.push({ ...it, box: await vtSeal(await vtUnseal(it.box, oldKey), key) });
   // Employees (employees.js) are locked with the same key: lock them again too, or stop if a scan can't be reached
   if (typeof empRekey === 'function') { try { await empRekey(oldKey, key); } catch (e) { return toast('⚠ ' + e.message + ' Nothing was changed.'); } }
-  db.vault = { ...db.vault, salt, iter: VT_ITER, check: await vtSeal({ ok: VT_CHECK }, key), items, setAt: Date.now() };
+  const drop = db.vault.drop ? { ...db.vault.drop, priv: await vtSeal(await vtUnseal(db.vault.drop.priv, oldKey), key) } : undefined;
+  db.vault = { ...db.vault, salt, iter: VT_ITER, check: await vtSeal({ ok: VT_CHECK }, key), items, drop, setAt: Date.now() };
   await saveDb(); vtOpenCache.clear(); vtKeyNow = key; vtLast = Date.now();
   toast('🔑 Master password changed'); render();
 }
@@ -254,3 +255,43 @@ views.vault = {
       </div>`;
   }
 };
+
+// ---------- 📥 Drop box (owner 2026-12-16: "Scan anything should file a write-up in the employee's file without the password") ----------
+// A locked-away mail slot: the vault has a PUBLIC key (not secret) that can only lock things, and a private key that is locked with the
+// master password. Scan anything locks a write-up (and its scan) with the public key, so no password is needed to drop it in. The next time
+// someone unlocks the vault it is opened and filed in the right employee's file (employees.js empDropFile).
+const vtRsa = { name: 'RSA-OAEP', hash: 'SHA-256' };
+async function vtDropEnsure() {
+  if (!db.vault || !vtKeyNow || db.vault.drop) return;
+  const kp = await crypto.subtle.generateKey({ ...vtRsa, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['encrypt', 'decrypt']);
+  db.vault.drop = { pub: await crypto.subtle.exportKey('jwk', kp.publicKey), priv: await vtSeal(await crypto.subtle.exportKey('jwk', kp.privateKey), vtKeyNow) };
+  await saveDb();
+}
+// Lock `meta` (an object) and `file` with the public key. Needs no password. Returns false when the vault has no drop box yet.
+async function vtDropPut(meta, file) {
+  const pub = db.vault?.drop?.pub; if (!pub) return false;
+  const ak = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  const miv = crypto.getRandomValues(new Uint8Array(12)), fiv = crypto.getRandomValues(new Uint8Array(12));
+  const mct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: miv }, ak, new TextEncoder().encode(JSON.stringify(meta)));
+  const fct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: fiv }, ak, await file.arrayBuffer());
+  const wk = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, await crypto.subtle.importKey('jwk', pub, vtRsa, false, ['encrypt']), await crypto.subtle.exportKey('raw', ak));
+  const fid = 'drop_' + uid();
+  await fileSave({ id: fid, blob: new Blob([fct], { type: 'application/octet-stream' }), name: 'locked', type: 'application/octet-stream', at: Date.now() });
+  const st = typeof empStore === 'function' ? empStore() : (db.empVault ||= { items: [] });
+  (st.drops ||= []).push({ id: uid(), at: Date.now(), wk: vtB64(wk), miv: vtB64(miv), mct: vtB64(mct), fid, fiv: vtB64(fiv) });
+  await saveDb();
+  return true;
+}
+// Open one drop (vault must be unlocked): { meta, blob }
+async function vtDropOpen(d) {
+  const priv = await crypto.subtle.importKey('jwk', await vtUnseal(db.vault.drop.priv, vtKeyNow), vtRsa, false, ['decrypt']);
+  const ak = await crypto.subtle.importKey('raw', await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, priv, vtUnB64(d.wk)), 'AES-GCM', false, ['decrypt']);
+  const meta = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: vtUnB64(d.miv) }, ak, vtUnB64(d.mct))));
+  const rec = await fileGet(d.fid); if (!rec) return { meta, blob: null };
+  const buf = await (rec.blob.arrayBuffer ? rec.blob.arrayBuffer() : new Response(rec.blob).arrayBuffer());
+  return { meta, blob: new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: vtUnB64(d.fiv) }, ak, buf)], { type: meta.type || 'application/octet-stream' }) };
+}
+async function vtAfterUnlock() {
+  try { await vtDropEnsure(); } catch (e) { console.warn('drop box', e); }
+  if (typeof empDropFile === 'function') empDropFile().catch(e => console.warn('write-ups waiting', e));
+}

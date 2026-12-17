@@ -38,38 +38,26 @@ KIND, pick one:
 - "dmv": a vehicle registration / DMV renewal. title = the vehicle (year make model, plate, or truck #).
 - "order": an order confirmation or shipping notice. title = the item; due_date = expected delivery.
 - "payment": a payment confirmation / receipt for a bill that was paid. vendor = who was paid; doc_date = paid on.
+- "writeup": a paper EMPLOYEE write-up / warning / disciplinary notice. Fill employee (the person it is for), level, what, by, signed; title = a short label (under 8 words); doc_date = the write-up date. Never copy a Social Security number.
 - "other": anything else.
 Fields: vendor (who sent it / the store / the insurer), title (short: what it is for), invoice_no, amount, doc_date (the
 document's date), due_date (bills: due date; orders: delivery), expires (renewal / coi / dmv), items (shop receipts only:
 each line with name, qty, price each), summary (one short plain sentence), confidence ("high" when everything was clear,
-"medium" when something was hard to read, "low" when unsure what the document is).`;
+"medium" when something was hard to read, "low" when unsure what the document is).
+Write-up only (else ""): employee, level ("verbal" = verbal warning / coaching, "written" = written warning, "final" = final warning / last chance / suspension, "" if unclear), what (what happened, 1-4 plain sentences, nothing added), by (who wrote it up), signed ("yes" = an employee signature is present, "no" = it says refused, "" if unclear).`;
 const SCAN_SCHEMA = {
   type: "object",
   properties: {
-    kind: { type: "string", enum: ["bill", "shop_receipt", "jobsite_receipt", "renewal", "coi", "dmv", "order", "payment", "other"] },
+    kind: { type: "string", enum: ["bill", "shop_receipt", "jobsite_receipt", "renewal", "coi", "dmv", "order", "payment", "writeup", "other"] },
     vendor: STR, title: STR, invoice_no: STR, amount: STR, doc_date: STR, due_date: STR, expires: STR,
     items: { type: "array", items: { type: "object", properties: { name: STR, qty: STR, price: STR }, required: ["name", "qty", "price"], additionalProperties: false } },
-    summary: STR,
+    summary: STR, employee: STR, level: { type: "string", enum: ["verbal", "written", "final", ""] }, what: STR, by: STR, signed: { type: "string", enum: ["yes", "no", ""] },
     confidence: { type: "string", enum: ["high", "medium", "low"] },
   },
-  required: ["kind", "vendor", "title", "invoice_no", "amount", "doc_date", "due_date", "expires", "items", "summary", "confidence"],
+  required: ["kind", "vendor", "title", "invoice_no", "amount", "doc_date", "due_date", "expires", "items", "summary", "employee", "level", "what", "by", "signed", "confidence"],
   additionalProperties: false,
 };
 
-
-// Employee write-up papers (warnings). Sent with body.doc = "writeup". Never guess: unreadable boxes stay "".
-const WU_SYSTEM = `You read ONE paper employee write-up (a warning / disciplinary notice) for the office manager of SERVPLUS, a water damage
-restoration company. Pull out: employee (the person it is for), date (YYYY-MM-DD, the date of the write-up), level ("verbal" =
-verbal warning / coaching, "written" = written warning, "final" = final warning / last chance / suspension; "" if unclear),
-title (a short plain label of what it is about, under 8 words), what (what happened, 1-4 plain sentences, no opinions added),
-by (who wrote it up / the supervisor), signed ("yes" = an employee signature is present, "no" = it says refused or the employee
-line is blank, "" if unclear). Never invent anything. Never copy a Social Security number.`;
-const WU_SCHEMA = {
-  type: "object",
-  properties: { employee: STR, date: STR, level: { type: "string", enum: ["verbal", "written", "final", ""] }, title: STR, what: STR, by: STR, signed: { type: "string", enum: ["yes", "no", ""] } },
-  required: ["employee", "date", "level", "title", "what", "by", "signed"],
-  additionalProperties: false,
-};
 const thisMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit" }).format(new Date());
 // deno-lint-ignore no-explicit-any
 const costOf = (u: any, model: string) => { const P = PRICES[model] || PRICES[MODEL]; return ((u?.input_tokens || 0) * P.input + (u?.output_tokens || 0) * P.output) / 1e6; };
@@ -455,7 +443,6 @@ TODAY: ${String(body.today || "").slice(0, 10)}`;
   const data = String(body.data || "");
   if (!data) return reply({ error: "No document" }, 400);
   if (data.length > 30_000_000) return reply({ error: "That file is too big (max about 20 MB)." }, 413);
-  const isWu = body.doc === "writeup";
   const isPdf = /pdf/.test(mediaType);
   const imgType = ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mediaType) ? mediaType : "";
   if (!isPdf && !imgType) return reply({ error: "Send a picture (JPG / PNG) or a PDF." }, 400);
@@ -465,8 +452,8 @@ TODAY: ${String(body.today || "").slice(0, 10)}`;
     const res = await client.messages.create({
       model: MODEL,
       max_tokens: 2000,
-      output_config: { format: { type: "json_schema", schema: isWu ? WU_SCHEMA : SCAN_SCHEMA } },
-      system: [{ type: "text", text: isWu ? WU_SYSTEM : SCAN_SYSTEM, cache_control: { type: "ephemeral" } }],
+      output_config: { format: { type: "json_schema", schema: SCAN_SCHEMA } },
+      system: [{ type: "text", text: SCAN_SYSTEM, cache_control: { type: "ephemeral" } }],
       messages: [{
         role: "user",
         content: [
