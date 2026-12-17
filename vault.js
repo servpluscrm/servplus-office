@@ -126,10 +126,24 @@ function vtFields() {
     { name: 'notes', label: 'Notes', type: 'textarea', hint: 'PIN, security questions, account #… Also locked.' }
   ];
 }
+// What changed between two versions of a password entry (the old password is kept in the log, locked with the rest)
+const VT_LBL = { name: 'Name', user: 'User name', pass: 'Password', url: 'Website', notes: 'Notes' };
+function vtDiff(a, b) { return Object.keys(VT_LBL).filter(k => String(a?.[k] || '') !== String(b?.[k] || '')).map(k => ({ f: k, from: String(a?.[k] || ''), to: String(b?.[k] || '') })); }
+const vtWho = () => window.officeCloud?.name?.() || '';
+// Bottom of the edit window: when it was last changed + the running log (newest first)
+function vtHistHtml(cur, at) {
+  const h = [...(cur.hist || [])].reverse();
+  const old = (c, i) => c.f === 'pass'
+    ? `<b>Password</b> changed. It was <code class="vt-oldpw" data-vt-old="${esc(c.from)}" title="Click to show / hide">${c.from ? '••••••••• 👁' : '(empty)'}</code>`
+    : `<b>${VT_LBL[c.f]}</b>: <span class="muted">${esc(c.from) || '(empty)'}</span> → ${esc(c.to) || '(empty)'}`;
+  return `<div class="vt-hist"><div class="vt-last">🕘 Last changed <b>${fmtWhen(cur.lastAt || at)}</b>${(cur.lastBy) ? ' by <b>' + esc(cur.lastBy) + '</b>' : ''}</div>
+    ${h.length ? `<details><summary>Running log (${h.length} change${h.length > 1 ? 's' : ''})</summary>${h.map(e => `<div class="vt-hrow"><span class="muted">${fmtWhen(e.at)}${e.by ? ' · ' + esc(e.by) : ''}</span><div>${e.ch.map(old).join('<br>')}</div></div>`).join('')}</details>` : '<div class="small muted">No changes yet. Every change from now on is written here, including the old password, in case of a mistake.</div>'}</div>`;
+}
 // The form() window's password box gets 👁 and 🎲 Make one
-function vtWireForm() {
+function vtWireForm(bottom) {
   setTimeout(() => {
-    const inp = modalRoot().lastElementChild?.querySelector('input[name="pass"]'); if (!inp) return;
+    const win = modalRoot().lastElementChild; if (bottom) win?.querySelector("form")?.insertAdjacentHTML("beforeend", bottom);
+    const inp = win?.querySelector('input[name="pass"]'); if (!inp) return;
     inp.setAttribute('autocomplete', 'new-password');
     const row = document.createElement('div'); row.className = 'vt-pwtools';
     row.innerHTML = `<button type="button" class="btn sm" data-t="eye">👁 Show</button><button type="button" class="btn sm" data-t="gen">🎲 Make a strong one</button>`;
@@ -148,7 +162,7 @@ async function vtNew() {
   const v = await p; if (!v || !vtKeyNow) return;
   if (!(await sure('Save this password?', [vtLine(v), 'It is locked before it is saved.']))) return;
   if (!vtKeyNow) return toast('The vault locked. Unlock it and try again.');
-  db.vault.items.push({ id: uid(), box: await vtSeal(v, vtKeyNow), at: Date.now() });
+  db.vault.items.push({ id: uid(), box: await vtSeal({ ...v, hist: [], lastAt: Date.now(), lastBy: vtWho() }, vtKeyNow), at: Date.now() });
   await saveDb(); toast('🔐 Saved and locked'); render();
 }
 async function vtEdit(id) {
@@ -158,11 +172,16 @@ async function vtEdit(id) {
     if (!(await sure('Delete this password?', [vtLine(cur), 'This can’t be undone.'], 'Delete'))) return false;
     db.vault.items = db.vault.items.filter(x => x !== it); await saveDb(); render(); return true;
   } });
-  vtWireForm();
+  vtWireForm(vtHistHtml(cur, it.at));
   const v = await p; if (!v) return;
-  if (!(await sure('Save these changes?', [vtLine(v)]))) return;
+  const ch = vtDiff(cur, v);
+  if (!ch.length) return toast('Nothing was changed');
+  const lines = ch.map(c => c.f === 'pass' ? '🔑 <b>Password</b> will change (the old one is kept in the log)' : `<b>${VT_LBL[c.f]}</b>: ${esc(c.from) || '(empty)'} → ${esc(c.to) || '(empty)'}`);
+  if (!(await sure('Are you sure you want to change this?', [`<b>${esc(cur.name)}</b>`, ...lines, 'The date and who changed it are written in the running log.'], 'Yes, change it', { keep: true }))) return;
   if (!vtKeyNow) return toast('The vault locked. Unlock it and try again.');
-  it.box = await vtSeal(v, vtKeyNow); it.at = Date.now();
+  const now = Date.now();
+  const hist = [...(cur.hist || []), { at: now, by: vtWho(), ch }].slice(-100);
+  it.box = await vtSeal({ ...v, hist, lastAt: now, lastBy: vtWho() }, vtKeyNow); it.at = now;
   await saveDb(); toast('🔐 Saved and locked'); render();
 }
 async function vtOpened(it) {
@@ -297,3 +316,8 @@ async function vtAfterUnlock() {
   try { await vtDropEnsure(); } catch (e) { console.warn('drop box', e); }
   if (typeof empDropFile === 'function') empDropFile().catch(e => console.warn('write-ups waiting', e));
 }
+// Click an old password in the log to show / hide it
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-vt-old]'); if (!c) return; e.stopPropagation();
+  const on = c.dataset.on === '1'; c.dataset.on = on ? '' : '1'; c.textContent = on ? '••••••••• 👁' : c.dataset.vtOld || '(empty)';
+});

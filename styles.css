@@ -1856,3 +1856,8 @@ button.md-hu:hover { background: #fde68a; }
 .vt-sheet tr.vt-row:hover { background: none; border: 0; }
 .vt-sheet td { display: table-cell; }
 @media (max-width: 700px) { .vt-list { overflow-x: auto; } .vt-sheet { min-width: 640px; } }
+.vt-hist { margin-top: 14px; padding-top: 10px; border-top: 1px solid #e3e7ee; font-size: 13px; }
+.vt-last { margin-bottom: 6px; }
+.vt-hist summary { cursor: pointer; font-weight: 700; color: var(--brand-deep, #0b4a7a); }
+.vt-hrow { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f0f3f7; } .vt-hrow > .muted { flex: none; width: 150px; font-size: 12px; }
+.vt-oldpw { cursor: pointer; background: #f4f6fa; padding: 1px 6px; border-radius: 6px; }
