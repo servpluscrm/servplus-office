@@ -83,10 +83,10 @@ function billCalHtml() {
   const cnt = {}; items.forEach(x => { cnt[x.b.cat || ''] = (cnt[x.b.cat || ''] || 0) + 1; });
   const cats = [...billCats(), BILL_NONE].filter(c => cnt[c.key]);
   let coll = null;
-  if (typeof stData !== 'undefined' && stData?.jobs) coll = stNums(null, first, new Date(y, m, 1)).collected;
+  if (typeof stData !== 'undefined' && stData?.jobs) { const w = stWeek(); coll = stNums(null, w.start, w.end).collected; }
   const bar = cats.map(c => `<div><span><i style="background:${c.color}"></i>${cnt[c.key]} ${esc(c.label)}</span><b>${money(tot[c.key] || 0)}</b></div>`).join('')
     + `<div class="bl-tot-all"><span>All bills</span><b>${money(Object.values(tot).reduce((a, b) => a + b, 0))}</b></div>`
-    + `<div class="bl-tot-in"><span>Collected (money in)</span><b>${coll != null ? money(coll) : window.officeCloud?.invoke && !stErr ? '…' : '—'}</b></div>`;
+    + `<div class="bl-tot-in"><span>Collected this week (since Thu 1 PM)</span><b>${coll != null ? money(coll) : window.officeCloud?.invoke && !stErr ? '…' : '—'}</b></div>`;
   return `<div class="card bl-cal-card" data-lay="Bills calendar" data-lay-def="12">
     <div class="bl-calhead"><button class="btn sm" data-bl-mon="-1" title="Month before">‹</button><h2>${first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h2>
       <button class="btn sm" data-bl-mon="1" title="Next month">›</button>
