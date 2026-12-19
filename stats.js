@@ -58,7 +58,7 @@ function stNums(boardId, from, to) {
     if (j.l && inR(j.l)) n.landed++;
     if (inR(j.r)) { n.calls++; const v = stVal(j); if (v > 0) { n.values += v; n.withEst++; } }
     if (j.i && inR(j.i)) n.invoiced += +j.inv || +j.qt || stVal(j);
-    for (const p of j.p || []) if ((p.s === 'paid' || p.s === 'partial') && p.a > 0 && inR(p.at)) n.collected += p.a;
+    for (const p of j.p || []) if ((p.s === 'paid' || p.s === 'partial') && p.a && inR(p.at)) n.collected += p.a;   // a refund is a minus line
   }
   n.rate = n.calls ? n.landed / n.calls : null; n.avg = n.withEst ? n.values / n.withEst : null;
   return n;
